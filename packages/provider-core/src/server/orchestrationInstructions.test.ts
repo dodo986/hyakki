@@ -67,6 +67,19 @@ describe("Hyakki device instructions", () => {
     assert.include(firstRun(true), T3_CODE_DEVICE_TOOL_INSTRUCTIONS);
     assert.notInclude(firstRun(false), "## Hyakki devices");
 
+    for (const hasT3Mcp of [false, true]) {
+      const slashPrompt = t3OrchestrationPrompt({
+        prompt: "/review README.md",
+        hasT3Mcp,
+        hasDeviceTools: true,
+        orchestrationDelivered: false,
+        deviceInstructionsDelivered: false,
+      });
+      assert.isTrue(slashPrompt.startsWith("/review README.md\n\n"));
+      assert.include(slashPrompt, HYAKKI_CREDENTIAL_INSTRUCTIONS);
+      assert.equal(slashPrompt.includes("## Hyakki devices"), hasT3Mcp);
+    }
+
     const laterRun = (deviceInstructionsDelivered: boolean) =>
       t3OrchestrationPrompt({
         prompt: "Check the login screen.",

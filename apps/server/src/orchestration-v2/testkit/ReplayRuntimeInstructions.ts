@@ -1,5 +1,6 @@
 import type { ProviderDriverKind, ProviderReplayTranscript } from "@t3tools/contracts";
 
+import { t3OrchestrationPrompt } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 
 export function materializeReplayTranscriptRuntimeInstructions(
@@ -58,6 +59,7 @@ export function materializeReplayTranscriptRuntimeInstructions(
   let pendingKiroCompact: { readonly sessionId: unknown } | undefined;
   const cursorSessionKey = "cursor";
   let cursorAgentId: string | undefined;
+  let cursorOrchestrationDelivered = false;
   let interruptedCursorNotes:
     | {
         readonly agentId: string | undefined;
@@ -89,6 +91,7 @@ export function materializeReplayTranscriptRuntimeInstructions(
               ? frame.update
               : undefined;
           if (cursorUpdate?.type === "summary-completed" && cursorUpdate.failed !== true) {
+            cursorOrchestrationDelivered = false;
             deliveredNotes.delete(cursorSessionKey);
             if (interruptedCursorNotes?.agentId === cursorAgentId) {
               interruptedCursorNotes = undefined;
@@ -179,6 +182,11 @@ export function materializeReplayTranscriptRuntimeInstructions(
       const frame = entry.frame;
       if (typeof frame !== "object" || frame === null) return entry;
       if (runtime.driver === "cursor" && "type" in frame) {
+        if (frame.type === "agent.open") {
+          // These recorded resumes already have a native turn; fresh conversations do not.
+          cursorOrchestrationDelivered = "operation" in frame && frame.operation === "resume";
+          return entry;
+        }
         if (frame.type === "agent.close") {
           deliveredNotes.clear();
           cursorAgentId = undefined;
@@ -206,6 +214,7 @@ export function materializeReplayTranscriptRuntimeInstructions(
               frame.message.trim() === "/compress")
           ) {
             deliveredNotes.delete(cursorSessionKey);
+            cursorOrchestrationDelivered = false;
             pendingCursorRun = { notes: undefined, compact: true, compacted: false };
             return entry;
           }
@@ -226,12 +235,22 @@ export function materializeReplayTranscriptRuntimeInstructions(
               compact: false,
               compacted: false,
             };
-            if (!resend) return entry;
+            const message = materializeCursorVaultInstructions(
+              recorded
+                ? frame.message.slice(0, -expected.length).replace(/\n\n$/, "")
+                : frame.message,
+              cursorOrchestrationDelivered,
+            );
             return {
               ...entry,
               frame: {
                 ...frame,
-                message: frame.message.length === 0 ? expected : `${frame.message}\n\n${expected}`,
+                message:
+                  recorded || resend
+                    ? message.length === 0
+                      ? expected
+                      : `${message}\n\n${expected}`
+                    : message,
               },
             };
           }
@@ -328,6 +347,28 @@ export function materializeReplayTranscriptRuntimeInstructions(
       return entry;
     }),
   };
+}
+
+function materializeCursorVaultInstructions(
+  message: string,
+  orchestrationDelivered: boolean,
+): string {
+  const prompt = (text: string) =>
+    t3OrchestrationPrompt({
+      prompt: text,
+      hasT3Mcp: false,
+      hasDeviceTools: false,
+      orchestrationDelivered,
+      deviceInstructionsDelivered: false,
+    });
+  const interrupted =
+    "Your previous turn was interrupted and is missing from your history. Some of its work may already be done. Its request was:\n\n";
+  const next = "\n\nThe new message, which may continue or change that request:\n\n";
+  const nextIndex = message.indexOf(next, interrupted.length);
+  // A restarted run carries both the dropped request and the new request, each with its own notes.
+  return message.startsWith(interrupted) && nextIndex !== -1
+    ? `${interrupted}${prompt(message.slice(interrupted.length, nextIndex))}${next}${prompt(message.slice(nextIndex + next.length))}`
+    : prompt(message);
 }
 
 function promptPartText(part: unknown): string | undefined {

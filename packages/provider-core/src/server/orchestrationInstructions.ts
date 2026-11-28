@@ -118,7 +118,11 @@ const orchestrationInstructions = (hasDeviceTools: boolean) =>
     : T3_CODE_ORCHESTRATION_INSTRUCTIONS;
 
 function prependT3OrchestrationInstructions(prompt: string, instructions: string): string {
-  return `<t3_code_orchestration_instructions>${instructions.trim()}</t3_code_orchestration_instructions>\n\n<user_request>\n${prompt}\n</user_request>`;
+  const block = `<t3_code_orchestration_instructions>${instructions.trim()}</t3_code_orchestration_instructions>`;
+  // Cursor's native skill invocation must remain at the start of the message.
+  return prompt.trimStart().startsWith("/")
+    ? `${prompt}\n\n${block}`
+    : `${block}\n\n<user_request>\n${prompt}\n</user_request>`;
 }
 
 /** For providers whose instructions ride on the prompt, so a compacted conversation loses them. */
