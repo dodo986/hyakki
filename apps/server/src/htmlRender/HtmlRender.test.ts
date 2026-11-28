@@ -65,7 +65,7 @@ describe("HtmlRender", () => {
       });
       const png = path.join(directory, "shot.png");
       const svg = path.join(directory, "logo.svg");
-      const commented = `<!-- <img src="/hyakki-missing/shot.png"> -->`;
+      const commented = `<!-- 📸\r\n<img src="/hyakki-missing/shot.png"> -->`;
       yield* fileSystem.writeFile(png, PNG_BYTES);
       yield* fileSystem.writeFileString(svg, "<svg/>");
       const kept = [
