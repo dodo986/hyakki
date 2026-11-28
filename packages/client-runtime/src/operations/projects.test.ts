@@ -38,10 +38,10 @@ describe("add project shared logic", () => {
 
   it("asks for a repository name when GitHub input is only an owner path", () => {
     const github = SourceControlProviderKind.make("github");
-    expect(githubIncompleteOwnerRepositoryMessage(github, "pingdotgg/")).toBe(
+    expect(githubIncompleteOwnerRepositoryMessage(github, "Ryoku-dev/")).toBe(
       "Enter the full owner/repository name.",
     );
-    expect(githubIncompleteOwnerRepositoryMessage(github, "  pingdotgg//  ")).toBe(
+    expect(githubIncompleteOwnerRepositoryMessage(github, "  Ryoku-dev//  ")).toBe(
       "Enter the full owner/repository name.",
     );
     expect(githubIncompleteOwnerRepositoryMessage(github, "mona-cat_octo/")).toBe(
@@ -49,11 +49,11 @@ describe("add project shared logic", () => {
     );
 
     for (const input of [
-      "pingdotgg/hyakki",
+      "Ryoku-dev/hyakki",
       "mona-cat_octo/repo",
-      "pingdotgg",
+      "Ryoku-dev",
       "https://github.com/Ryoku-dev/hyakki.git",
-      "git@github.com:pingdotgg/hyakki.git",
+      "git@github.com:Ryoku-dev/hyakki.git",
     ]) {
       expect(githubIncompleteOwnerRepositoryMessage(github, input)).toBeNull();
     }
@@ -70,7 +70,7 @@ describe("add project shared logic", () => {
     expect(normalizePastedCloneUrl("imputnet/helium")).toBe(
       "https://github.com/imputnet/helium.git",
     );
-    expect(normalizePastedCloneUrl("  pingdotgg/hyakki  ")).toBe(
+    expect(normalizePastedCloneUrl("  Ryoku-dev/hyakki  ")).toBe(
       "https://github.com/Ryoku-dev/hyakki.git",
     );
   });
@@ -99,7 +99,7 @@ describe("add project shared logic", () => {
     for (const [pageUrl, pageRoute, repository] of [
       ["https://github.com/Ryoku-dev/hyakki/tree/main", "/tree/", "hyakki"],
       ["https://gitlab.com/gitlab-org/gitlab-runner/-/tree/main", "/-/", "gitlab-runner"],
-      ["https://git.cafe/pingdotgg/hyakki/tree/main", "/tree/", "hyakki"],
+      ["https://git.cafe/Ryoku-dev/hyakki/tree/main", "/tree/", "hyakki"],
       ["https://gitlab.example.test/g/p/-/blob/main/src/branch/x", "/-/", "p"],
       ["https://code.company.test/g/p/-/tree/main", "/-/", "p"],
       ["https://github.com/Ryoku-dev/hyakki/tree/release.git", "/tree/", "hyakki"],

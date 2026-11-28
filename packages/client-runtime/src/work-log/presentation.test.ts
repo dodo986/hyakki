@@ -119,7 +119,7 @@ describe("resolveWorkEntryToolPresentation", () => {
       id: "clone",
       createdAt: "2026-09-19T00:00:00.000Z",
       tone: "tool",
-      label: "Hyakki-code.hyakki_project_clone",
+      label: "Hyakki.hyakki_project_clone",
       toolLifecycleStatus: "inProgress",
       itemType: "dynamic_tool",
       toolData: { output: { isError: true } },
@@ -130,7 +130,7 @@ describe("resolveWorkEntryToolPresentation", () => {
     expect(workEntryDisplayIndicatesToolFailure(entry)).toBe(true);
     const childFailure = {
       ...entry,
-      label: "Hyakki-code.task_status",
+      label: "Hyakki.task_status",
       toolLifecycleStatus: "completed" as const,
       toolData: { output: { taskId: "child", status: "failed", summary: "command not found" } },
     };
@@ -138,9 +138,9 @@ describe("resolveWorkEntryToolPresentation", () => {
   });
   it.each([
     "mcp__hyakki__preview_click",
-    "mcp__hyakki__preview_click",
-    "mcp__hyakki__preview_click",
-    "Hyakki-code.preview_click",
+    "mcp__hyakki-direct__preview_click",
+    "mcp__hyakki_direct__preview_click",
+    "Hyakki.preview_click",
     "hyakki · preview_click completed",
     "hyakki/preview_click",
     "preview_click",
@@ -164,7 +164,7 @@ describe("resolveWorkEntryToolPresentation", () => {
   it("names the reported outcome when it contradicts the row's verb", () => {
     const row = (tool: string, output: unknown) =>
       resolveWorkEntryToolPresentation({
-        label: `Hyakki-code.${tool}`,
+        label: `Hyakki.${tool}`,
         toolLifecycleStatus: "completed",
         toolData: { output: compactHyakkiMcpToolOutput(`hyakki.${tool}`, output) },
       })?.displayName;
@@ -184,7 +184,7 @@ describe("resolveWorkEntryToolPresentation", () => {
   });
 
   it("uses the summary's state only when the provider omitted a lifecycle status", () => {
-    const entry = { label: "Hyakki-code.preview_click" };
+    const entry = { label: "Hyakki.preview_click" };
     expect(resolveWorkEntryToolPresentation(entry, "inProgress")?.displayName).toBe(
       "Clicking in the preview browser",
     );
@@ -207,7 +207,7 @@ describe("resolveWorkEntryToolPresentation", () => {
   ])("names a linked change request with its host's term (%s)", (url, target) => {
     expect(
       resolveWorkEntryToolPresentation({
-        label: "Hyakki-code.link_pull_request",
+        label: "Hyakki.link_pull_request",
         toolLifecycleStatus: "completed",
         toolData: { arguments: { url } },
       })?.displayName,

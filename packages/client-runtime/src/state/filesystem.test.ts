@@ -115,19 +115,19 @@ describe("filesystem browse model", () => {
     });
     expect(getFilesystemBrowseTabCompletion([], "x")).toBeNull();
     // The list also shows substring and fuzzy matches; Tab completes only the typed name.
-    expect(
-      getFilesystemBrowseTabCompletion([entry("hyakki"), entry("my-hyakki")], "hyakki"),
-    ).toEqual({
-      name: "hyakki",
-      isComplete: true,
-    });
+    expect(getFilesystemBrowseTabCompletion([entry("hyakki"), entry("my-hyakki")], "hyak")).toEqual(
+      {
+        name: "hyakki",
+        isComplete: true,
+      },
+    );
     expect(
       getFilesystemBrowseTabCompletion(
         [entry("OpenSourced"), entry("OpenAI"), entry("reopen"), entry("photos")],
         "op",
       ),
     ).toEqual({ name: "Open", isComplete: false });
-    expect(getFilesystemBrowseTabCompletion([entry("hyakki")], "tcd")).toBeNull();
+    expect(getFilesystemBrowseTabCompletion([entry("hyakki")], "hyk")).toBeNull();
     // A decomposed and a composed name share their composed prefix.
     expect(
       getFilesystemBrowseTabCompletion([entry("e\u0301clair"), entry("\u00e9cole")], "\u00e9"),
@@ -209,9 +209,9 @@ describe("browse entry filtering", () => {
   });
 
   it("matches substrings and subsequences, best match first", () => {
-    expect(names("code")).toEqual(["hyakki", "Hyakki-old", "my-hyakki"]);
-    expect(names("hyakkic")).toEqual(["hyakki", "Hyakki-old", "my-hyakki"]);
-    expect(names("tcd")).toEqual(["hyakki", "Hyakki-old", "my-hyakki"]);
+    expect(names("akki")).toEqual(["hyakki", "Hyakki-old", "my-hyakki"]);
+    expect(names("hyak")).toEqual(["hyakki", "Hyakki-old", "my-hyakki"]);
+    expect(names("hyk")).toEqual(["hyakki", "Hyakki-old", "my-hyakki"]);
     expect(names("xyz")).toEqual([]);
   });
 

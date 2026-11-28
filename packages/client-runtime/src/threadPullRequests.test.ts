@@ -48,7 +48,7 @@ function link(
 ): ThreadPullRequestLink {
   return {
     host: "github.com",
-    repository: "pingdotgg/hyakki",
+    repository: "Ryoku-dev/hyakki",
     number,
     url: `https://github.com/Ryoku-dev/hyakki/pull/${number}`,
     source: "manual",
@@ -400,7 +400,7 @@ describe("chain selection and badge state", () => {
 
   it("keeps branch matching case-sensitive while ignoring repository case", () => {
     const bottom = link(1, {
-      repository: "PingDotGG/Hyakkicode",
+      repository: "Ryoku-Dev/Hyakki",
       snapshot: snapshot({ headBranch: "Base" }),
     });
     const top = link(2, { snapshot: snapshot({ headBranch: "top", baseBranch: "base" }) });
@@ -465,7 +465,7 @@ describe("threadPullRequestSearchTerms", () => {
       ],
     });
     expect(terms).toContain("#12");
-    expect(terms).toContain("pingdotgg/hyakki#12");
+    expect(terms).toContain("Ryoku-dev/hyakki#12");
     expect(terms).toContain("https://github.com/Ryoku-dev/hyakki/pull/12");
     expect(terms).toContain("Fix login");
     expect(terms).toContain("#34");
@@ -476,7 +476,7 @@ describe("threadPullRequestSearchTerms", () => {
 it("searches the legacy projection when old environments decode to an empty links list", () => {
   const linkedPullRequest = {
     projectId: ProjectId.make("project"),
-    repository: "pingdotgg/hyakki",
+    repository: "Ryoku-dev/hyakki",
     number: 12,
     url: "https://github.com/Ryoku-dev/hyakki/pull/12",
   };
