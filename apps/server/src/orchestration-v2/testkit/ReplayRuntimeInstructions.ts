@@ -1,6 +1,9 @@
 import type { ProviderDriverKind, ProviderReplayTranscript } from "@t3tools/contracts";
 
-import { t3OrchestrationPrompt } from "@t3tools/provider-core/server/orchestrationInstructions";
+import {
+  HYAKKI_CREDENTIAL_INSTRUCTIONS,
+  t3OrchestrationPrompt,
+} from "@t3tools/provider-core/server/orchestrationInstructions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 
 export function materializeReplayTranscriptRuntimeInstructions(
@@ -18,7 +21,9 @@ export function materializeReplayTranscriptRuntimeInstructions(
             ? "acpRegistry"
             : runtime.driver === "fx"
               ? "fx"
-              : undefined;
+              : runtime.driver === "muse"
+                ? "Muse Code"
+                : undefined;
   if (harness === undefined) return transcript;
   const instructions = buildRuntimeInstructions({ harness, model: runtime.model });
   // The notes name the model, so each prompt expects the ones for its session's current model.
@@ -77,6 +82,40 @@ export function materializeReplayTranscriptRuntimeInstructions(
   return {
     ...transcript,
     entries: transcript.entries.map((entry) => {
+      if (runtime.driver === "muse") {
+        if (entry.type !== "expect_outbound") return entry;
+        const frame = entry.frame;
+        if (
+          !isRecord(frame) ||
+          frame.method !== "turn/start" ||
+          !isRecord(frame.params) ||
+          !Array.isArray(frame.params.input)
+        )
+          return entry;
+        const [first, ...input] = frame.params.input;
+        if (
+          !isRecord(first) ||
+          first.type !== "text" ||
+          typeof first.text !== "string" ||
+          !first.text.startsWith("<runtime_info>")
+        )
+          return entry;
+        const text = [
+          buildRuntimeInstructions({
+            harness,
+            model: runtime.model,
+            reasoningEffort:
+              typeof frame.params.reasoningEffort === "string"
+                ? frame.params.reasoningEffort
+                : undefined,
+          }),
+          HYAKKI_CREDENTIAL_INSTRUCTIONS,
+        ].join("\n\n");
+        return {
+          ...entry,
+          frame: { ...frame, params: { ...frame.params, input: [{ ...first, text }, ...input] } },
+        };
+      }
       if (entry.type === "emit_inbound") {
         const frame = asFrame(entry.frame);
         if (runtime.driver === "cursor") {
