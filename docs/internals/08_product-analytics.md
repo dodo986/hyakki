@@ -7,7 +7,7 @@ tracing, and none should be added. What users see and rely on is [PRIVACY.md](..
 
 - `apps/server/src/telemetry/AnalyticsService.ts` keeps the service shape upstream code calls, but
   `record` always answers `false` and nothing is queued or sent. Keeping the shape lets fixes from
-  upstream T3 Code apply without rewriting every caller.
+  upstream Hyakki apply without rewriting every caller.
 - `packages/shared/src/relayTracing.ts` `layer` always provides no relay tracer, whatever it is
   configured with, so no client exports relay spans.
 - The mobile app compiles `expo-observe` in, so `apps/mobile/src/features/observability/observe.ts`

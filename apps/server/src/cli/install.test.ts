@@ -1,6 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as HostProcess from "@hyakki/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -18,16 +18,16 @@ const VERSION = packageJson.version;
 const setup = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-install-" });
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: "hyakki-install-" });
   const runtimeDir = path.join(root, ".hyakki/runtime");
-  const executable = path.join(runtimeDir, "versions", VERSION, "t3");
+  const executable = path.join(runtimeDir, "versions", VERSION, "hyakki");
   yield* fs.makeDirectory(path.dirname(executable), { recursive: true });
   yield* fs.writeFileString(executable, "");
-  const npmPackage = path.join(root, ".npm/_npx/abc/node_modules/t3");
+  const npmPackage = path.join(root, ".npm/_npx/abc/node_modules/hyakki");
   yield* fs.makeDirectory(path.join(npmPackage, "bin"), { recursive: true });
   yield* fs.writeFileString(
     path.join(npmPackage, "package.json"),
-    JSON.stringify({ name: "t3", version: VERSION }),
+    JSON.stringify({ name: "hyakki", version: VERSION }),
   );
   const binDir = path.join(root, "bin");
   const provide = <A, E, R>(effect: Effect.Effect<A, E, R>, env: NodeJS.ProcessEnv = {}) =>
@@ -40,21 +40,21 @@ const setup = Effect.gen(function* () {
         PATH: "/usr/bin",
         SHELL: "/bin/zsh",
         HYAKKI_INSTALL_BIN_DIR: binDir,
-        HYAKKI_NPM_LAUNCHER_PATH: path.join(npmPackage, "bin/t3.mjs"),
+        HYAKKI_NPM_LAUNCHER_PATH: path.join(npmPackage, "bin/hyakki.mjs"),
         ...env,
       }),
     );
   return { root, npmPackage, runtimeDir, executable, link: path.join(binDir, "hyakki"), provide };
 });
 
-it.layer(NodeServices.layer)("t3 install", (it) => {
-  it.effect("installs the running runtime, records it, and never replaces another t3", () =>
+it.layer(NodeServices.layer)("hyakki install", (it) => {
+  it.effect("installs the running runtime, records it, and never replaces another hyakki", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const { root, runtimeDir, executable, link, provide } = yield* setup;
 
-      const older = path.join(runtimeDir, "versions/0.0.1/t3");
+      const older = path.join(runtimeDir, "versions/0.0.1/hyakki");
       yield* fs.makeDirectory(path.dirname(link), { recursive: true });
       yield* fs.symlink(older, link);
       const installed = yield* provide(installCli());
@@ -66,7 +66,7 @@ it.layer(NodeServices.layer)("t3 install", (it) => {
       const alias = path.join(root, "alias");
       yield* fs.symlink(path.join(root, ".hyakki"), alias);
       yield* fs.remove(link);
-      yield* fs.symlink(path.join(alias, "runtime/versions", VERSION, "t3"), link);
+      yield* fs.symlink(path.join(alias, "runtime/versions", VERSION, "hyakki"), link);
       const onPath = yield* provide(installCli(), { PATH: `/usr/bin:${path.join(root, "bin")}/` });
       assert.isTrue(onPath.onPath);
       // Another hyakki earlier on PATH still runs first, so `hyakki` would not run this one.
@@ -116,7 +116,7 @@ it.layer(NodeServices.layer)("t3 install", (it) => {
       assert.include(error.message, "Another hyakki is already at");
       assert.equal(yield* fs.readFileString(link), "#!/bin/sh\n");
 
-      // Only `<version>/t3` is ours, not another program inside a version.
+      // Only `<version>/hyakki` is ours, not another program inside a version.
       yield* fs.remove(link);
       yield* fs.symlink(path.join(runtimeDir, "versions/0.0.1/node"), link);
       const sibling = yield* provide(installCli()).pipe(Effect.flip);
@@ -147,7 +147,7 @@ it.layer(NodeServices.layer)("t3 install", (it) => {
       assert.equal(yield* fs.readFileString(link), "#!/bin/sh\necho raced\n");
       yield* fs.remove(link);
 
-      // Windows writes a t3.cmd: only over its own, and only for paths cmd can run.
+      // Windows writes a hyakki.cmd: only over its own, and only for paths cmd can run.
       const shim = path.join(root, "bin", "hyakki.cmd");
       const windows = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
         provide(effect.pipe(Effect.provideService(HostProcess.Platform, "win32")));
@@ -157,8 +157,8 @@ it.layer(NodeServices.layer)("t3 install", (it) => {
       const foreignShim = yield* windows(installCli()).pipe(Effect.flip);
       assert.include(foreignShim.message, "Another hyakki is already at");
       assert.equal(yield* fs.readFileString(shim), desktopShim);
-      // A user's wrapper that also runs a managed t3.exe is still theirs.
-      const wrapper = `@echo off\r\nset FOO=1\r\n"${path.join(runtimeDir, "versions/0.0.1/t3.exe")}" %*`;
+      // A user's wrapper that also runs a managed hyakki.exe is still theirs.
+      const wrapper = `@echo off\r\nset FOO=1\r\n"${path.join(runtimeDir, "versions/0.0.1/hyakki.exe")}" %*`;
       yield* fs.writeFileString(shim, wrapper);
       yield* windows(installCli()).pipe(Effect.flip);
       assert.equal(yield* fs.readFileString(shim), wrapper);
@@ -171,7 +171,7 @@ it.layer(NodeServices.layer)("t3 install", (it) => {
       yield* fs.remove(shim);
       yield* fs.writeFileString(
         shim,
-        `@echo off\r\n"${path.join(runtimeDir, "versions/0.0.1/t3.exe")}" %*`,
+        `@echo off\r\n"${path.join(runtimeDir, "versions/0.0.1/hyakki.exe")}" %*`,
       );
       const windowsInstalled = yield* windows(installCli());
       assert.equal(yield* fs.readFileString(shim), `@echo off\r\n"${executable}" %*`);
@@ -181,7 +181,7 @@ it.layer(NodeServices.layer)("t3 install", (it) => {
         installCli().pipe(
           Effect.provideService(
             HostProcess.ExecutablePath,
-            path.join(runtimeDir, "versions/100%/t3"),
+            path.join(runtimeDir, "versions/100%/hyakki"),
           ),
         ),
       ).pipe(Effect.flip);
@@ -189,131 +189,133 @@ it.layer(NodeServices.layer)("t3 install", (it) => {
     }),
   );
 
-  it.effect("asks npx users without a t3 command once per minor release and installs on yes", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const { root, npmPackage, runtimeDir, executable, link, provide } = yield* setup;
-      let asked = 0;
-      const offer = (
-        answer: boolean | undefined | Effect.Effect<boolean>,
-        options: {
-          readonly args?: ReadonlyArray<string>;
-          readonly env?: NodeJS.ProcessEnv;
-          readonly interactive?: boolean;
-          readonly foreground?: boolean;
-        } = {},
-      ) =>
-        provide(
-          offerCliInstall({
-            args: options.args ?? ["connect"],
-            interactive: options.interactive ?? true,
-            foreground: Effect.succeed(options.foreground ?? true),
-            confirm: Effect.andThen(
-              Effect.sync(() => (asked += 1)),
-              Effect.isEffect(answer) ? answer : Effect.succeed(answer),
-            ),
-          }),
-          options.env,
+  it.effect(
+    "asks npx users without a hyakki command once per minor release and installs on yes",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { root, npmPackage, runtimeDir, executable, link, provide } = yield* setup;
+        let asked = 0;
+        const offer = (
+          answer: boolean | undefined | Effect.Effect<boolean>,
+          options: {
+            readonly args?: ReadonlyArray<string>;
+            readonly env?: NodeJS.ProcessEnv;
+            readonly interactive?: boolean;
+            readonly foreground?: boolean;
+          } = {},
+        ) =>
+          provide(
+            offerCliInstall({
+              args: options.args ?? ["connect"],
+              interactive: options.interactive ?? true,
+              foreground: Effect.succeed(options.foreground ?? true),
+              confirm: Effect.andThen(
+                Effect.sync(() => (asked += 1)),
+                Effect.isEffect(answer) ? answer : Effect.succeed(answer),
+              ),
+            }),
+            options.env,
+          );
+
+        // Scripts, CI, sudo, dumb terminals, background jobs, and help never ask.
+        yield* offer(false, { interactive: false });
+        yield* offer(false, { env: { CI: "true" } });
+        yield* offer(false, { env: { SUDO_USER: "tara" } });
+        yield* offer(false, { env: { TERM: "dumb" } });
+        yield* offer(false, { env: { npm_config_yes: "true" } });
+        yield* offer(false, { args: ["--completions", "zsh"] });
+        yield* offer(false, { foreground: false });
+        yield* offer(false, { args: ["connect", "--help"] });
+        yield* offer(false, { args: ["--log-level", "debug", "install"] });
+        yield* offer(false, { args: ["status", "--json"] });
+        yield* offer(false, { args: ["up", "--yes"] });
+        yield* offer(false, { args: ["status", "--json=true"] });
+        const globalBin = path.join(root, "global-bin");
+        yield* fs.makeDirectory(globalBin);
+        yield* fs.writeFileString(path.join(globalBin, "hyakki"), "");
+        yield* fs.chmod(path.join(globalBin, "hyakki"), 0o755);
+        yield* offer(false, { env: { PATH: globalBin } });
+        assert.equal(asked, 0);
+        assert.isFalse(yield* fs.exists(link));
+
+        // A directory or non-executable file named `hyakki` on PATH is not an installed hyakki.
+        const dirBin = path.join(root, "dir-bin");
+        yield* fs.makeDirectory(path.join(dirBin, "hyakki"), { recursive: true });
+        const nonExecBin = path.join(root, "non-exec-bin");
+        yield* fs.makeDirectory(nonExecBin);
+        yield* fs.writeFileString(path.join(nonExecBin, "hyakki"), "");
+        assert.isFalse(yield* offer(undefined, { env: { PATH: dirBin } }));
+        assert.equal(asked, 1);
+        assert.isFalse(yield* offer(undefined, { env: { PATH: nonExecBin } }));
+        assert.equal(asked, 2);
+        asked = 0;
+
+        // A runner's own .bin on PATH, even found through a bare launcher record, is not an installed hyakki.
+        const npxBin = path.join(npmPackage, "../.bin");
+        const pnpmBin = path.join(root, ".cache/pnpm/dlx/abc/node_modules/.bin");
+        for (const bin of [npxBin, pnpmBin]) {
+          yield* fs.makeDirectory(bin, { recursive: true });
+          yield* fs.writeFileString(path.join(bin, "hyakki"), "");
+          yield* fs.chmod(path.join(bin, "hyakki"), 0o755);
+        }
+        yield* fs.writeFileString(path.join(runtimeDir, "launchers"), "hyakki\n");
+        assert.isFalse(yield* offer(undefined, { env: { PATH: `${npxBin}:${pnpmBin}` } }));
+        assert.equal(asked, 1);
+        assert.isFalse(yield* fs.exists(path.join(runtimeDir, "install-prompt-declined")));
+        asked = 0;
+
+        // `service install` is not `hyakki install`; it still leaves the command unlinked.
+        yield* offer(false, { args: ["service", "install"] });
+        assert.equal(asked, 1);
+        yield* offer(false);
+        assert.equal(asked, 1);
+        assert.isFalse(yield* fs.exists(link));
+
+        yield* fs.writeFileString(path.join(runtimeDir, "install-prompt-declined"), "0.0\n");
+        yield* offer(true);
+        assert.equal(asked, 2);
+        assert.equal(yield* fs.readFileString(link), posixLauncherScript(executable));
+
+        yield* fs.remove(path.join(runtimeDir, "install-prompt-declined"));
+        yield* offer(true);
+        assert.equal(asked, 2);
+
+        // A yes that cannot install, and no answer at all, also wait for the next minor release.
+        const declined = path.join(runtimeDir, "install-prompt-declined");
+        yield* fs.remove(link);
+        yield* fs.remove(path.join(runtimeDir, "launchers"));
+        yield* fs.writeFileString(link, "#!/bin/sh\necho mine\n");
+        asked = 0;
+        assert.isTrue(yield* offer(true));
+        assert.equal(yield* fs.readFileString(link), "#!/bin/sh\necho mine\n");
+        assert.equal(
+          (yield* fs.readFileString(declined)).trim(),
+          VERSION.split(".").slice(0, 2).join("."),
         );
+        yield* offer(true);
+        assert.equal(asked, 1);
 
-      // Scripts, CI, sudo, dumb terminals, background jobs, and help never ask.
-      yield* offer(false, { interactive: false });
-      yield* offer(false, { env: { CI: "true" } });
-      yield* offer(false, { env: { SUDO_USER: "tara" } });
-      yield* offer(false, { env: { TERM: "dumb" } });
-      yield* offer(false, { env: { npm_config_yes: "true" } });
-      yield* offer(false, { args: ["--completions", "zsh"] });
-      yield* offer(false, { foreground: false });
-      yield* offer(false, { args: ["connect", "--help"] });
-      yield* offer(false, { args: ["--log-level", "debug", "install"] });
-      yield* offer(false, { args: ["status", "--json"] });
-      yield* offer(false, { args: ["up", "--yes"] });
-      yield* offer(false, { args: ["status", "--json=true"] });
-      const globalBin = path.join(root, "global-bin");
-      yield* fs.makeDirectory(globalBin);
-      yield* fs.writeFileString(path.join(globalBin, "hyakki"), "");
-      yield* fs.chmod(path.join(globalBin, "hyakki"), 0o755);
-      yield* offer(false, { env: { PATH: globalBin } });
-      assert.equal(asked, 0);
-      assert.isFalse(yield* fs.exists(link));
-
-      // A directory or non-executable file named `hyakki` on PATH is not an installed t3.
-      const dirBin = path.join(root, "dir-bin");
-      yield* fs.makeDirectory(path.join(dirBin, "hyakki"), { recursive: true });
-      const nonExecBin = path.join(root, "non-exec-bin");
-      yield* fs.makeDirectory(nonExecBin);
-      yield* fs.writeFileString(path.join(nonExecBin, "hyakki"), "");
-      assert.isFalse(yield* offer(undefined, { env: { PATH: dirBin } }));
-      assert.equal(asked, 1);
-      assert.isFalse(yield* offer(undefined, { env: { PATH: nonExecBin } }));
-      assert.equal(asked, 2);
-      asked = 0;
-
-      // A runner's own .bin on PATH, even found through a bare launcher record, is not an installed t3.
-      const npxBin = path.join(npmPackage, "../.bin");
-      const pnpmBin = path.join(root, ".cache/pnpm/dlx/abc/node_modules/.bin");
-      for (const bin of [npxBin, pnpmBin]) {
-        yield* fs.makeDirectory(bin, { recursive: true });
-        yield* fs.writeFileString(path.join(bin, "hyakki"), "");
-        yield* fs.chmod(path.join(bin, "hyakki"), 0o755);
-      }
-      yield* fs.writeFileString(path.join(runtimeDir, "launchers"), "hyakki\n");
-      assert.isFalse(yield* offer(undefined, { env: { PATH: `${npxBin}:${pnpmBin}` } }));
-      assert.equal(asked, 1);
-      assert.isFalse(yield* fs.exists(path.join(runtimeDir, "install-prompt-declined")));
-      asked = 0;
-
-      // `service install` is not `hyakki install`; it still leaves the command unlinked.
-      yield* offer(false, { args: ["service", "install"] });
-      assert.equal(asked, 1);
-      yield* offer(false);
-      assert.equal(asked, 1);
-      assert.isFalse(yield* fs.exists(link));
-
-      yield* fs.writeFileString(path.join(runtimeDir, "install-prompt-declined"), "0.0\n");
-      yield* offer(true);
-      assert.equal(asked, 2);
-      assert.equal(yield* fs.readFileString(link), posixLauncherScript(executable));
-
-      yield* fs.remove(path.join(runtimeDir, "install-prompt-declined"));
-      yield* offer(true);
-      assert.equal(asked, 2);
-
-      // A yes that cannot install, and no answer at all, also wait for the next minor release.
-      const declined = path.join(runtimeDir, "install-prompt-declined");
-      yield* fs.remove(link);
-      yield* fs.remove(path.join(runtimeDir, "launchers"));
-      yield* fs.writeFileString(link, "#!/bin/sh\necho mine\n");
-      asked = 0;
-      assert.isTrue(yield* offer(true));
-      assert.equal(yield* fs.readFileString(link), "#!/bin/sh\necho mine\n");
-      assert.equal(
-        (yield* fs.readFileString(declined)).trim(),
-        VERSION.split(".").slice(0, 2).join("."),
-      );
-      yield* offer(true);
-      assert.equal(asked, 1);
-
-      yield* fs.remove(declined);
-      yield* fs.remove(link);
-      const waiting = yield* Deferred.make<void>();
-      const unanswered = yield* offer(
-        Effect.andThen(Deferred.succeed(waiting, undefined), Effect.never),
-      ).pipe(Effect.forkChild);
-      yield* Deferred.await(waiting);
-      yield* TestClock.adjust("30 seconds");
-      assert.isTrue(yield* Fiber.join(unanswered));
-      assert.isTrue(yield* fs.exists(declined));
-      assert.isFalse(yield* fs.exists(link));
-    }),
+        yield* fs.remove(declined);
+        yield* fs.remove(link);
+        const waiting = yield* Deferred.make<void>();
+        const unanswered = yield* offer(
+          Effect.andThen(Deferred.succeed(waiting, undefined), Effect.never),
+        ).pipe(Effect.forkChild);
+        yield* Deferred.await(waiting);
+        yield* TestClock.adjust("30 seconds");
+        assert.isTrue(yield* Fiber.join(unanswered));
+        assert.isTrue(yield* fs.exists(declined));
+        assert.isFalse(yield* fs.exists(link));
+      }),
   );
 
   it.effect("reads the terminal's foreground group from /proc and ps", () =>
     Effect.sync(() => {
       // The command name can hold spaces and parentheses.
       const stat = (pgrp: number, tpgid: number) =>
-        `4242 (t3 (serve) x) S 100 ${pgrp} 100 34816 ${tpgid} 4194560 0 0`;
+        `4242 (hyakki (serve) x) S 100 ${pgrp} 100 34816 ${tpgid} 4194560 0 0`;
       assert.isTrue(isForegroundProcStat(stat(4242, 4242)));
       assert.isFalse(isForegroundProcStat(stat(4242, 4300)));
       assert.isFalse(isForegroundProcStat(stat(4242, -1)));

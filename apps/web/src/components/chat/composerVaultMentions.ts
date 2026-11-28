@@ -1,4 +1,4 @@
-import { vaultMentionLabel, type LocalVaultEntry } from "@t3tools/contracts";
+import { vaultMentionLabel, type LocalVaultEntry } from "@hyakki/contracts";
 
 export function matchVaultMentions(
   entries: ReadonlyArray<Pick<LocalVaultEntry, "name" | "title">>,

@@ -10,18 +10,18 @@ import {
   type SourceControlRepositoryVisibility,
   type VcsError,
   type VcsProcessExitFailureKind,
-} from "@t3tools/contracts";
+} from "@hyakki/contracts";
 
-import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import { SpawnExecutableResolution } from "@t3tools/shared/shell";
+import * as SourceControlHost from "@hyakki/source-control-core/server/SourceControlHost";
+import * as HostProcess from "@hyakki/shared/HostProcess";
+import { SpawnExecutableResolution } from "@hyakki/shared/shell";
 import { AzureCliInstallLocation } from "./azureCliLauncher.ts";
 import {
   decodeAzureDevOpsPullRequestJson,
   decodeAzureDevOpsPullRequestListJson,
   type NormalizedAzureDevOpsPullRequestRecord,
 } from "./azureDevOpsPullRequests.ts";
-import * as SourceControlProvider from "@t3tools/source-control-core/server/SourceControlProvider";
+import * as SourceControlProvider from "@hyakki/source-control-core/server/SourceControlProvider";
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 
@@ -272,7 +272,7 @@ export class AzureDevOpsCli extends Context.Service<
       readonly remoteUrl?: string;
     }) => Effect.Effect<string | null, AzureDevOpsCliError>;
   }
->()("@t3tools/source-control-azure-devops/server/AzureDevOpsCli") {}
+>()("@hyakki/source-control-azure-devops/server/AzureDevOpsCli") {}
 
 /** The pull request number in `42`, `#42` or a pull request URL. */
 function normalizeChangeRequestId(reference: string): string | null {

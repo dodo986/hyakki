@@ -1,4 +1,4 @@
-import type { OrchestrationV2HistoricalMessage } from "@t3tools/contracts";
+import type { OrchestrationV2HistoricalMessage } from "@hyakki/contracts";
 import {
   type AgentFeedbackMode,
   ChatAttachment,
@@ -36,7 +36,7 @@ import {
   RunId,
   ThreadId,
   TurnItemId,
-} from "@t3tools/contracts";
+} from "@hyakki/contracts";
 import * as Context from "effect/Context";
 import * as Schema from "effect/Schema";
 import type * as Effect from "effect/Effect";
@@ -500,7 +500,7 @@ export class ProviderAdapterEventStreamError extends Schema.TaggedError<Provider
     /** Set when Hyakki closed the session because this thread detached from it, not the provider. */
     detachedThreadId: Schema.optional(ThreadId),
     /** Set when Hyakki raised this itself; unset when the adapter reported its runtime failing. */
-    raisedByT3: Schema.optional(Schema.Boolean),
+    raisedByHyakki: Schema.optional(Schema.Boolean),
     cause: Schema.optional(Schema.Defect()),
   },
 ) {
@@ -913,4 +913,4 @@ export class ProviderAdapterV2 extends Context.Service<
       input: ProviderAdapterV2OpenSessionInput,
     ) => Effect.Effect<ProviderAdapterV2SessionRuntime, ProviderAdapterV2Error, Scope.Scope>;
   }
->()("@t3tools/provider-core/server/ProviderAdapter/ProviderAdapterV2") {}
+>()("@hyakki/provider-core/server/ProviderAdapter/ProviderAdapterV2") {}

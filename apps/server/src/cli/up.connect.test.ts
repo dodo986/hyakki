@@ -1,8 +1,8 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import * as NetService from "@t3tools/shared/Net";
+import * as HostProcess from "@hyakki/shared/HostProcess";
+import * as NetService from "@hyakki/shared/Net";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -74,13 +74,13 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))
         link.desired = input.prior !== null;
         link.mode = input.prior ?? "managed";
         const fs = yield* FileSystem.FileSystem;
-        const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-up-connect-test-" });
+        const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "hyakki-up-connect-test-" });
         yield* fs.writeFileString(`${baseDir}/service.env`, "HYAKKI_LAN=false\n");
         const status = {
           supported: true,
           installed: true,
           current: true,
-          unitPath: "/home/me/.config/systemd/user/t3code.service",
+          unitPath: "/home/me/.config/systemd/user/hyakki.service",
           logPath: "/home/me/.hyakki/userdata/logs/boot-service.log",
         };
         vi.spyOn(BootService, "layer").mockReturnValue(
@@ -133,7 +133,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))
         link.desired = false;
         link.mode = "managed";
         const fs = yield* FileSystem.FileSystem;
-        const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-up-connect-test-" });
+        const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "hyakki-up-connect-test-" });
         vi.spyOn(BootService, "layer").mockReturnValue(
           Layer.succeed(
             BootService.BootService,
@@ -142,8 +142,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))
                 supported: true,
                 installed: true,
                 current: false,
-                otherBaseDir: "/srv/t3",
-                unitPath: "/home/me/.config/systemd/user/t3code.service",
+                otherBaseDir: "/srv/hyakki",
+                unitPath: "/home/me/.config/systemd/user/hyakki.service",
                 logPath: "/home/me/.hyakki/userdata/logs/boot-service.log",
               }),
               withStopped: (operation) => operation,

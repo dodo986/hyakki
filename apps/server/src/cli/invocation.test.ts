@@ -1,6 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as HostProcess from "@hyakki/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -31,7 +31,7 @@ it.layer(NodeServices.layer)("root CLI commands", (it) => {
       Effect.provideService(HostProcess.Environment, { PATH: input.path ?? "", ...input.env }),
     );
 
-  const pathWithT3 = Effect.gen(function* () {
+  const pathWithHyakki = Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const bin = yield* fs.makeTempDirectoryScoped();
@@ -41,7 +41,7 @@ it.layer(NodeServices.layer)("root CLI commands", (it) => {
 
   it.effect("keeps a user-installed Node reachable when the command runs under sudo", () =>
     Effect.gen(function* () {
-      const npx = "/home/tara/.npm/_npx/abc/node_modules/t3/dist/bin.mjs";
+      const npx = "/home/tara/.npm/_npx/abc/node_modules/hyakki/dist/bin.mjs";
       expect(yield* rootCommand({ node: "/usr/bin/node", entry: npx })).toBe(
         "sudo hyakki browser setup",
       );
@@ -51,8 +51,8 @@ it.layer(NodeServices.layer)("root CLI commands", (it) => {
       expect(
         yield* rootCommand({
           node: "/home/tara/.local/node/bin/node",
-          entry: "/home/tara/.local/lib/node_modules/t3/dist/bin.mjs",
-          path: yield* pathWithT3,
+          entry: "/home/tara/.local/lib/node_modules/hyakki/dist/bin.mjs",
+          path: yield* pathWithHyakki,
         }),
       ).toBe('sudo env "PATH=$PATH" hyakki browser setup');
     }),
@@ -60,22 +60,27 @@ it.layer(NodeServices.layer)("root CLI commands", (it) => {
 
   it.effect("keeps the arguments, so root runs setup on the same Hyakki home", () =>
     Effect.gen(function* () {
-      const args = ["--base-dir", "/srv/t3 home"];
+      const args = ["--base-dir", "/srv/hyakki home"];
       expect(
         yield* rootCommand({
           node: "/home/tara/.local/node/bin/node",
-          entry: "/home/tara/.local/lib/node_modules/t3/dist/bin.mjs",
-          path: yield* pathWithT3,
+          entry: "/home/tara/.local/lib/node_modules/hyakki/dist/bin.mjs",
+          path: yield* pathWithHyakki,
           args,
         }),
-      ).toBe(`sudo env "PATH=$PATH" hyakki browser setup --base-dir '/srv/t3 home'`);
+      ).toBe(`sudo env "PATH=$PATH" hyakki browser setup --base-dir '/srv/hyakki home'`);
       expect(
-        yield* rootCommand({ node: "/opt/t3/t3", entry: "/opt/t3/t3", executable: true, args }),
-      ).toBe("sudo /opt/t3/t3 browser setup --base-dir '/srv/t3 home'");
+        yield* rootCommand({
+          node: "/opt/hyakki/hyakki",
+          entry: "/opt/hyakki/hyakki",
+          executable: true,
+          args,
+        }),
+      ).toBe("sudo /opt/hyakki/hyakki browser setup --base-dir '/srv/hyakki home'");
     }),
   );
 
-  it.effect("names this install's launcher when t3 is not on PATH", () =>
+  it.effect("names this install's launcher when hyakki is not on PATH", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -84,15 +89,15 @@ it.layer(NodeServices.layer)("root CLI commands", (it) => {
       yield* fs.makeDirectory(path.dirname(shim), { recursive: true });
       yield* fs.writeFileString(shim, "#!/bin/sh\n", { mode: 0o755 });
       const desktop = {
-        node: "/tmp/.mount_T3abc/t3code",
-        entry: "/tmp/.mount_T3abc/resources/app.asar/apps/server/dist/bin.mjs",
+        node: "/tmp/.mount_Hyakkiabc/hyakki",
+        entry: "/tmp/.mount_Hyakkiabc/resources/app.asar/apps/server/dist/bin.mjs",
         env: { HYAKKI_CLI_PATH: shim },
       };
 
       expect(yield* rootCommand(desktop)).toBe(`sudo '${shim}' browser setup`);
 
       // An unrelated `hyakki` on PATH, such as an older npm global, is another install's CLI.
-      expect(yield* rootCommand({ ...desktop, path: yield* pathWithT3 })).toBe(
+      expect(yield* rootCommand({ ...desktop, path: yield* pathWithHyakki })).toBe(
         `sudo '${shim}' browser setup`,
       );
 
@@ -105,42 +110,42 @@ it.layer(NodeServices.layer)("root CLI commands", (it) => {
 
       expect(
         yield* rootCommand({
-          node: "/opt/t3/t3",
-          entry: "/opt/t3/t3",
+          node: "/opt/hyakki/hyakki",
+          entry: "/opt/hyakki/hyakki",
           executable: true,
         }),
-      ).toBe("sudo /opt/t3/t3 browser setup");
+      ).toBe("sudo /opt/hyakki/hyakki browser setup");
 
       // A standalone executable started directly (systemd, no launcher) is still this install.
       expect(
         yield* rootCommand({
-          node: "/opt/t3/t3",
-          entry: "/opt/t3/t3",
+          node: "/opt/hyakki/hyakki",
+          entry: "/opt/hyakki/hyakki",
           executable: true,
-          path: yield* pathWithT3,
+          path: yield* pathWithHyakki,
         }),
-      ).toBe("sudo /opt/t3/t3 browser setup");
+      ).toBe("sudo /opt/hyakki/hyakki browser setup");
 
       // A global npm launcher runs the downloaded executable; PATH's `hyakki` is that launcher.
       const prefix = path.join(home, "npm");
-      const npmLauncher = path.join(prefix, "lib/node_modules/t3/bin/t3.mjs");
+      const npmLauncher = path.join(prefix, "lib/node_modules/hyakki/bin/hyakki.mjs");
       yield* fs.makeDirectory(path.dirname(npmLauncher), { recursive: true });
       yield* fs.makeDirectory(path.join(prefix, "bin"));
       yield* fs.writeFileString(npmLauncher, "", { mode: 0o755 });
       yield* fs.writeFileString(
-        path.join(prefix, "lib/node_modules/t3/package.json"),
-        `{"name":"t3","version":"${packageJson.version}"}`,
+        path.join(prefix, "lib/node_modules/hyakki/package.json"),
+        `{"name":"hyakki","version":"${packageJson.version}"}`,
       );
-      yield* fs.symlink(npmLauncher, path.join(prefix, "bin/t3"));
+      yield* fs.symlink(npmLauncher, path.join(prefix, "bin/hyakki"));
       expect(
         yield* rootCommand({
-          node: "/home/tara/.hyakki/runtime/versions/1.0.0/t3",
-          entry: "/home/tara/.hyakki/runtime/versions/1.0.0/t3",
+          node: "/home/tara/.hyakki/runtime/versions/1.0.0/hyakki",
+          entry: "/home/tara/.hyakki/runtime/versions/1.0.0/hyakki",
           executable: true,
           path: path.join(prefix, "bin"),
           env: { HYAKKI_NPM_LAUNCHER_PATH: npmLauncher },
         }),
-      ).toBe("sudo /home/tara/.hyakki/runtime/versions/1.0.0/t3 browser setup");
+      ).toBe("sudo /home/tara/.hyakki/runtime/versions/1.0.0/hyakki browser setup");
 
       expect(
         yield* rootCommand({ ...desktop, env: { HYAKKI_CLI_PATH: path.join(home, "gone") } }),
@@ -159,9 +164,12 @@ it.layer(NodeServices.layer)("host CLI commands", (it) => {
       yield* fs.writeFileString(shim, "@echo off\r\n");
       const hostCommand = (platform: NodeJS.Platform, env: Record<string, string>) =>
         resolveHostCliCommand("doctor", ["--base-dir", "C:\\Users\\Jane Doe\\.hyakki"]).pipe(
-          Effect.provideService(HostProcess.ExecutablePath, "C:\\Program Files\\Hyakki\\t3.exe"),
+          Effect.provideService(
+            HostProcess.ExecutablePath,
+            "C:\\Program Files\\Hyakki\\hyakki.exe",
+          ),
           Effect.provideService(HostProcess.Arguments, [
-            "C:\\Program Files\\Hyakki\\t3.exe",
+            "C:\\Program Files\\Hyakki\\hyakki.exe",
             "C:\\Program Files\\Hyakki\\resources\\app.asar\\apps\\server\\dist\\bin.mjs",
           ]),
           Effect.provideService(HostProcess.IsExecutable, false),
@@ -175,14 +183,17 @@ it.layer(NodeServices.layer)("host CLI commands", (it) => {
         'hyakki doctor "--base-dir" "C:\\Users\\Jane Doe\\.hyakki"',
       );
       expect(
-        (yield* resolveHostCliCommand("doctor", ["--base-dir", "C:\\T3\\\u201CArchive\u201D"]).pipe(
+        (yield* resolveHostCliCommand("doctor", [
+          "--base-dir",
+          "C:\\Hyakki\\\u201CArchive\u201D",
+        ]).pipe(
           Effect.provideService(HostProcess.Platform, "win32"),
           Effect.provideService(HostProcess.Environment, { PATH: "" }),
-          Effect.provideService(HostProcess.ExecutablePath, "C:\\t3.exe"),
-          Effect.provideService(HostProcess.Arguments, ["C:\\t3.exe", "C:\\bin.mjs"]),
+          Effect.provideService(HostProcess.ExecutablePath, "C:\\hyakki.exe"),
+          Effect.provideService(HostProcess.Arguments, ["C:\\hyakki.exe", "C:\\bin.mjs"]),
           Effect.provideService(HostProcess.IsExecutable, false),
         )).command,
-      ).toBe('hyakki doctor "--base-dir" "C:\\T3\\\u201C\u201CArchive\u201D\u201D"');
+      ).toBe('hyakki doctor "--base-dir" "C:\\Hyakki\\\u201C\u201CArchive\u201D\u201D"');
       expect((yield* hostCommand("linux", { HYAKKI_CLI_PATH: shim })).command).toMatch(
         / doctor --base-dir 'C:\\Users\\Jane Doe\\\.hyakki'$/,
       );
@@ -190,7 +201,7 @@ it.layer(NodeServices.layer)("host CLI commands", (it) => {
   );
 
   it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
-    "names the absolute path of a t3 found through a relative PATH entry",
+    "names the absolute path of a hyakki found through a relative PATH entry",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
@@ -202,7 +213,7 @@ it.layer(NodeServices.layer)("host CLI commands", (it) => {
             Effect.provideService(HostProcess.ExecutablePath, "/usr/bin/node"),
             Effect.provideService(HostProcess.Arguments, [
               "/usr/bin/node",
-              "/opt/t3/lib/node_modules/t3/dist/bin.mjs",
+              "/opt/hyakki/lib/node_modules/hyakki/dist/bin.mjs",
             ]),
             Effect.provideService(HostProcess.IsExecutable, false),
             Effect.provideService(HostProcess.Platform, "linux"),
@@ -230,23 +241,23 @@ it.layer(NodeServices.layer)("manual server installation ownership", (it) => {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const root = yield* fs.makeTempDirectoryScoped();
-      const executable = path.join(root, ".hyakki/runtime/versions/1.0.0/t3");
+      const executable = path.join(root, ".hyakki/runtime/versions/1.0.0/hyakki");
       yield* fs.makeDirectory(path.dirname(executable), { recursive: true });
       yield* fs.writeFileString(executable, "");
       for (const [relative, kind] of [
-        ["npm/_npx/hash/node_modules/t3/dist/bin.mjs", "npx"],
-        ["npm/_npx/hash/node_modules/t3/bin/t3.mjs", "npx"],
-        ["pnpm/dlx/hash/node_modules/t3/dist/bin.mjs", "pnpm-dlx"],
-        [".bun/install/cache/t3/dist/bin.mjs", "bunx"],
+        ["npm/_npx/hash/node_modules/hyakki/dist/bin.mjs", "npx"],
+        ["npm/_npx/hash/node_modules/hyakki/bin/hyakki.mjs", "npx"],
+        ["pnpm/dlx/hash/node_modules/hyakki/dist/bin.mjs", "pnpm-dlx"],
+        [".bun/install/cache/hyakki/dist/bin.mjs", "bunx"],
       ] as const) {
         const entry = path.join(root, relative);
         yield* fs.makeDirectory(path.dirname(entry), { recursive: true });
         yield* fs.writeFileString(entry, "");
         yield* fs.writeFileString(
           path.join(path.dirname(entry), "../package.json"),
-          `{"name":"t3","version":"${packageJson.version}","bin":{"t3":"./bin/t3.mjs"}}`,
+          `{"name":"hyakki","version":"${packageJson.version}","bin":{"hyakki":"./bin/hyakki.mjs"}}`,
         );
-        const launchedBy = entry.endsWith("t3.mjs");
+        const launchedBy = entry.endsWith("hyakki.mjs");
         const installation = yield* resolveServerInstallation.pipe(
           Effect.provideService(HostProcess.Arguments, [launchedBy ? executable : "node", entry]),
           Effect.provideService(HostProcess.ExecutablePath, executable),
@@ -267,15 +278,15 @@ it.layer(NodeServices.layer)("manual server installation ownership", (it) => {
       const path = yield* Path.Path;
       const root = yield* fs.makeTempDirectoryScoped();
       const prefix = path.join(root, "bunx-tools");
-      const packageRoot = path.join(prefix, "lib/node_modules/t3");
+      const packageRoot = path.join(prefix, "lib/node_modules/hyakki");
       const entry = path.join(packageRoot, "dist/bin.mjs");
-      const globalBin = path.join(prefix, "bin/t3");
+      const globalBin = path.join(prefix, "bin/hyakki");
       yield* fs.makeDirectory(path.dirname(entry), { recursive: true });
       yield* fs.makeDirectory(path.dirname(globalBin), { recursive: true });
       yield* fs.writeFileString(entry, "");
       yield* fs.writeFileString(
         path.join(packageRoot, "package.json"),
-        '{"name":"t3","version":"0.0.45","bin":{"t3":"./dist/bin.mjs"}}',
+        '{"name":"hyakki","version":"0.0.45","bin":{"hyakki":"./dist/bin.mjs"}}',
       );
       const resolve = resolveServerInstallation.pipe(
         Effect.provideService(HostProcess.Arguments, ["node", entry]),
@@ -286,7 +297,7 @@ it.layer(NodeServices.layer)("manual server installation ownership", (it) => {
       yield* fs.symlink(entry, globalBin);
       expect(yield* resolve).toEqual({ kind: "npm-global", prefix });
       yield* fs.remove(globalBin);
-      yield* fs.writeFileString(globalBin, "an unrelated t3 command");
+      yield* fs.writeFileString(globalBin, "an unrelated hyakki command");
       expect(yield* resolve).toBeNull();
       expect(yield* resolve.pipe(Effect.provideService(HostProcess.Platform, "win32"))).toBeNull();
     }),
@@ -298,15 +309,15 @@ it.layer(NodeServices.layer)("manual server installation ownership", (it) => {
       const path = yield* Path.Path;
       const root = yield* fs.makeTempDirectoryScoped();
       const prefix = path.join(root, "bunx-tools");
-      const packageRoot = path.join(prefix, "lib/node_modules/t3");
-      const launcher = path.join(packageRoot, "bin/t3.mjs");
-      const executable = path.join(root, ".hyakki/runtime/versions/1.0.0/t3");
+      const packageRoot = path.join(prefix, "lib/node_modules/hyakki");
+      const launcher = path.join(packageRoot, "bin/hyakki.mjs");
+      const executable = path.join(root, ".hyakki/runtime/versions/1.0.0/hyakki");
       yield* fs.makeDirectory(path.dirname(launcher), { recursive: true });
       yield* fs.makeDirectory(path.dirname(executable), { recursive: true });
       yield* fs.makeDirectory(path.join(prefix, "bin"));
       yield* fs.writeFileString(launcher, "");
       yield* fs.writeFileString(executable, "");
-      yield* fs.symlink(launcher, path.join(prefix, "bin/t3"));
+      yield* fs.symlink(launcher, path.join(prefix, "bin/hyakki"));
       const resolve = resolveServerInstallation.pipe(
         Effect.provideService(HostProcess.ExecutablePath, executable),
         Effect.provideService(HostProcess.Arguments, [executable, executable]),
@@ -320,7 +331,7 @@ it.layer(NodeServices.layer)("manual server installation ownership", (it) => {
       ] as const) {
         yield* fs.writeFileString(
           path.join(packageRoot, "package.json"),
-          `{"name":"t3","version":"${version}","bin":{"t3":"./bin/t3.mjs"}}`,
+          `{"name":"hyakki","version":"${version}","bin":{"hyakki":"./bin/hyakki.mjs"}}`,
         );
         expect(yield* resolve).toEqual(expected);
       }
@@ -332,20 +343,20 @@ it.layer(NodeServices.layer)("manual server installation ownership", (it) => {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
-      // The install script's launcher names ~/.t3, which here links to a home elsewhere.
-      const executable = path.join(root, "data/t3/runtime/versions/1.0.0/t3");
+      // The install script's launcher names ~/.hyakki, which here links to a home elsewhere.
+      const executable = path.join(root, "data/hyakki/runtime/versions/1.0.0/hyakki");
       const launcher = path.join(root, "bin/hyakki");
-      const copy = path.join(root, "bin/t3-copy");
+      const copy = path.join(root, "bin/hyakki-copy");
       yield* fs.makeDirectory(path.dirname(executable), { recursive: true });
       yield* fs.makeDirectory(path.dirname(launcher), { recursive: true });
       yield* fs.writeFileString(executable, "", { mode: 0o755 });
       yield* fs.writeFileString(copy, "", { mode: 0o755 });
-      yield* fs.symlink(path.join(root, "data/t3"), path.join(root, ".hyakki"));
-      yield* fs.symlink(path.join(root, ".hyakki/runtime/versions/1.0.0/t3"), launcher);
-      // Earlier PATH entries hold a directory and a non-executable file named t3.
-      yield* fs.makeDirectory(path.join(root, "shadow-dir/t3"), { recursive: true });
+      yield* fs.symlink(path.join(root, "data/hyakki"), path.join(root, ".hyakki"));
+      yield* fs.symlink(path.join(root, ".hyakki/runtime/versions/1.0.0/hyakki"), launcher);
+      // Earlier PATH entries hold a directory and a non-executable file named hyakki.
+      yield* fs.makeDirectory(path.join(root, "shadow-dir/hyakki"), { recursive: true });
       yield* fs.makeDirectory(path.join(root, "shadow-file"));
-      yield* fs.writeFileString(path.join(root, "shadow-file/t3"), "");
+      yield* fs.writeFileString(path.join(root, "shadow-file/hyakki"), "");
       const resolve = (invokedAs: string, PATH = "shadow-dir:shadow-file:bin") =>
         resolveServerInstallation.pipe(
           Effect.provideService(HostProcess.ExecutablePath, executable),
@@ -358,8 +369,8 @@ it.layer(NodeServices.layer)("manual server installation ownership", (it) => {
         );
       const baseDir = path.join(root, ".hyakki");
 
-      expect(yield* resolve("hyakki")).toEqual({ kind: "t3-launcher", launcher, baseDir });
-      expect(yield* resolve(launcher)).toEqual({ kind: "t3-launcher", launcher, baseDir });
+      expect(yield* resolve("hyakki")).toEqual({ kind: "hyakki-launcher", launcher, baseDir });
+      expect(yield* resolve(launcher)).toEqual({ kind: "hyakki-launcher", launcher, baseDir });
       expect(yield* resolve(executable)).toBeNull();
       expect(yield* resolve(copy)).toBeNull();
 
@@ -367,11 +378,11 @@ it.layer(NodeServices.layer)("manual server installation ownership", (it) => {
       yield* fs.remove(launcher);
       yield* fs.writeFileString(
         launcher,
-        posixLauncherScript(path.join(root, ".hyakki/runtime/versions/1.0.0/t3")),
+        posixLauncherScript(path.join(root, ".hyakki/runtime/versions/1.0.0/hyakki")),
         { mode: 0o755 },
       );
       expect(yield* resolve(executable, path.join(root, "bin"))).toEqual({
-        kind: "t3-launcher",
+        kind: "hyakki-launcher",
         launcher,
         baseDir,
       });
@@ -384,9 +395,9 @@ it.layer(NodeServices.layer)("manual server installation ownership", (it) => {
       const path = yield* Path.Path;
       const root = yield* fs.makeTempDirectoryScoped();
       for (const relative of [
-        "project/node_modules/t3/dist/bin.mjs",
+        "project/node_modules/hyakki/dist/bin.mjs",
         "project/apps/server/dist/bin.mjs",
-        ".hyakki/runtime/0.0.45/t3",
+        ".hyakki/runtime/0.0.45/hyakki",
         "missing/dist/bin.mjs",
       ]) {
         const entry = path.join(root, relative);

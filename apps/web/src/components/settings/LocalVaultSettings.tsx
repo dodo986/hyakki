@@ -4,8 +4,8 @@ import type {
   LocalVaultEntry,
   VaultAccessMode,
   VaultTokenService,
-} from "@t3tools/contracts";
-import { localVaultReference, VAULT_SERVICE_LABELS } from "@t3tools/contracts";
+} from "@hyakki/contracts";
+import { localVaultReference, VAULT_SERVICE_LABELS } from "@hyakki/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import * as Redacted from "effect/Redacted";
 import { useState } from "react";

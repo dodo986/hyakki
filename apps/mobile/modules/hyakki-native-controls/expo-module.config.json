@@ -1,0 +1,20 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["HyakkiNativeControlsModule", "HyakkiKeyboardCommandsModule"],
+    "appDelegateSubscribers": [
+      "HyakkiWorkspaceOrientationSubscriber",
+      "HyakkiMenuDismissTouchGateSubscriber",
+      "HyakkiBackgroundGraceSubscriber"
+    ]
+  },
+  "android": {
+    "modules": [
+      "expo.modules.hyakkinativecontrols.HyakkiNativeControlsModule",
+      "expo.modules.hyakkinativecontrols.HyakkiWorkspaceNavigationModule",
+      "expo.modules.hyakkinativecontrols.HyakkiKeyboardCommandsModule",
+      "expo.modules.hyakkinativecontrols.HyakkiFoldPostureModule",
+      "expo.modules.hyakkinativecontrols.HyakkiSecretInputModule"
+    ]
+  }
+}

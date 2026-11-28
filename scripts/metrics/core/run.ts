@@ -4,7 +4,7 @@
 import * as NodeHttp from "node:http";
 
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as HostProcess from "@hyakki/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Console from "effect/Console";
 import * as Context from "effect/Context";
@@ -104,7 +104,7 @@ export const machineLoad = Effect.gen(function* () {
 );
 
 /** Comm names of the processes that compete with a measured server on a developer's machine. */
-const COMPETING = /^(node|node-MainThread|t3|claude|codex|vite|pnpm)/;
+const COMPETING = /^(node|node-MainThread|hyakki|claude|codex|vite|pnpm)/;
 
 /**
  * CPU seconds of every node, Hyakki, claude or codex process outside this script's own tree, keyed by

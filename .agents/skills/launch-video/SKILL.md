@@ -27,7 +27,7 @@ There are two ways to build one:
 2. **Write the story** before any code: who the user is, what they want, and two or three
    beats that get them there. Show it to the maintainer if the angle is a guess.
 3. **Stage it.** Copy `stagings/linked-environments/` to `stagings/<slug>/`.
-   - `serve.mjs` builds fresh homes under `.t3/launch/<slug>/` with `scripts/stage-env.mjs`.
+   - `serve.mjs` builds fresh homes under `.hyakki/launch/<slug>/` with `scripts/stage-env.mjs`.
      Each home gets a fictional machine label, the replay agent, and no paid provider.
      It starts the servers, creates projects, writes `<out>/stage.json` and keeps running.
      Run it in the background.
@@ -45,7 +45,7 @@ There are two ways to build one:
      (to push a branch or open a pull request with a forge CLI); `as: "name"` keeps its output,
      or the `pick` regex match in it, as `<var:name>` for the turn's later steps. A workflow
      `agent` step with `returns` finishes on `submit: { ... }`, which hands it that value
-     through `t3_submit_output`. `fake-claude.log` in the home records the protocol, for debugging.
+     through `hyakki_submit_output`. `fake-claude.log` in the home records the protocol, for debugging.
    - Titles, commit messages and branch names come from `claude -p --json-schema`: answer them
      with `{ match, json }` turns, where `match` is tested against the schema plus the prompt
      (`'"title"'`, `'"subject"[\\s\\S]*products\\.ts'`). Unanswered ones fail in the app.
@@ -59,7 +59,7 @@ There are two ways to build one:
    - Data a real flow can't produce cheaply goes into the app's own stores, never into pixels.
      `insertPeerLinks` writes link rows into a stopped server; `serveDescriptors` makes fake
      machines answer the reachability probe. The client's saved environments and routes live
-     in IndexedDB (`t3code:connection-runtime` / `catalog` / `document`): write the document
+     in IndexedDB (`hyakki:connection-runtime` / `catalog` / `document`): write the document
      from the page after its first load, then reload. Route kinds come from hostnames
      (`*.localhost` is LAN, `*.ts.net` Tailscale); Chrome's
      `--host-resolver-rules=MAP *.tail-demo.ts.net 127.0.0.1` makes fake tailnet names work.
@@ -78,8 +78,8 @@ There are two ways to build one:
    `scripts/sheet.sh ~/launch-videos/<slug> 1,4.5,8,12,16,21,26` then Read `sheet.png`.
    The times are video seconds (after `Kit.timeline`), not animation seconds. Read the
    full-size frames in `probe/` to check small text. A probe takes about 2 s a frame.
-7. **Render:** `scripts/render.sh ~/launch-videos/<slug> t3code-<slug>` gives
-   `t3code-<slug>.mp4` and `outro.png`. A 30 s video takes 3–6 minutes.
+7. **Render:** `scripts/render.sh ~/launch-videos/<slug> hyakki-<slug>` gives
+   `hyakki-<slug>.mp4` and `outro.png`. A 30 s video takes 3–6 minutes.
 8. **Hand back** with the video and outro embedded (`![...](/abs/path.mp4)`), the caption
    copy, any `Kit.text` edits, and anything you assumed rather than verified.
 

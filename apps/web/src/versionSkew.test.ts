@@ -1,5 +1,5 @@
-import { EnvironmentId } from "@t3tools/contracts";
-import type { ServerUpdateState } from "@t3tools/client-runtime/state/server";
+import { EnvironmentId } from "@hyakki/contracts";
+import type { ServerUpdateState } from "@hyakki/client-runtime/state/server";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const branding = vi.hoisted(() => ({ APP_VERSION: "0.0.34" }));
@@ -28,14 +28,14 @@ describe("versionSkew", () => {
     expect(manualServerUpdateCommand("0.0.45")).toBeNull();
     expect(
       manualServerUpdateCommand("0.0.45", {
-        kind: "t3-launcher",
+        kind: "hyakki-launcher",
         launcher: "hyakki",
         baseDir: "/home/u/.hyakki",
       }),
     ).toBe("'hyakki' update --base-dir '/home/u/.hyakki' 0.0.45");
     expect(
       manualServerUpdateCommand("0.0.45", {
-        kind: "t3-launcher",
+        kind: "hyakki-launcher",
         launcher: "/opt/maria's bin/hyakki",
         baseDir: "/data/hyakki home",
       }),

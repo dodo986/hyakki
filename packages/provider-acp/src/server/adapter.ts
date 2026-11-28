@@ -33,20 +33,20 @@ import {
   type ThreadId,
   isRuntimeModeAbove,
   type TurnTokenUsage,
-} from "@t3tools/contracts";
-import { AgentScope, AgentScopeThreadId } from "@t3tools/shared/AgentScope";
-import { parseGrepOutput } from "@t3tools/shared/grepOutput";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import { HTML_RENDER_TOOL_NAME } from "@t3tools/shared/htmlRender";
-import { modelSelectionsEqual } from "@t3tools/shared/model";
-import { type SelfInvocation, selfInvocationArgs } from "@t3tools/shared/nodeRuntime";
-import { resolveT3McpToolId } from "@t3tools/shared/t3McpToolPresentation";
+} from "@hyakki/contracts";
+import { AgentScope, AgentScopeThreadId } from "@hyakki/shared/AgentScope";
+import { parseGrepOutput } from "@hyakki/shared/grepOutput";
+import * as HostProcess from "@hyakki/shared/HostProcess";
+import { HTML_RENDER_TOOL_NAME } from "@hyakki/shared/htmlRender";
+import { modelSelectionsEqual } from "@hyakki/shared/model";
+import { type SelfInvocation, selfInvocationArgs } from "@hyakki/shared/nodeRuntime";
+import { resolveHyakkiMcpToolId } from "@hyakki/shared/hyakkiMcpToolPresentation";
 import {
   compactDynamicToolOutput,
-  compactT3McpToolOutput,
+  compactHyakkiMcpToolOutput,
   htmlRenderFromToolItem,
   mcpToolResultOutput,
-} from "@t3tools/shared/toolOutput";
+} from "@hyakki/shared/toolOutput";
 import { FILE_HEADERS_ONLY, formatPatch, structuredPatch } from "diff";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -77,13 +77,13 @@ import {
   formatReadToolLabel,
   formatSearchToolLabel,
   searchToolLabelParts,
-} from "@t3tools/shared/toolActivity";
-import { isWorkspaceImagePreviewPath } from "@t3tools/shared/mediaPreview";
-import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
+} from "@hyakki/shared/toolActivity";
+import { isWorkspaceImagePreviewPath } from "@hyakki/shared/mediaPreview";
+import * as ProviderHost from "@hyakki/provider-core/server/ProviderHost";
 import { makeAcpMcpOverAcpBridge, type AcpMcpOverAcpBridge } from "./mcpOverAcpBridge.ts";
-import { mcpToolPresentation } from "@t3tools/provider-core/server/mcpToolPresentation";
-import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
-import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
+import { mcpToolPresentation } from "@hyakki/provider-core/server/mcpToolPresentation";
+import * as McpProviderSessions from "@hyakki/provider-core/server/McpProviderSessions";
+import * as McpProviderSession from "@hyakki/provider-core/server/mcpSession";
 import {
   applyAcpAgentTerminalUpdate,
   MAX_AGENT_TERMINAL_OUTPUT_CHARS,
@@ -133,32 +133,32 @@ import {
 } from "./sessionConfig.ts";
 import * as AcpSessionRuntime from "./AcpSessionRuntime.ts";
 import {
-  t3AcpPromptWithInstructions,
-  type T3AcpInstructionState,
-} from "@t3tools/provider-core/server/orchestrationInstructions";
-import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
-import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
-import type * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
+  hyakkiAcpPromptWithInstructions,
+  type HyakkiAcpInstructionState,
+} from "@hyakki/provider-core/server/orchestrationInstructions";
+import { buildRuntimeInstructions } from "@hyakki/provider-core/server/runtimeInstructions";
+import * as IdAllocator from "@hyakki/provider-core/server/IdAllocator";
+import type * as ProviderContinuationRequests from "@hyakki/provider-core/server/ProviderContinuationRequests";
 import {
   type BackgroundWork,
   type BackgroundWorkReport,
   backgroundWorkNotification,
-} from "@t3tools/provider-core/server/notification";
+} from "@hyakki/provider-core/server/notification";
 import {
   makeProviderFailure,
   makeProviderRetryTurnItem,
-} from "@t3tools/provider-core/server/failure";
-import { acpSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
+} from "@hyakki/provider-core/server/failure";
+import { acpSelectionTransition } from "@hyakki/provider-core/server/selectionTransition";
 import {
   isProviderNativeImageAttachment,
   providerMessageTextWithAttachmentPaths,
-} from "@t3tools/provider-core/server/attachmentPrompt";
+} from "@hyakki/provider-core/server/attachmentPrompt";
 import {
   makeSubagentChildThread,
   makeSubagentConversationArtifacts,
   subagentThreadTitle,
-} from "@t3tools/provider-core/server/subagentProjection";
-import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+} from "@hyakki/provider-core/server/subagentProjection";
+import * as ProviderAdapter from "@hyakki/provider-core/server/ProviderAdapter";
 
 export const ACP_PROTOCOL = "acp.ndjson-jsonrpc" as const;
 
@@ -1144,11 +1144,11 @@ const ACP_MCP_CALL_LAUNCHER = [
   "@echo off",
   "setlocal EnableExtensions DisableDelayedExpansion",
   'set "ELECTRON_RUN_AS_NODE=1"',
-  "if not defined T3_ACP_MCP_ENTRYPOINT goto packaged",
-  '"%T3_ACP_MCP_NODE%" "%T3_ACP_MCP_ENTRYPOINT%" acp-mcp-call %*',
+  "if not defined HYAKKI_ACP_MCP_ENTRYPOINT goto packaged",
+  '"%HYAKKI_ACP_MCP_NODE%" "%HYAKKI_ACP_MCP_ENTRYPOINT%" acp-mcp-call %*',
   "exit /b %errorlevel%",
   ":packaged",
-  '"%T3_ACP_MCP_NODE%" acp-mcp-call %*',
+  '"%HYAKKI_ACP_MCP_NODE%" acp-mcp-call %*',
   "",
 ].join("\r\n");
 
@@ -1184,23 +1184,23 @@ function acpMcpContext(
   return {
     servers: [
       {
-        name: "t3-code",
+        name: "hyakki",
         command: self.command,
         args: [...selfInvocationArgs(self, ["acp-mcp-bridge"])],
         env: [
           { name: "ELECTRON_RUN_AS_NODE", value: "1" },
-          { name: "T3_ACP_MCP_ENDPOINT", value: session.endpoint },
-          { name: "T3_ACP_MCP_AUTHORIZATION", value: session.authorizationHeader },
+          { name: "HYAKKI_ACP_MCP_ENDPOINT", value: session.endpoint },
+          { name: "HYAKKI_ACP_MCP_AUTHORIZATION", value: session.authorizationHeader },
         ],
       },
     ],
-    acpServers: [{ type: "acp", name: "t3-code", serverId: "t3-code" }],
+    acpServers: [{ type: "acp", name: "hyakki", serverId: "hyakki" }],
     httpServers:
       mcpOverHttp === true
         ? [
             {
               type: "http",
-              name: "t3-code",
+              name: "hyakki",
               url: session.endpoint,
               headers: [
                 { name: "Authorization", value: session.authorizationHeader },
@@ -1219,11 +1219,11 @@ function acpMcpContext(
       // the same variable (PortScanner.AGENT_THREAD_ENV; a string literal here
       // because this package cannot reach apps/server).
       HYAKKI_THREAD_ID: session.threadId,
-      T3_ACP_MCP_ENDPOINT: session.endpoint,
-      T3_ACP_MCP_AUTHORIZATION: session.authorizationHeader,
-      T3_ACP_MCP_NODE: self.command,
-      ...(self.entrypoint === undefined ? {} : { T3_ACP_MCP_ENTRYPOINT: self.entrypoint }),
-      ...(callLauncher === undefined ? {} : { T3_ACP_MCP_CALL: callLauncher }),
+      HYAKKI_ACP_MCP_ENDPOINT: session.endpoint,
+      HYAKKI_ACP_MCP_AUTHORIZATION: session.authorizationHeader,
+      HYAKKI_ACP_MCP_NODE: self.command,
+      ...(self.entrypoint === undefined ? {} : { HYAKKI_ACP_MCP_ENTRYPOINT: self.entrypoint }),
+      ...(callLauncher === undefined ? {} : { HYAKKI_ACP_MCP_CALL: callLauncher }),
     },
   };
 }
@@ -2743,7 +2743,9 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
         const configuredRuntimeMode = yield* Ref.make<
           ProviderAdapter.ProviderAdapterV2RuntimePolicy["runtimeMode"] | null
         >(null);
-        const promptInstructionStates = yield* Ref.make(new Map<string, T3AcpInstructionState>());
+        const promptInstructionStates = yield* Ref.make(
+          new Map<string, HyakkiAcpInstructionState>(),
+        );
         const promptRuntimeInstructions = yield* Ref.make(new Map<string, string>());
         const deliveredAppContext = yield* Ref.make(new Map<string, ReadonlyMap<string, string>>());
         // Unique markers keep delayed prompt completions from clearing later compactions.
@@ -3377,7 +3379,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               elicitation: { form: {}, ...(flavor.onUrlElicitation ? { url: {} } : {}) },
               ...(flavor.clientCapabilitiesMeta ? { _meta: flavor.clientCapabilitiesMeta } : {}),
             },
-            clientInfo: { name: "t3-code", version: "0.0.0" },
+            clientInfo: { name: "hyakki", version: "0.0.0" },
             onTermination: (error) =>
               Effect.sync(() => agentRequests.clear()).pipe(Effect.andThen(onTermination(error))),
             ...(promptInactivityTimeoutMillis === undefined
@@ -5699,18 +5701,18 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             const input =
               mcpIdentity.input ?? unknownRecord(rawInputRecord?.arguments) ?? rawInputRecord ?? {};
             let output = rawOutput === undefined ? undefined : acpMcpToolCallOutput(rawOutput);
-            const resolvedT3Tool = resolveT3McpToolId(toolName);
-            const isHtmlRender = resolvedT3Tool === HTML_RENDER_TOOL_NAME;
+            const resolvedHyakkiTool = resolveHyakkiMcpToolId(toolName);
+            const isHtmlRender = resolvedHyakkiTool === HTML_RENDER_TOOL_NAME;
             const isError =
               compactDynamicToolOutput(output)?.isError === true ||
               compactDynamicToolOutput(rawOutputRecord?.result)?.isError === true;
             const callInputKey =
-              resolvedT3Tool !== null && !isHtmlRender
-                ? `${toolCall.toolCallId}\0${resolvedT3Tool}\0${McpProviderSessions.hashToolInput(input)}`
+              resolvedHyakkiTool !== null && !isHtmlRender
+                ? `${toolCall.toolCallId}\0${resolvedHyakkiTool}\0${McpProviderSessions.hashToolInput(input)}`
                 : undefined;
             if (
               status === "completed" &&
-              resolvedT3Tool !== null &&
+              resolvedHyakkiTool !== null &&
               callInputKey !== undefined &&
               isError
             ) {
@@ -5734,7 +5736,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               context.claimedToolResults.set(callInputKey, output);
             }
             if (
-              resolvedT3Tool !== null &&
+              resolvedHyakkiTool !== null &&
               (status === "failed" || (status === "completed" && isError))
             ) {
               // A failed call may have completed on Hyakki's MCP server before the provider lost its result.
@@ -5747,7 +5749,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   );
                 }
               } else if (callInputKey !== undefined) {
-                const reportedError = compactT3McpToolOutput(resolvedT3Tool, output);
+                const reportedError = compactHyakkiMcpToolOutput(resolvedHyakkiTool, output);
                 context.blockedInputRecoveryKeys.add(callInputKey);
                 // Only drain when the failed call reported an explicit output to match;
                 // a bare failure without output must not consume a sibling's cached record.
@@ -5757,7 +5759,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                 ) {
                   const drained = yield* mcpSessions.takeToolResult(
                     context.input.threadId,
-                    resolvedT3Tool,
+                    resolvedHyakkiTool,
                     input,
                     reportedError,
                   );
@@ -5788,11 +5790,11 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             }
             if (
               status === "completed" &&
-              resolvedT3Tool !== null &&
+              resolvedHyakkiTool !== null &&
               callInputKey !== undefined &&
               !isError
             ) {
-              const reportedOutput = compactT3McpToolOutput(resolvedT3Tool, output);
+              const reportedOutput = compactHyakkiMcpToolOutput(resolvedHyakkiTool, output);
               // ACP runtimes may omit or summarize MCP results, including across repeated or
               // interleaved in_progress updates. Claims are keyed by (callId, tool, inputHash).
               const claimedOutput = context.claimedToolResults.get(callInputKey);
@@ -5801,7 +5803,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                 if (!context.drainedToolResultKeys.has(callInputKey)) {
                   const drained = yield* mcpSessions.takeToolResult(
                     context.input.threadId,
-                    resolvedT3Tool,
+                    resolvedHyakkiTool,
                     input,
                     reportedOutput,
                   );
@@ -5820,7 +5822,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   context.attemptedInputRecoveryKeys.add(callInputKey);
                   recoveredOutput = yield* mcpSessions.takeToolResult(
                     context.input.threadId,
-                    resolvedT3Tool,
+                    resolvedHyakkiTool,
                     input,
                     undefined,
                   );
@@ -9993,9 +9995,9 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           const mcpSession = yield* mcpSessions.read(turnInput.threadId);
           const instructionState = {
             interactionMode: turnInput.runtimePolicy.interactionMode,
-            hasT3Mcp: mcpSession !== undefined,
+            hasHyakkiMcp: mcpSession !== undefined,
             hasDeviceTools: mcpSession?.capabilities?.has("device") === true,
-          } satisfies T3AcpInstructionState;
+          } satisfies HyakkiAcpInstructionState;
           const userText =
             flavor.rewriteUserText === undefined
               ? turnInput.message.text
@@ -10028,7 +10030,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             deliveredContext,
             isNativeSlashCommand,
           );
-          const text = t3AcpPromptWithInstructions({
+          const text = hyakkiAcpPromptWithInstructions({
             prompt: messageText,
             state: instructionState,
             ...(previousInstructionState === undefined || compactionMarker !== undefined
@@ -10037,7 +10039,9 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           });
           const sessionSetup = yield* Ref.get(activeSessionSetup);
           const runtimeInstructions = buildRuntimeInstructions({
-            agentFeedback: instructionState.hasT3Mcp ? (turnInput.agentFeedback ?? "off") : "off",
+            agentFeedback: instructionState.hasHyakkiMcp
+              ? (turnInput.agentFeedback ?? "off")
+              : "off",
             harness: flavor.runtimeHarness ?? driver,
             model: turnInput.modelSelection.model,
             runtimePolicy: turnInput.runtimePolicy,

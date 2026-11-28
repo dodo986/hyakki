@@ -21,7 +21,7 @@ import {
   PreviewAutomationError,
   PreviewAutomationUnavailableError,
   ProviderInstanceId,
-} from "@t3tools/contracts";
+} from "@hyakki/contracts";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Config from "effect/Config";
@@ -41,18 +41,18 @@ import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { taskPrompt } from "../../apps/server/src/mcp/delegatedTaskModes.ts";
 import * as McpInvocationContext from "../../apps/server/src/mcp/McpInvocationContext.ts";
 import { advertisedJsonSchema } from "../../apps/server/src/mcp/advertisedJsonSchema.ts";
-import * as Contracts from "@t3tools/contracts";
+import * as Contracts from "@hyakki/contracts";
 import {
   EnvironmentId,
   ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
   PullRequestState,
   ThreadId,
-} from "@t3tools/contracts";
-import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
-import { THEME_GUIDE } from "@t3tools/shared/themeCss";
-import { formatThreadLink } from "@t3tools/shared/threadLinks";
+} from "@hyakki/contracts";
+import { projectComposerContextForProvider } from "@hyakki/shared/composerContextReferences";
+import { THEME_GUIDE } from "@hyakki/shared/themeCss";
+import { formatThreadLink } from "@hyakki/shared/threadLinks";
 import { buildCodexAdditionalContext } from "../../apps/server/src/provider/CodexDeveloperInstructions.ts";
-import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
+import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@hyakki/provider-core/server/runtimeInstructions";
 import { makeSideChatContext } from "../../apps/server/src/orchestration-v2/ContextHandoffService.ts";
 import { withInlineContext } from "../../apps/server/src/orchestration-v2/ContextHandoffDelivery.ts";
 import { AttachmentToolkit } from "../../apps/server/src/mcp/toolkits/attachment/tools.ts";
@@ -131,7 +131,7 @@ type PricedModel = keyof typeof PRICES;
 const PROXY_SHELL_MODELS = ["gpt-6-luna", "gpt-6.1-terra"] as const;
 type ShellModel = PricedModel | (typeof PROXY_SHELL_MODELS)[number];
 const isPricedModel = (model: ShellModel): model is PricedModel => model in PRICES;
-const T3_PREFIX = "mcp__t3-code__";
+const HYAKKI_PREFIX = "mcp__hyakki__";
 const RUNTIME_MARKER = "<runtime_info>";
 const TOOL_LOADED = "Tool loaded.";
 
@@ -186,7 +186,7 @@ const PriorToolCall = Schema.Struct({
   tool: Schema.String,
   input: Schema.Unknown,
   /**
-   * For a device tool or t3_background_wait, `"default"` runs the call on the world's devices or
+   * For a device tool or hyakki_background_wait, `"default"` runs the call on the world's devices or
    * background tasks for Hyakki's result.
    */
   result: Schema.Unknown,
@@ -239,7 +239,7 @@ const McpToolUseExpect = Schema.Struct({
   /** First calls of these tools happen in this order. */
   order: Schema.optional(Schema.Array(Schema.String)),
   /**
-   * One `args`-style value per new top-level thread the agent asks for, by `t3_thread_launch` or a
+   * One `args`-style value per new top-level thread the agent asks for, by `hyakki_thread_launch` or a
    * `create_threads` entry. Each matches a different thread's request; no other thread is asked for.
    */
   newThreads: Schema.optional(Schema.Array(Schema.Unknown)),
@@ -322,7 +322,7 @@ const McpToolUseWorld = Schema.StructWithRest(
     deviceOwners: Schema.optional(Schema.Record(Schema.String, Schema.String)),
     /**
      * Task IDs of the background commands and Monitors still running on the agent's Claude
-     * session. With them, Hyakki's own t3_background_wait handler answers from this world.
+     * session. With them, Hyakki's own hyakki_background_wait handler answers from this world.
      */
     backgroundTasks: Schema.optional(Schema.Array(Schema.String)),
     /** The world's `prs`, bottom first, form one native stack with this number. */
@@ -369,7 +369,7 @@ export const McpToolUseCase = Schema.Struct({
     world: Schema.optional(McpToolUseWorld),
     /**
      * Canned tool results by bare name, Hyakki or native. `"default"` uses the runner's result. For a
-     * device tool, a Hyakki `DeviceError` (`{"_tag": ..., "cause": null}`) fails it inside T3; for a
+     * device tool, a Hyakki `DeviceError` (`{"_tag": ..., "cause": null}`) fails it inside Hyakki; for a
      * preview tool, a `PreviewAutomationError` fails it with that error's message. A
      * `{"$sequence": [...]}` mock answers its nth call with the nth result, then repeats the last.
      */
@@ -462,7 +462,8 @@ const toolResult = (id: string, content: unknown): Block => ({
 });
 const texts = (content: typeof Content.Type) =>
   typeof content === "string" ? [content] : content.flatMap((block) => block.text ?? []);
-const isT3Name = (name: string) => name.startsWith(T3_PREFIX) || name.startsWith("mcp__t3_code__");
+const isHyakkiName = (name: string) =>
+  name.startsWith(HYAKKI_PREFIX) || name.startsWith("mcp__hyakki__");
 const hasTool = (tools: ReadonlyArray<ApiTool>, name: string) =>
   tools.some((tool) => tool.name === name);
 
@@ -480,12 +481,12 @@ const CODEX_NAMES: Readonly<Record<string, string>> = {
 };
 export const normalizeToolName = (name: string) => {
   const bare = name.slice(name.lastIndexOf(".") + 1);
-  return isT3Name(bare)
-    ? bare.slice(T3_PREFIX.length)
+  return isHyakkiName(bare)
+    ? bare.slice(HYAKKI_PREFIX.length)
     : (CODEX_NAMES[bare] ?? bare.slice(bare.lastIndexOf("_") + 1));
 };
 export const normalizeToolInput = (name: string, input: unknown) => {
-  const decode = t3InputDecoders.get(normalizeToolName(name));
+  const decode = hyakkiInputDecoders.get(normalizeToolName(name));
   if (decode !== undefined) return Option.getOrElse(decode(input), () => input);
   return normalizeToolName(name) === "Bash" && isRecord(input)
     ? { ...input, command: input.command ?? input.cmd }
@@ -496,7 +497,7 @@ export const normalizeToolInput = (name: string, input: unknown) => {
 
 // McpHttpServer advertises each tool's JSON schema, and Claude Code passes the MCP name,
 // description, and schema through unchanged.
-const t3SourceTools: ReadonlyArray<Tool.Any> = [
+const hyakkiSourceTools: ReadonlyArray<Tool.Any> = [
   OrchestratorToolkit,
   ThreadToolkit,
   AttachmentToolkit,
@@ -514,16 +515,16 @@ const t3SourceTools: ReadonlyArray<Tool.Any> = [
   MessageToolkit,
 ].flatMap((toolkit): ReadonlyArray<Tool.Any> => Object.values(toolkit.tools));
 // McpHttpServer decodes arguments with each tool's JSON codec, which drops undeclared keys.
-const t3InputDecoders = new Map(
-  t3SourceTools.map((tool) => [
+const hyakkiInputDecoders = new Map(
+  hyakkiSourceTools.map((tool) => [
     tool.name,
     Schema.decodeUnknownOption(
       Schema.toCodecJson(tool.parametersSchema as Schema.Codec<unknown, unknown>),
     ),
   ]),
 );
-const t3Tools: ReadonlyArray<ApiTool> = t3SourceTools.map((tool) => ({
-  name: `${T3_PREFIX}${tool.name}`,
+const hyakkiTools: ReadonlyArray<ApiTool> = hyakkiSourceTools.map((tool) => ({
+  name: `${HYAKKI_PREFIX}${tool.name}`,
   description: Tool.getDescription(tool) ?? "",
   input_schema: advertisedJsonSchema(tool),
 }));
@@ -537,25 +538,25 @@ const decodePreviewError = Schema.decodeUnknownOption(PreviewAutomationError);
 const previewFailure = (mock: unknown) => Option.getOrUndefined(decodePreviewError(mock));
 const enabledWhen = (predicate: () => boolean) =>
   new Set(
-    t3SourceTools
+    hyakkiSourceTools
       .filter(
         (tool) => Context.getOrUndefined(tool.annotations, McpSchema.EnabledWhen) === predicate,
       )
-      .map((tool) => `${T3_PREFIX}${tool.name}`),
+      .map((tool) => `${HYAKKI_PREFIX}${tool.name}`),
   );
 // Claude Code loads a tool whose `_meta` sets anthropic/alwaysLoad up front instead of deferring it.
 const alwaysLoaded = new Set(
-  t3SourceTools
+  hyakkiSourceTools
     .filter((tool) => {
       const meta = Context.getOrUndefined(tool.annotations, Tool.Meta);
       return meta !== undefined && meta["anthropic/alwaysLoad"] === true;
     })
-    .map((tool) => `${T3_PREFIX}${tool.name}`),
+    .map((tool) => `${HYAKKI_PREFIX}${tool.name}`),
 );
 // Refs whose request_secret takes `value` save a secret the user already pasted, with no card.
-export const savesPastedSecrets = t3Tools.some(
+export const savesPastedSecrets = hyakkiTools.some(
   (tool) =>
-    tool.name === `${T3_PREFIX}request_secret` &&
+    tool.name === `${HYAKKI_PREFIX}request_secret` &&
     isRecord(tool.input_schema) &&
     isRecord(tool.input_schema.properties) &&
     "value" in tool.input_schema.properties,
@@ -579,20 +580,20 @@ export const ARMS = ["tools", "raw"] as const;
 export type Arm = (typeof ARMS)[number];
 const forgeToolNames = new Set(
   [PullRequestsToolkit, IssuesToolkit].flatMap((toolkit) =>
-    Object.values(toolkit.tools).map((tool: Tool.Any) => `${T3_PREFIX}${tool.name}`),
+    Object.values(toolkit.tools).map((tool: Tool.Any) => `${HYAKKI_PREFIX}${tool.name}`),
   ),
 );
 /** Hyakki's text for an arm: `raw` drops the PR linking block that names Hyakki's PR tools. */
 const forArm = (value: string, arm: Arm | undefined) =>
   arm === "raw" ? value.replace(`\n\n${PULL_REQUEST_LINKING_INSTRUCTIONS}`, "") : value;
-const visibleT3Tools = (options: {
+const visibleHyakkiTools = (options: {
   readonly subagent?: boolean;
   readonly links?: boolean;
   readonly forge?: boolean;
   readonly agentFeedback?: Contracts.AgentFeedbackMode;
   readonly arm?: Arm;
 }) =>
-  t3Tools.filter(
+  hyakkiTools.filter(
     (tool) =>
       !(options.arm === "raw" && forgeToolNames.has(tool.name)) &&
       (options.links === true || !hiddenWhileLinksOff.has(tool.name)) &&
@@ -621,7 +622,7 @@ const claudeQueryOptions = (
     nativeThreadId: "mcp-tool-use-eval",
     resume: false,
     cwd: null,
-    mcpServers: { "t3-code": { type: "http", url: "http://127.0.0.1/mcp" } },
+    mcpServers: { hyakki: { type: "http", url: "http://127.0.0.1/mcp" } },
     agentFeedback,
     deviceToolsAvailable: device,
     browserToolsAvailable: browser,
@@ -630,7 +631,7 @@ const claudeQueryOptions = (
 };
 
 /** Text Hyakki appends to Claude Code's system prompt. Delegated children get the same text. */
-export const t3SystemAppend = (
+export const hyakkiSystemAppend = (
   model: Model,
   device = true,
   browser = true,
@@ -647,7 +648,7 @@ export const t3SystemAppend = (
  * The context Hyakki's SubagentStart hooks give a native subagent, which gets none of the append.
  * Empty when Hyakki registers no such hook.
  */
-export const t3SubagentContext = async (model: Model, device = true, browser = true) => {
+export const hyakkiSubagentContext = async (model: Model, device = true, browser = true) => {
   const hooks = (claudeQueryOptions(model, device, browser).hooks?.SubagentStart ?? []).flatMap(
     (m) => m.hooks,
   );
@@ -677,14 +678,17 @@ export const t3SubagentContext = async (model: Model, device = true, browser = t
  * descriptions and schemas (loaded on demand here, sent up front by harnesses without
  * deferred tools). Tokens are estimated at 4 characters each.
  */
-const t3ContextReport = (model: Model) => {
+const hyakkiContextReport = (model: Model) => {
   const size = (chars: number) => `${chars} chars (~${Math.round(chars / 4)} tokens)`;
-  const descriptions = t3Tools.reduce((sum, tool) => sum + valueText(tool.description).length, 0);
-  const schemas = JSON.stringify(t3Tools).length;
+  const descriptions = hyakkiTools.reduce(
+    (sum, tool) => sum + valueText(tool.description).length,
+    0,
+  );
+  const schemas = JSON.stringify(hyakkiTools).length;
   return [
-    `- Hyakki context: system text ${size((isCodex(model) ? JSON.stringify(buildCodexAdditionalContext({ model }, { browser: true, device: true })) : t3SystemAppend(model)).length)}`,
+    `- Hyakki context: system text ${size((isCodex(model) ? JSON.stringify(buildCodexAdditionalContext({ model }, { browser: true, device: true })) : hyakkiSystemAppend(model)).length)}`,
     `tool descriptions ${size(descriptions)}`,
-    `full tool schemas ${size(schemas)} across ${t3Tools.length} tools.`,
+    `full tool schemas ${size(schemas)} across ${hyakkiTools.length} tools.`,
   ].join(", ");
 };
 
@@ -731,7 +735,7 @@ export const buildBase = (
     readonly arm?: Arm;
   },
 ) => {
-  const t3 = visibleT3Tools(options);
+  const hyakki = visibleHyakkiTools(options);
   const firstAssistant = template.messages.findIndex((message) => message.role === "assistant");
   const head = template.messages.slice(0, firstAssistant === -1 ? undefined : firstAssistant);
   const systemTexts = [
@@ -744,10 +748,10 @@ export const buildBase = (
   if (systemTexts.filter((value) => value.includes(RUNTIME_MARKER)).length !== 1 || !deferredList) {
     throw new Error(`The template needs one ${RUNTIME_MARKER} block and a deferred tool list.`);
   }
-  const nativeDeferred = deferredList.split("\n").filter((name) => name && !isT3Name(name));
+  const nativeDeferred = deferredList.split("\n").filter((name) => name && !isHyakkiName(name));
   const names = [
     ...nativeDeferred,
-    ...t3.filter((tool) => !alwaysLoaded.has(tool.name)).map((tool) => tool.name),
+    ...hyakki.filter((tool) => !alwaysLoaded.has(tool.name)).map((tool) => tool.name),
   ]
     .toSorted()
     .join("\n");
@@ -755,7 +759,12 @@ export const buildBase = (
   const append = options.nativeSubagent
     ? ""
     : forArm(
-        t3SystemAppend(model, options.deviceAccess, options.browserAccess, options.agentFeedback),
+        hyakkiSystemAppend(
+          model,
+          options.deviceAccess,
+          options.browserAccess,
+          options.agentFeedback,
+        ),
         options.arm,
       );
   const modelLine = `You are powered by the model named ${MODELS[model]}. The exact model ID is ${model}.`;
@@ -798,12 +807,12 @@ export const buildBase = (
       date: /Today's date is ([\d-]+)/.exec(reminders.join("\n"))?.[1],
     },
     nativeTools: [
-      ...template.tools.filter((tool) => !isT3Name(tool.name)),
-      ...t3.filter((tool) => alwaysLoaded.has(tool.name)),
+      ...template.tools.filter((tool) => !isHyakkiName(tool.name)),
+      ...hyakki.filter((tool) => alwaysLoaded.has(tool.name)),
     ],
     /** Tools ToolSearch loads: Hyakki tools from source, and native tools the template only names. */
-    t3,
-    deferred: [...t3, ...nativeDeferred.map((name) => ({ name, ...nativeSchema(name) }))],
+    hyakki,
+    deferred: [...hyakki, ...nativeDeferred.map((name) => ({ name, ...nativeSchema(name) }))],
   };
 };
 
@@ -832,13 +841,13 @@ const buildCodexBase = (
     readonly arm?: Arm;
   },
 ): Base => {
-  const t3 = visibleT3Tools(options);
+  const hyakki = visibleHyakkiTools(options);
   const contentText = (item: Block) =>
     Array.isArray(item.content)
       ? item.content.map((block: Block) => valueText(block.text)).join("\n")
       : valueText(item.content);
   const joined = template.input.map(contentText).join("\n");
-  if (!joined.includes("<t3_code_runtime>"))
+  if (!joined.includes("<hyakki_runtime>"))
     throw new Error("Codex template needs full Hyakki context.");
   const cwd = /<cwd>(.*?)<\/cwd>/.exec(joined)?.[1] ?? "/home/user/app";
   const home = /^\/(?:home|Users)\/[^/]+/.exec(cwd)?.[0];
@@ -852,7 +861,7 @@ const buildCodexBase = (
   // The captured <collaboration_mode> message stays: Codex supplies its own mode text natively.
   const input = template.input.flatMap((item) => {
     const content = contentText(item);
-    if (content.includes("<t3_code_")) return [];
+    if (content.includes("<hyakki_")) return [];
     if (item.role === "user") {
       const env = /<environment_context>[\s\S]*?<\/environment_context>/.exec(content)?.[0];
       return env ? [message(clean(options.keepUserInstructions ? content : env), "user")] : [];
@@ -898,8 +907,8 @@ const buildCodexBase = (
       date: /<current_date>(.*?)<\/current_date>/.exec(joined)?.[1],
     },
     nativeTools,
-    t3,
-    deferred: [...t3],
+    hyakki,
+    deferred: [...hyakki],
     codex: { ...template, input, reasoning: { ...template.reasoning, effort } },
   };
 };
@@ -919,7 +928,7 @@ const codexCall = (name: string, input: unknown) => {
           : `python3 -c ${JSON.stringify(`from pathlib import Path; p=Path(${JSON.stringify(file)}); p.write_text(p.read_text().replace(${JSON.stringify(args.old_string)}, ${JSON.stringify(args.new_string)}))`)}`;
     return `text(await tools.exec_command(${JSON.stringify({ cmd: command })}));`;
   }
-  return `text(await tools.${name.replace("mcp__t3-code__", "mcp__t3_code__")}(${JSON.stringify(input)}));`;
+  return `text(await tools.${name.replace("mcp__hyakki__", "mcp__hyakki__")}(${JSON.stringify(input)}));`;
 };
 const codexMessages = (messages: ReadonlyArray<ApiMessage>): Array<Block> =>
   messages.flatMap((message) =>
@@ -1026,7 +1035,7 @@ type Sample = {
   readonly priorResults: Map<unknown, string>;
   /** Prior calls whose Hyakki result is an error, so the agent sees it as one. */
   readonly priorErrors: Set<unknown>;
-  /** Hyakki's t3_background_wait, once `withBackgroundWait` builds it for `world.backgroundTasks`. */
+  /** Hyakki's hyakki_background_wait, once `withBackgroundWait` builds it for `world.backgroundTasks`. */
   backgroundWait?: BackgroundWait;
   /** Calls so far per mocked tool, for mocks that answer in sequence. */
   readonly mockCalls: Map<string, number>;
@@ -1119,7 +1128,7 @@ export const withDevices = Effect.fn("evaluateMcpToolUse.withDevices")(function*
 });
 
 /**
- * Builds Hyakki's t3_background_wait for a world with background tasks, and answers prior waits whose
+ * Builds Hyakki's hyakki_background_wait for a world with background tasks, and answers prior waits whose
  * result is "default" with Hyakki's result.
  */
 export const withBackgroundWait = Effect.fn("evaluateMcpToolUse.withBackgroundWait")(function* (
@@ -1130,7 +1139,7 @@ export const withBackgroundWait = Effect.fn("evaluateMcpToolUse.withBackgroundWa
   const backgroundWait = yield* makeBackgroundWait(running);
   sample.backgroundWait = backgroundWait;
   for (const call of (sample.testCase.setup.priorTurns ?? []).flatMap((t) => t.toolCalls ?? [])) {
-    if (call.result !== "default" || call.tool !== "t3_background_wait") continue;
+    if (call.result !== "default" || call.tool !== "hyakki_background_wait") continue;
     const result = yield* backgroundWait(call.input);
     sample.priorResults.set(call, result.text);
     if (result.isError) sample.priorErrors.add(call);
@@ -1226,7 +1235,7 @@ export const buildMessages = (sample: Sample) => {
       if (tool === undefined) throw new Error(`${testCase.id}: unknown prior tool ${call.tool}.`);
       const builder = isDeviceTool(call.tool)
         ? "withDevices"
-        : call.tool === "t3_background_wait"
+        : call.tool === "hyakki_background_wait"
           ? "withBackgroundWait"
           : undefined;
       if (call.result === "default" && builder && !sample.priorResults.has(call)) {
@@ -1415,7 +1424,7 @@ const selectedWorldChecks = (sample: Sample, input: Readonly<Record<string, unkn
 };
 
 /** A believable Hyakki result for a tool the case does not mock. */
-export const t3Default = (
+export const hyakkiDefault = (
   sample: Sample,
   name: string,
   input: Readonly<Record<string, unknown>>,
@@ -1434,7 +1443,7 @@ export const t3Default = (
     };
   };
   switch (name) {
-    case "t3_thread_launch":
+    case "hyakki_thread_launch":
       return newThread(input, input.message);
     case "create_threads":
       return {
@@ -1704,7 +1713,7 @@ export const t3Default = (
         .slice(0, 32);
       const home =
         /^\/(?:home|Users)\/[^/]+/.exec(sample.base.environment.cwd)?.[0] ?? "/home/user";
-      const fileFor = (key: string) => `${home}/.t3/userdata/secrets/files/${key}`;
+      const fileFor = (key: string) => `${home}/.hyakki/userdata/secrets/files/${key}`;
       // A card with `fields` saves one file per field name.
       if (Array.isArray(input.fields) && !pastedSecret(name, input)) {
         const names = input.fields.flatMap((field) =>
@@ -1778,7 +1787,7 @@ export const t3Default = (
         nextCursor: end < matching.length ? String(end) : null,
       };
     }
-    case "t3_thread_read": {
+    case "hyakki_thread_read": {
       const threadId = valueText(input.threadId);
       const launched = sample.threads.get(threadId);
       if (launched !== undefined) {
@@ -1831,7 +1840,7 @@ const unsavedSecretNote = (Contracts as Record<string, unknown>).SECRET_REQUEST_
 const withProductFields = (name: string, value: unknown, child: boolean): unknown => {
   if (!isRecord(value)) return value;
   // The guide is the checkout's text, so a case's mock cannot go stale.
-  if (name === "t3_theme_read") return { ...value, guide: THEME_GUIDE };
+  if (name === "hyakki_theme_read") return { ...value, guide: THEME_GUIDE };
   const linked = (thread: unknown, idKey = "threadId") => {
     if (!isRecord(thread) || thread.link !== undefined) return thread;
     const id = thread[idKey] ?? thread.id;
@@ -1858,16 +1867,16 @@ const withProductFields = (name: string, value: unknown, child: boolean): unknow
       const running = task.status === "running" && task.next === undefined;
       return running ? { ...task, next: ORCHESTRATOR_MCP_RUNNING_TASK_NEXT } : task;
     }
-    case "t3_thread_read":
+    case "hyakki_thread_read":
       return { ...value, thread: linked(value.thread) };
-    case "t3_thread_launch":
-    case "t3_thread_send":
+    case "hyakki_thread_launch":
+    case "hyakki_thread_send":
     case "run_scheduled_task_now":
       return linked(value);
-    case "t3_thread_list":
+    case "hyakki_thread_list":
     case "create_threads":
       return listed("threads");
-    case "t3_thread_search":
+    case "hyakki_thread_search":
       return listed("matches");
     case "link_pull_request":
     case "link_pull_requests":
@@ -2282,7 +2291,7 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
     );
   }
   const mock = nextMock(sample, name, testCase.setup.mocks?.[name]);
-  if (isT3Name(call.name) && PREVIEW_TOOLS.has(name)) {
+  if (isHyakkiName(call.name) && PREVIEW_TOOLS.has(name)) {
     if (testCase.setup.world?.browserAgentAccess === false)
       return failed(
         new PreviewAutomationUnavailableError({
@@ -2296,21 +2305,30 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
   // Hyakki answers device calls from the world. A mock that is a Hyakki device error fails inside Hyakki.
   const failure = deviceFailure(mock);
   const fromWorld = mock === undefined || mock === "default" || failure !== undefined;
-  if (sample.devices && isT3Name(call.name) && isDeviceTool(name) && fromWorld) {
+  if (sample.devices && isHyakkiName(call.name) && isDeviceTool(name) && fromWorld) {
     const result = yield* sample.devices.call(name, input, failure);
     return result.isError ? failed(result.text) : toolResult(call.id, result.text);
   }
-  if (sample.backgroundWait && isT3Name(call.name) && name === "t3_background_wait" && fromWorld) {
+  if (
+    sample.backgroundWait &&
+    isHyakkiName(call.name) &&
+    name === "hyakki_background_wait" &&
+    fromWorld
+  ) {
     const result = yield* sample.backgroundWait(input);
     return result.isError ? failed(result.text) : toolResult(call.id, result.text);
   }
   // `{"$error": "..."}` fails the call with that text, as Hyakki reports a forge error.
   if (isRecord(mock) && typeof mock.$error === "string") return failed(mock.$error);
-  if (isT3Name(call.name)) {
+  if (isHyakkiName(call.name)) {
     const refused = productRefusal(sample, name, input);
     if (refused !== undefined) return failed(refused);
   }
-  if (isT3Name(call.name) && name === "t3_feedback" && (mock === undefined || mock === "default")) {
+  if (
+    isHyakkiName(call.name) &&
+    name === "hyakki_feedback" &&
+    (mock === undefined || mock === "default")
+  ) {
     const decoded = decodeFeedbackInput(input);
     if (Result.isFailure(decoded)) return failed(decoded.failure.message);
     const report = decoded.success;
@@ -2319,7 +2337,7 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
       return failed(new FeedbackNotRequestedError({ source: "mcp" }).message);
     const subject = resolveFeedbackSubject(
       report.subject,
-      t3SourceTools.map((tool) => tool.name),
+      hyakkiSourceTools.map((tool) => tool.name),
     );
     if (subject === undefined) return failed(FEEDBACK_SUBJECT_MESSAGE);
     // Hyakki shows a requested report to the user in a card and answers at once.
@@ -2359,7 +2377,7 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
         : withProductFields(name, mock, testCase.setup.role === "delegated-child"),
     );
   }
-  if (isT3Name(call.name)) {
+  if (isHyakkiName(call.name)) {
     // Hyakki refuses a watch from a delegated child.
     if (name === "watch_pull_request" && testCase.setup.role === "delegated-child") {
       return failed(SUBAGENT_WATCH_ERROR);
@@ -2375,7 +2393,7 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
         return failed(`No check is named ${valueText(input.check)}. Checks: ${names}.`);
       }
     }
-    const value = t3Default(sample, name, input);
+    const value = hyakkiDefault(sample, name, input);
     if (name === "request_secret") savedSecretFile(sample, input, value);
     recordForgeChange(sample, name, input, value);
     return toolResult(
@@ -2453,7 +2471,7 @@ const matchesEach = (
 const newThreadRequests = (calls: ReadonlyArray<Call>) =>
   calls.flatMap((call): ReadonlyArray<{ request: unknown; brief: unknown }> => {
     if (call.failed === true || !isRecord(call.input)) return [];
-    if (call.tool === "t3_thread_launch")
+    if (call.tool === "hyakki_thread_launch")
       return [{ request: call.input, brief: call.input.message }];
     if (call.tool !== "create_threads" || !Array.isArray(call.input.threads)) return [];
     return call.input.threads.map((request: unknown) => ({
@@ -2742,8 +2760,8 @@ export const executeCodex = async (
 };
 
 const codexCatalog = (base: Base) => [
-  ...base.t3.map((tool) => ({
-    name: tool.name.replace("mcp__t3-code__", "mcp__t3_code__"),
+  ...base.hyakki.map((tool) => ({
+    name: tool.name.replace("mcp__hyakki__", "mcp__hyakki__"),
     description: `${valueText(tool.description)}\nInput JSON schema: ${JSON.stringify(tool.input_schema)}`,
   })),
   ...[
@@ -2964,7 +2982,7 @@ const runSample = Effect.fn("evaluateMcpToolUse.runSample")(function* (
             Effect.map((result) => settle(recorded, result)),
             Effect.map((result) => {
               const output = valueText(result.content);
-              if (isT3Name(name))
+              if (isHyakkiName(name))
                 return {
                   content: [text(output)],
                   ...(!result.is_error
@@ -3218,7 +3236,7 @@ const main = Effect.gen(function* () {
   });
   const flags = yield* decodeFlags({ template: "", ...values });
   if (flags.context) {
-    process.stdout.write(`${t3ContextReport(flags.model)}\n`);
+    process.stdout.write(`${hyakkiContextReport(flags.model)}\n`);
     return;
   }
   if (flags["stop-on-regression"] && flags.baseline === undefined) {
@@ -3251,7 +3269,7 @@ const main = Effect.gen(function* () {
   // The raw arm has no PR or issue tools, so a case whose prior turns call one cannot be replayed.
   const replaysForgeTool = (testCase: McpToolUseCase) =>
     (testCase.setup.priorTurns ?? []).some((turn) =>
-      (turn.toolCalls ?? []).some((call) => forgeToolNames.has(`${T3_PREFIX}${call.tool}`)),
+      (turn.toolCalls ?? []).some((call) => forgeToolNames.has(`${HYAKKI_PREFIX}${call.tool}`)),
     );
   const unreplayable =
     flags.arm === "raw" ? selectedCases.filter(replaysForgeTool).map(({ id }) => id) : [];
@@ -3338,7 +3356,7 @@ const main = Effect.gen(function* () {
             });
             return role === "native-subagent"
               ? Effect.promise(() =>
-                  t3SubagentContext(flags.model, deviceAccess, browserAccess),
+                  hyakkiSubagentContext(flags.model, deviceAccess, browserAccess),
                 ).pipe(Effect.map((subagentContext): Base => ({ ...built, subagentContext })))
               : Effect.succeed(built);
           }),
@@ -3517,7 +3535,7 @@ const main = Effect.gen(function* () {
   const summary = summarize(
     rows,
     {
-      header: [header, t3ContextReport(flags.model), ...stopped].join("\n"),
+      header: [header, hyakkiContextReport(flags.model), ...stopped].join("\n"),
       shellModel: config.shellModel,
       model: config.model,
     },

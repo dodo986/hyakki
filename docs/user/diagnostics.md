@@ -28,9 +28,9 @@ On mobile, startup crashes from the last 7 days are recorded under **Settings â†
 Summarize latency, rates, interrupts, and failures from the server's rotated trace files directly from the host terminal:
 
 ```sh
-t3 trace summary                    # Top 25 busiest spans
-t3 trace summary --since 30m        # Spans ended in the last 30 minutes
-t3 trace summary --since 2h --limit 50
+hyakki trace summary                    # Top 25 busiest spans
+hyakki trace summary --since 30m        # Spans ended in the last 30 minutes
+hyakki trace summary --since 2h --limit 50
 ```
 
 Pass `--base-dir <path>` (or set `HYAKKI_HOME`) for a non-default data directory.

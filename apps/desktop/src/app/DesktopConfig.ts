@@ -1,4 +1,4 @@
-import { OtlpHeadersFromString, OtlpProtocol } from "@t3tools/shared/observability";
+import { OtlpHeadersFromString, OtlpProtocol } from "@hyakki/shared/observability";
 import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Option from "effect/Option";
@@ -37,10 +37,10 @@ export const DesktopConfig = Config.all({
   appDataDirectory: trimmedString("APPDATA"),
   xdgConfigHome: trimmedString("XDG_CONFIG_HOME"),
   xdgDataHome: trimmedString("XDG_DATA_HOME"),
-  t3Home: trimmedString("HYAKKI_HOME"),
+  hyakkiHome: trimmedString("HYAKKI_HOME"),
   devServerUrl: Config.URL("VITE_DEV_SERVER_URL").pipe(Config.option),
   appUserModelIdOverride: trimmedString("HYAKKI_DESKTOP_APP_USER_MODEL_ID"),
-  devRemoteT3ServerEntryPath: trimmedString("HYAKKI_DEV_REMOTE_T3_SERVER_ENTRY_PATH"),
+  devRemoteHyakkiServerEntryPath: trimmedString("HYAKKI_DEV_REMOTE_HYAKKI_SERVER_ENTRY_PATH"),
   configuredBackendPort: Config.Port("HYAKKI_PORT").pipe(Config.option),
   commitHashOverride: trimmedString("HYAKKI_COMMIT_HASH"),
   desktopLanHostOverride: trimmedString("HYAKKI_DESKTOP_LAN_HOST"),

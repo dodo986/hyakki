@@ -46,14 +46,14 @@ node apps/server/dist/bin.mjs
 
 ## Desktop app
 
-Use a Hyakki artifact from [GitHub Releases](https://github.com/Ryoku-dev/hyakki/releases) when available, or follow the [build instructions](../operations/03_release.md). Packages named `t3code` install upstream T3 Code, not Hyakki.
+Use a Hyakki artifact from [GitHub Releases](https://github.com/Ryoku-dev/hyakki/releases) when available, or follow the [build instructions](../operations/03_release.md).
 
 - **Linux AppImage**: `chmod +x ./Hyakki-*.AppImage && ./Hyakki-*.AppImage`.
 - **Debian / Ubuntu**: `sudo apt install ./Hyakki-*.deb`.
 
-### Moving an existing Hyakki home
+### Data directory
 
-New installs use `~/.hyakki`. If you already used Hyakki with `~/.t3`, you can keep that location by setting `HYAKKI_HOME` or passing `--base-dir` to the server. To move it on Linux or macOS, first quit Hyakki, T3 Code, and any Hyakki background server. From the Hyakki checkout run `sh scripts/migrate-hyakki-home.sh --confirm-legacy-is-hyakki`, but only if the old directory belongs to Hyakki. The script backs up the directory and keeps a `~/.t3` compatibility link so existing worktree paths still resolve. Do not run upstream T3 Code against that link; configure a different home for it. Existing Electron profiles are kept in place.
+Hyakki stores server data under `~/.hyakki`. Set `HYAKKI_HOME` or pass `--base-dir` to use another location. Older profile names and protocol formats are not automatically imported.
 
 ### The `hyakki` command
 

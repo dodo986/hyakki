@@ -4,7 +4,7 @@ import {
   SecretRequestError,
   ThreadId,
   TurnItemId,
-} from "@t3tools/contracts";
+} from "@hyakki/contracts";
 import * as Redacted from "effect/Redacted";
 import { describe, expect, it } from "vite-plus/test";
 

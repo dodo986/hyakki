@@ -27,7 +27,7 @@ const client = {
 };
 const code = "synthetic-google-code";
 const run = <A, E>(effect: Effect.Effect<A, E>) =>
-  // oxlint-disable-next-line t3code/no-manual-effect-runtime-in-tests -- HTTP handler tests await native Promises alongside the Effect state and storage boundaries.
+  // oxlint-disable-next-line hyakki/no-manual-effect-runtime-in-tests -- HTTP handler tests await native Promises alongside the Effect state and storage boundaries.
   Effect.runPromise(effect);
 
 function fixture(expectedSecret = client.clientSecret) {

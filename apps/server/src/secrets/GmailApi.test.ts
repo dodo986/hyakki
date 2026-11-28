@@ -1,8 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import {
-  OrchestratorMcpGmailListRecentResult,
-  SecretRequestAnswerResult,
-} from "@t3tools/contracts";
+import { OrchestratorMcpGmailListRecentResult, SecretRequestAnswerResult } from "@hyakki/contracts";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";

@@ -1,7 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as HostProcess from "@hyakki/shared/HostProcess";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
@@ -23,8 +23,8 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { HttpClient, HttpClientResponse } from "effect/http";
-import type { RelayManagedEndpointRuntimeConfig } from "@t3tools/contracts/relay";
-import * as RelayClient from "@t3tools/shared/relayClient";
+import type { RelayManagedEndpointRuntimeConfig } from "@hyakki/contracts/relay";
+import * as RelayClient from "@hyakki/shared/relayClient";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
@@ -76,7 +76,7 @@ const runtimeDependencies = (
     relayClientLayer,
     secretStoreLayer,
     RelayClientLedger.layerTest,
-    ServerConfig.layerTest(process.cwd(), { prefix: "t3-managed-endpoint-" }),
+    ServerConfig.layerTest(process.cwd(), { prefix: "hyakki-managed-endpoint-" }),
   ).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
 
 const buildCloudManagedEndpointRuntime = (
@@ -629,7 +629,9 @@ describe("CloudManagedEndpointRuntime", () => {
       Effect.gen(function* () {
         const context = yield* Layer.build(
           ServerSecretStore.layer.pipe(
-            Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-transport-test-" })),
+            Layer.provide(
+              ServerConfig.layerTest(process.cwd(), { prefix: "hyakki-transport-test-" }),
+            ),
             Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
           ),
         );
@@ -693,7 +695,9 @@ describe("CloudManagedEndpointRuntime", () => {
     Effect.gen(function* () {
       const context = yield* Layer.build(
         ServerSecretStore.layer.pipe(
-          Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-transport-test-" })),
+          Layer.provide(
+            ServerConfig.layerTest(process.cwd(), { prefix: "hyakki-transport-test-" }),
+          ),
           Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
         ),
       );
@@ -843,7 +847,7 @@ describe("CloudManagedEndpointRuntime", () => {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       for (const rotationBlocked of [false, true]) {
-        const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-relay-client-log-" });
+        const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "hyakki-relay-client-log-" });
         const logPath = path.join(baseDir, "userdata", "logs", "relay-client.ndjson");
         const existingLog = "x".repeat(1024 * 1024);
         if (rotationBlocked) {
@@ -1082,19 +1086,19 @@ describe("CloudManagedEndpointRuntime", () => {
         providerKind: "cloudflare_tunnel",
         connectorToken: "token-1",
         tunnelId: "tunnel-1",
-        tunnelName: "t3-code-env-1",
+        tunnelName: "hyakki-env-1",
       });
       yield* runtime.applyConfig({
         providerKind: "cloudflare_tunnel",
         connectorToken: "token-1",
         tunnelId: "tunnel-1",
-        tunnelName: "t3-code-env-1",
+        tunnelName: "hyakki-env-1",
       });
       yield* runtime.applyConfig({
         providerKind: "cloudflare_tunnel",
         connectorToken: "token-2",
         tunnelId: "tunnel-1",
-        tunnelName: "t3-code-env-1",
+        tunnelName: "hyakki-env-1",
       });
       const stopped = yield* runtime.applyConfig(null);
 

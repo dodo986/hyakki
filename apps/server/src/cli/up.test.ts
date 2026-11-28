@@ -1,8 +1,8 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import * as NetService from "@t3tools/shared/Net";
+import * as HostProcess from "@hyakki/shared/HostProcess";
+import * as NetService from "@hyakki/shared/Net";
 import * as Cause from "effect/Cause";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
@@ -61,7 +61,7 @@ const SERVICE = {
   supported: true,
   installed: true,
   current: true,
-  unitPath: "/home/me/.config/systemd/user/t3code.service",
+  unitPath: "/home/me/.config/systemd/user/hyakki.service",
   logPath: "/home/me/.hyakki/userdata/logs/boot-service.log",
 } as const;
 
@@ -263,7 +263,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))
       {
         label: "a service for another home is refused without a restart",
         installed: true,
-        status: { current: false, otherBaseDir: "/srv/t3 home" },
+        status: { current: false, otherBaseDir: "/srv/hyakki home" },
         fails: true,
         answer: "y",
         env: "HYAKKI_LAN=false\n",
@@ -275,10 +275,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))
       {
         label: "another home's service supplies no local network default",
         installed: true,
-        status: { current: false, otherBaseDir: "/srv/t3 home" },
+        status: { current: false, otherBaseDir: "/srv/hyakki home" },
         reportStatus: true,
         json: {
-          service: { otherBaseDir: "/srv/t3 home" },
+          service: { otherBaseDir: "/srv/hyakki home" },
           lan: { enabled: false, inheritedDefault: false },
         },
         env: "",
@@ -335,7 +335,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))
     ])("keeps service changes and access settings consistent: $label", (input) =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
-        const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-up-test-" });
+        const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "hyakki-up-test-" });
         yield* fs.writeFileString(`${baseDir}/service.env`, input.env);
         let installs = 0;
         let restarts = 0;
@@ -375,7 +375,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))
                     : Effect.sync(() => {
                         installs++;
                         return {
-                          program: ["t3"],
+                          program: ["hyakki"],
                           baseDir,
                           unitPath: status.unitPath,
                           logPath: status.logPath,

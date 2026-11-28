@@ -52,7 +52,7 @@ export function runServicePreflight(input: {
       reason: [
         `The installed service launcher speaks protocol ${launcherProtocol}, but hyakki@${version} requires protocol ${SERVICE_LAUNCHER_PROTOCOL}.`,
         `On the server machine, install this exact CLI: \`curl -fsSL https://raw.githubusercontent.com/Ryoku-dev/hyakki/main/scripts/install.sh | HYAKKI_VERSION=${version} sh\`.`,
-        `Check that \`hyakki --version\` prints ${version} and that \`which -a hyakki\` lists no older t3 (such as an npm or nvm install) first, then run \`~/.local/bin/hyakki service install\` (the installer's default path).`,
+        `Check that \`hyakki --version\` prints ${version} and that \`which -a hyakki\` lists no older hyakki (such as an npm or nvm install) first, then run \`~/.local/bin/hyakki service install\` (the installer's default path).`,
         "Updating the desktop app does not update this CLI, and `hyakki service update` only repairs the service with whichever CLI runs it.",
       ].join(" "),
     };

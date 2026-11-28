@@ -17,6 +17,9 @@ const runtimeVersionPolicy =
   (APP_VARIANT === "development" ? "appVersion" : "fingerprint");
 
 const personalTeamBundleIdentifier = repoEnv.HYAKKI_IOS_PERSONAL_TEAM_BUNDLE_ID?.trim();
+const expoOwner = repoEnv.HYAKKI_EXPO_OWNER?.trim();
+const expoProjectId = repoEnv.HYAKKI_EXPO_PROJECT_ID?.trim();
+const appleTeamId = repoEnv.HYAKKI_IOS_APPLE_TEAM_ID?.trim();
 const IOS_BUNDLE_IDENTIFIER_PATTERN = /^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/;
 
 // Hyakki sends no telemetry. Observe's native side is compiled in, so point it at a name that
@@ -32,7 +35,7 @@ if (
     !IOS_BUNDLE_IDENTIFIER_PATTERN.test(personalTeamBundleIdentifier))
 ) {
   throw new Error(
-    "HYAKKI_IOS_PERSONAL_TEAM_BUNDLE_ID must be a reverse-DNS identifier such as com.example.t3code when HYAKKI_IOS_PERSONAL_TEAM=1.",
+    "HYAKKI_IOS_PERSONAL_TEAM_BUNDLE_ID must be a reverse-DNS identifier such as com.example.hyakki when HYAKKI_IOS_PERSONAL_TEAM=1.",
   );
 }
 
@@ -78,7 +81,7 @@ const RELEASE_ASSETS = {
 const VARIANT_CONFIG = {
   development: {
     appName: "Hyakki Dev",
-    scheme: "t3code-dev",
+    scheme: "hyakki-dev",
     iosBundleIdentifier: "dev.ryoku.hyakki.dev",
     androidPackage: "dev.ryoku.hyakki.dev",
     relyingParty: "clerk.hyakki.ryoku.dev",
@@ -86,7 +89,7 @@ const VARIANT_CONFIG = {
   },
   preview: {
     appName: "Hyakki Preview",
-    scheme: "t3code-preview",
+    scheme: "hyakki-preview",
     iosBundleIdentifier: "dev.ryoku.hyakki.preview",
     androidPackage: "dev.ryoku.hyakki.preview",
     relyingParty: "clerk.hyakki.ryoku.dev",
@@ -94,7 +97,7 @@ const VARIANT_CONFIG = {
   },
   production: {
     appName: "Hyakki",
-    scheme: "t3code",
+    scheme: "hyakki",
     iosBundleIdentifier: "dev.ryoku.hyakki",
     androidPackage: "dev.ryoku.hyakki",
     relyingParty: "clerk.hyakki.ryoku.dev",
@@ -234,7 +237,7 @@ const sharingPlugin: NonNullable<ExpoConfig["plugins"]>[number] = [
 
 const config: ExpoConfig = {
   name: variant.appName,
-  slug: "t3-code",
+  slug: "hyakki",
   platforms: ["ios", "android"],
   scheme: variant.scheme,
   version: repoEnv.HYAKKI_MOBILE_VERSION ?? "2.4.0",
@@ -246,18 +249,17 @@ const config: ExpoConfig = {
   icon: variant.assets.appIcon,
   userInterfaceStyle: "automatic",
   updates: {
-    enabled: repoEnv.HYAKKI_MOBILE_UPDATES_ENABLED !== "0",
-    url: "https://u.expo.dev/d763fcb8-d37c-41ea-a773-b54a0ab4a454",
+    enabled: Boolean(expoProjectId) && repoEnv.HYAKKI_MOBILE_UPDATES_ENABLED !== "0",
+    ...(expoProjectId ? { url: `https://u.expo.dev/${expoProjectId}` } : {}),
     checkAutomatically: "ON_LOAD",
     fallbackToCacheTimeout: 0,
   },
   ios: {
     icon: variant.assets.iosIcon,
     supportsTablet: true,
-    requireFullScreen: process.env.T3_SHOWCASE_CAPTURE_BUILD === "1",
+    requireFullScreen: process.env.HYAKKI_SHOWCASE_CAPTURE_BUILD === "1",
     bundleIdentifier: iosBundleIdentifier,
-    // Avoid Personal Team fallback: it cannot sign App Groups, Apple sign-in or push entitlements.
-    appleTeamId: "ARK85ZXQ4Z",
+    ...(appleTeamId ? { appleTeamId } : {}),
     associatedDomains: [
       `applinks:${variant.relyingParty}`,
       `webcredentials:${variant.relyingParty}`,
@@ -284,7 +286,7 @@ const config: ExpoConfig = {
       UIBackgroundModes: ["audio"],
       ITSAppUsesNonExemptEncryption: false,
       // Capture builds disable multitasking because iPadOS otherwise ignores orientation requests.
-      ...(process.env.T3_SHOWCASE_CAPTURE_BUILD === "1"
+      ...(process.env.HYAKKI_SHOWCASE_CAPTURE_BUILD === "1"
         ? {
             "UISupportedInterfaceOrientations~ipad": [
               "UIInterfaceOrientationPortrait",
@@ -490,11 +492,11 @@ const config: ExpoConfig = {
       tracesToken: null,
     },
     eas: {
-      projectId: "d763fcb8-d37c-41ea-a773-b54a0ab4a454",
+      ...(expoProjectId ? { projectId: expoProjectId } : {}),
       observe: { endpointUrl: observeEndpointUrl },
     },
   },
-  owner: "pingdotgg",
+  ...(expoOwner ? { owner: expoOwner } : {}),
   experiments: {
     // Metro only runs babel-plugin-react-compiler when this is set; see src/reactCompilerCoverage.test.ts.
     reactCompiler: true,

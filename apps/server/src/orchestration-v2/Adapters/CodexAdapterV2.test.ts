@@ -1,5 +1,5 @@
-import { historyResponseItems } from "@t3tools/provider-core/server/handoffBudget";
-import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
+import { historyResponseItems } from "@hyakki/provider-core/server/handoffBudget";
+import { makeProviderFailure } from "@hyakki/provider-core/server/failure";
 import {
   makeProviderTextDeltaCoalescer,
   type ProviderTextDeltaUpdate,
@@ -33,7 +33,7 @@ import {
   ThreadId,
   TurnItemId,
   type ServerProviderModel,
-} from "@t3tools/contracts";
+} from "@hyakki/contracts";
 import { assert, describe, it } from "@effect/vitest";
 import * as CodexClient from "effect-codex-app-server/client";
 import * as CodexReplay from "effect-codex-app-server/replay";
@@ -45,8 +45,8 @@ import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import * as FileSystem from "effect/FileSystem";
-import { MCP_APP_OUTPUT_KEY, readMcpAppReference } from "@t3tools/shared/mcpApp";
-import { toolOutputImages } from "@t3tools/shared/toolOutput";
+import { MCP_APP_OUTPUT_KEY, readMcpAppReference } from "@hyakki/shared/mcpApp";
+import { toolOutputImages } from "@hyakki/shared/toolOutput";
 import { resolveAttachmentPathById } from "../../attachmentStore.ts";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -64,17 +64,17 @@ import * as PlatformError from "effect/PlatformError";
 import { TestClock } from "effect/testing";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as Scope from "effect/Scope";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as HostProcess from "@hyakki/shared/HostProcess";
 
 import packageJson from "../../../package.json" with { type: "json" };
-import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
-import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
-import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as McpProviderSessions from "@hyakki/provider-core/server/McpProviderSessions";
+import * as ProviderEventLoggers from "@hyakki/provider-core/server/ProviderEventLoggers";
+import * as IdAllocator from "@hyakki/provider-core/server/IdAllocator";
 import * as EffectWorker from "../EffectWorker.ts";
 import * as Orchestrator from "../Orchestrator.ts";
 import * as ProviderReplayHarness from "../testkit/ProviderReplayHarness.ts";
-import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
-import type * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
+import * as ProviderAdapter from "@hyakki/provider-core/server/ProviderAdapter";
+import type * as ProviderContinuationRequests from "@hyakki/provider-core/server/ProviderContinuationRequests";
 import * as ModelManifest from "../../provider/ModelManifest.ts";
 import * as PortScanner from "../../preview/PortScanner.ts";
 import { resolveProviderCompatibility } from "../../provider/providerCompatibility.ts";
@@ -158,8 +158,8 @@ describe("CodexAdapterV2 assistant message streaming", () => {
 
 describe("CodexAdapterV2 runtime policy", () => {
   it.effect.each([undefined, false, true])(
-    "selects native collaboration modes without prompt overrides with hasT3Mcp=%s",
-    (hasT3Mcp) =>
+    "selects native collaboration modes without prompt overrides with hasHyakkiMcp=%s",
+    (hasHyakkiMcp) =>
       Effect.gen(function* () {
         for (const interactionMode of ["plan", "default"] as const) {
           for (const reasoningEffort of [undefined, "high"] as const) {
@@ -174,7 +174,7 @@ describe("CodexAdapterV2 runtime policy", () => {
                   ? {}
                   : { options: [{ id: "reasoningEffort", value: reasoningEffort }] }),
               },
-              ...(hasT3Mcp === undefined ? {} : { hasT3Mcp }),
+              ...(hasHyakkiMcp === undefined ? {} : { hasHyakkiMcp }),
             });
 
             assert.deepEqual(params.collaborationMode, {
@@ -187,7 +187,7 @@ describe("CodexAdapterV2 runtime policy", () => {
             assert.equal(params.effort, reasoningEffort);
             // Some Responses providers reject `detailed`; `auto` is the most detailed a model supports.
             assert.equal(params.summary, "auto");
-            assert.equal(params.additionalContext !== undefined, hasT3Mcp === true);
+            assert.equal(params.additionalContext !== undefined, hasHyakkiMcp === true);
           }
         }
       }),
@@ -252,7 +252,7 @@ describe("CodexAdapterV2 runtime policy", () => {
           codexInput: [{ type: "text", text: "test" }],
           runtimePolicy: { runtimeMode, interactionMode: "default", cwd: "/work/app", workspace },
           modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
-          hasT3Mcp: false,
+          hasHyakkiMcp: false,
         });
 
       const autoAcceptEdits = yield* build("auto-accept-edits");
@@ -263,9 +263,9 @@ describe("CodexAdapterV2 runtime policy", () => {
       assert.deepEqual((yield* build("approval-required")).sandboxPolicy, { type: "readOnly" });
       assert.deepEqual((yield* build("full-access")).sandboxPolicy, { type: "dangerFullAccess" });
       // The folder list reaches the model without Hyakki's MCP tools.
-      assert.deepEqual(Object.keys(autoAcceptEdits.additionalContext ?? {}), ["t3_code_workspace"]);
+      assert.deepEqual(Object.keys(autoAcceptEdits.additionalContext ?? {}), ["hyakki_workspace"]);
       assert.include(
-        autoAcceptEdits.additionalContext?.["t3_code_workspace"]?.value,
+        autoAcceptEdits.additionalContext?.["hyakki_workspace"]?.value,
         "- api (Git repository): /work/api",
       );
     }),
@@ -314,19 +314,19 @@ describe("CodexAdapterV2 runtime policy", () => {
       assert.deepEqual(alone.additionalContext, {
         "mcp_app_todos_list_todos_item-1": { kind: "untrusted", value: "Filtered to overdue" },
       });
-      const withT3 = yield* CodexAdapterV2.buildCodexTurnStartParams({
+      const withHyakki = yield* CodexAdapterV2.buildCodexTurnStartParams({
         nativeThreadId: "native-app-context",
         codexInput: [{ type: "text", text: "what's on my list?" }],
         runtimePolicy: policy,
         modelSelection,
-        hasT3Mcp: true,
+        hasHyakkiMcp: true,
         appContext,
       });
-      assert.deepEqual(withT3.additionalContext?.["mcp_app_todos_list_todos_item-1"], {
+      assert.deepEqual(withHyakki.additionalContext?.["mcp_app_todos_list_todos_item-1"], {
         kind: "untrusted",
         value: "Filtered to overdue",
       });
-      assert.isDefined(withT3.additionalContext?.["t3_code_runtime"]);
+      assert.isDefined(withHyakki.additionalContext?.["hyakki_runtime"]);
     }),
   );
 });
@@ -605,10 +605,11 @@ const CODEX_TEST_RUNTIME_POLICY = ProviderAdapter.ProviderAdapterV2RuntimePolicy
   interactionMode: "default",
   cwd: "/workspace",
 });
-const T3_THREAD_ENV_KEY = "shell_environment_policy.set.HYAKKI_THREAD_ID";
+const HYAKKI_THREAD_ENV_KEY = "shell_environment_policy.set.HYAKKI_THREAD_ID";
 const threadEnvOf = (params: unknown) =>
-  Predicate.hasProperty(params, "config") && Predicate.hasProperty(params.config, T3_THREAD_ENV_KEY)
-    ? params.config[T3_THREAD_ENV_KEY]
+  Predicate.hasProperty(params, "config") &&
+  Predicate.hasProperty(params.config, HYAKKI_THREAD_ENV_KEY)
+    ? params.config[HYAKKI_THREAD_ENV_KEY]
     : undefined;
 
 const CODEX_TEST_THREAD_TITLE = "Codex continuation test";
@@ -1540,7 +1541,7 @@ describe("CodexAdapterV2 session initialize", () => {
   const requestWritten: CodexReplay.CodexAppServerReplayEntry = {
     type: "emit_inbound",
     label: "request-written",
-    frame: { method: "t3/test/requestWritten", params: {} },
+    frame: { method: "hyakki/test/requestWritten", params: {} },
   };
   const awaitRequestWritten =
     (written: Deferred.Deferred<void>) =>
@@ -1884,11 +1885,11 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     });
 
   it.effect.each([
-    { serverName: "t3-code", asked: true, expected: { own: true } },
-    { serverName: "t3-code-direct", asked: true, expected: { own: true } },
+    { serverName: "hyakki", asked: true, expected: { own: true } },
+    { serverName: "hyakki-direct", asked: true, expected: { own: true } },
     // A server Hyakki did not register, or a request Hyakki did not make: named as ever.
     { serverName: "deploys", asked: true, expected: { own: false } },
-    { serverName: "t3-code", asked: false, expected: { own: false } },
+    { serverName: "hyakki", asked: false, expected: { own: false } },
   ] as const)(
     "shows an approval from $serverName (asked by Hyakki: $asked) as Hyakki's own: $expected.own",
     ({ serverName, asked, expected }) =>
@@ -2031,7 +2032,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
                   params: {
                     threadId: nativeThreadId,
                     turnId: nativeTurnId,
-                    serverName: "t3-code",
+                    serverName: "hyakki",
                     mode: "form",
                     message,
                     requestedSchema: { type: "object", properties: {} },
@@ -3020,17 +3021,17 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             "features.concurrent_reasoning_summaries": true,
             "shell_environment_policy.set.HYAKKI_THREAD_ID": `thread-${scenario}`,
             "mcp_servers.envprobe.env.HYAKKI_THREAD_ID": `thread-${scenario}`,
-            "mcp_servers.t3-code": {
+            "mcp_servers.hyakki": {
               url: "http://127.0.0.1:43123/mcp",
               tool_timeout_sec: 3_900,
               http_headers: { Authorization: "Bearer secret-codex-token" },
-              disabled_tools: ["t3_thread_wait", "delegate_task"],
+              disabled_tools: ["hyakki_thread_wait", "delegate_task"],
             },
-            "mcp_servers.t3-code-direct": {
+            "mcp_servers.hyakki-direct": {
               url: "http://127.0.0.1:43123/mcp",
               tool_timeout_sec: 3_900,
               http_headers: { Authorization: "Bearer secret-codex-token" },
-              enabled_tools: ["t3_thread_wait", "delegate_task"],
+              enabled_tools: ["hyakki_thread_wait", "delegate_task"],
               omit_tools_from: ["code_mode", "deferred"],
             },
           },
@@ -3111,7 +3112,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     ),
   );
 
-  // regression: #15839 launch-arg MCP servers survive the thread's t3-code server
+  // regression: #15839 launch-arg MCP servers survive the thread's hyakki server
   it.effect("replays historical and dotted MCP config while enforcing other thread config", () =>
     Effect.gen(function* () {
       const recordedServer = {
@@ -3120,15 +3121,15 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       };
       const currentConfig = {
         "tools.update_plan.enabled": true,
-        "mcp_servers.t3-code": {
+        "mcp_servers.hyakki": {
           url: "http://127.0.0.1:42000/mcp",
           http_headers: { Authorization: "Bearer current-token" },
         },
         "mcp_servers.extra.command": "cat",
       };
       for (const recordedMcp of [
-        { mcp_servers: { "t3-code": recordedServer } },
-        { "mcp_servers.t3-code": recordedServer, "mcp_servers.extra.command": "echo" },
+        { mcp_servers: { hyakki: recordedServer } },
+        { "mcp_servers.hyakki": recordedServer, "mcp_servers.extra.command": "echo" },
       ]) {
         const entries = codexReplayPreamble({
           nativeThreadId: "replayed-mcp-thread",
@@ -4650,11 +4651,11 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         codexInput: [{ type: "text", text: "work" }],
         runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
         modelSelection,
-        hasT3Mcp: true,
+        hasHyakkiMcp: true,
         cyberAccess: { defaultProgram: "daybreakBlue" },
       });
       assert.include(
-        params.additionalContext?.t3_code_orchestration_01?.value ?? "",
+        params.additionalContext?.hyakki_orchestration_01?.value ?? "",
         "delegate_task",
       );
       const appContext = Object.values(params.additionalContext ?? {})
@@ -4800,7 +4801,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
   );
 
   // Codex 0.171 keeps additionalContext in the compacted history, so a restore sends it twice.
-  it.effect("does not restore T3 context that Codex kept through compaction", () =>
+  it.effect("does not restore Hyakki context that Codex kept through compaction", () =>
     Effect.gen(function* () {
       const nativeThreadId = "kept-context-thread";
       const nativeTurnId = "kept-context-turn";
@@ -4809,7 +4810,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         codexInput: [{ type: "text", text: "work" }],
         runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
         modelSelection: CODEX_TEST_MODEL_SELECTION,
-        hasT3Mcp: true,
+        hasHyakkiMcp: true,
       });
       const entries = codexReplayPreamble({ nativeThreadId, nativeTurnId, prompt: "work" }).map(
         (entry) =>
@@ -4819,7 +4820,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
                 frame: {
                   id: 1,
                   result: {
-                    userAgent: "T3 Code/0.171.0",
+                    userAgent: "Hyakki/0.171.0",
                     codexHome: "/tmp/codex-home",
                     platformFamily: "unix",
                     platformOs: "macos",
@@ -4890,7 +4891,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       assert.notInclude(
         requested,
         "thread/inject_items",
-        "injected T3 context that Codex kept in its compacted history",
+        "injected Hyakki context that Codex kept in its compacted history",
       );
     }).pipe(
       Effect.provide(
@@ -6030,7 +6031,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
 
       if (outcome === "recover") {
         const fs = yield* FileSystem.FileSystem;
-        const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-capacity-retry-" });
+        const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "hyakki-capacity-retry-" });
         const localTranscript = yield* decodeReplayTranscriptJson(
           (yield* encodeReplayTranscriptJson(
             makeCodexReplayTranscript({ scenario, entries }),
@@ -8067,7 +8068,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     const transcript = makeBackgroundStopTranscript(true);
     return Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-bg-stop-workspace-" });
+      const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "hyakki-bg-stop-workspace-" });
       const localTranscript = yield* decodeReplayTranscriptJson(
         (yield* encodeReplayTranscriptJson(transcript)).replaceAll(
           yield* encodeStringJson("/workspace"),
@@ -8194,7 +8195,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
   it.effect("ends a background command when its Codex process is gone", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-bg-stale-workspace-" });
+      const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "hyakki-bg-stale-workspace-" });
       const staleTranscript = makeCodexReplayTranscript({
         scenario: "codex-bg-stop-untracked",
         entries: [
@@ -8294,7 +8295,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
   it.effect("records a command's late result after its run stopped listening", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-bg-late-result-workspace-" });
+      const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "hyakki-bg-late-result-workspace-" });
       const transcript = makeCodexReplayTranscript({
         scenario: "codex-bg-late-result",
         entries: [
@@ -10517,8 +10518,8 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             item: {
               type: "mcpToolCall",
               id: COMPLETED_WAIT_ITEM,
-              server: "t3-code",
-              tool: "t3_thread_wait",
+              server: "hyakki",
+              tool: "hyakki_thread_wait",
               status: "inProgress",
               arguments: { threadId: "thread:completed-wait", timeoutMs: 30000 },
             },
@@ -10537,8 +10538,8 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             item: {
               type: "mcpToolCall",
               id: COMPLETED_WAIT_ITEM,
-              server: "t3-code",
-              tool: "t3_thread_wait",
+              server: "hyakki",
+              tool: "hyakki_thread_wait",
               status: "completed",
               arguments: { threadId: "thread:completed-wait", timeoutMs: 30000 },
               result: { content: [{ type: "text", text: "idle" }] },
@@ -10558,8 +10559,8 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             item: {
               type: "mcpToolCall",
               id: ORPHAN_WAIT_ITEM,
-              server: "t3-code",
-              tool: "t3_thread_wait",
+              server: "hyakki",
+              tool: "hyakki_thread_wait",
               status: "inProgress",
               arguments: {
                 threadId:
@@ -13138,7 +13139,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
               codexInput: [{ type: "text", text }],
               runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
               modelSelection: CODEX_TEST_MODEL_SELECTION,
-              hasT3Mcp: true,
+              hasHyakkiMcp: true,
             }),
             (params): CodexReplay.CodexAppServerReplayEntry => ({
               type: "expect_outbound",
@@ -14218,7 +14219,7 @@ describe("CodexAdapterV2 app-server process", () => {
         // Scope.close cannot be interrupted, so a regression is ended by this rescue instead of
         // hanging the test; the deadline under test must make it unnecessary.
         let rescued = false;
-        // oxlint-disable-next-line t3code/no-real-time-wait-in-tests -- a watchdog for a hung child, not a wait for a milestone; it must never fire.
+        // oxlint-disable-next-line hyakki/no-real-time-wait-in-tests -- a watchdog for a hung child, not a wait for a milestone; it must never fire.
         const rescue = yield* Effect.sleep("10 seconds").pipe(
           Effect.andThen(
             Effect.sync(() => {

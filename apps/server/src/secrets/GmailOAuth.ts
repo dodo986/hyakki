@@ -5,7 +5,7 @@ import {
   GMAIL_CALLBACK_PATH,
   type LocalVaultInput,
   type LocalVaultResult,
-} from "@t3tools/contracts";
+} from "@hyakki/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
@@ -232,7 +232,7 @@ export function makeGmailFlows(transport: Transport): GmailFlows {
 }
 
 export class GmailOAuth extends Context.Service<GmailOAuth, GmailFlows>()(
-  "t3/secrets/GmailOAuth",
+  "hyakki/secrets/GmailOAuth",
 ) {}
 
 export const layer = Layer.effect(

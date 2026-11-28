@@ -1,4 +1,4 @@
-import { GMAIL_CALLBACK_PATH } from "@t3tools/contracts";
+import { GMAIL_CALLBACK_PATH } from "@hyakki/contracts";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

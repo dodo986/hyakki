@@ -16,7 +16,7 @@ A managed policy lets an administrator set defaults, lock settings, and restrict
 {
   "schemaVersion": 1,
   "organization": "Example Corp",
-  "supportUrl": "https://it.example.com/t3",
+  "supportUrl": "https://it.example.com/hyakki",
   "settings": {
     "defaultRuntimeMode": { "value": "approval-required", "locked": false },
     "enableAgentBrowserAccess": { "value": false, "locked": true }
@@ -35,14 +35,14 @@ A managed policy lets an administrator set defaults, lock settings, and restrict
 
 Use **one** source per machine (having both a native policy and a policy file prevents Hyakki from starting):
 
-| OS          | Native policy                                                                     | Policy file (admin-writable only)                 |
-| ----------- | --------------------------------------------------------------------------------- | ------------------------------------------------- |
-| **macOS**   | Device configuration profile for `dev.ryoku.hyakki`                               | `/Library/Application Support/T3Code/policy.json` |
-| **Windows** | GPO template or `Policy` (`REG_SZ`) under `HKLM\SOFTWARE\Policies\T3Tools\T3Code` | `C:\Program Files\T3Code\policy.json`             |
-| **Linux**   | —                                                                                 | `/etc/t3code/policy.json`                         |
+| OS          | Native policy                                                                         | Policy file (admin-writable only)                 |
+| ----------- | ------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| **macOS**   | Device configuration profile for `dev.ryoku.hyakki`                                   | `/Library/Application Support/Hyakki/policy.json` |
+| **Windows** | GPO template or `Policy` (`REG_SZ`) under `HKLM\SOFTWARE\Policies\HyakkiTools\Hyakki` | `C:\Program Files\Hyakki\policy.json`             |
+| **Linux**   | —                                                                                     | `/etc/hyakki/policy.json`                         |
 
-- **macOS profile**: Generate `macos/t3code.mobileconfig` with `hyakki policy templates <dir> --policy policy.json` (or `plutil -convert xml1 -o dev.ryoku.hyakki.plist policy.json`). Deploy as a single device profile (profiles cannot represent `null`; use a policy file if needed).
-- **Windows GPO**: Generate `windows/t3code.admx` and `windows/en-US/t3code.adml` with `hyakki policy templates <dir>`, import into `PolicyDefinitions`/Intune under **Computer Configuration → Administrative Templates → Hyakki**, set **Organization**, run `gpupdate /target:computer /force`, and restart Hyakki.
+- **macOS profile**: Generate `macos/hyakki.mobileconfig` with `hyakki policy templates <dir> --policy policy.json` (or `plutil -convert xml1 -o dev.ryoku.hyakki.plist policy.json`). Deploy as a single device profile (profiles cannot represent `null`; use a policy file if needed).
+- **Windows GPO**: Generate `windows/hyakki.admx` and `windows/en-US/hyakki.adml` with `hyakki policy templates <dir>`, import into `PolicyDefinitions`/Intune under **Computer Configuration → Administrative Templates → Hyakki**, set **Organization**, run `gpupdate /target:computer /force`, and restart Hyakki.
 - **Windows registry**: Set `Policy` (`REG_SZ`) to single-line JSON (do not mix with GPO template values).
 
 ## Check what the server loaded
@@ -89,7 +89,7 @@ Key constraints:
         }
       }
     },
-    "updates": { "mode": "auto", "feedUrl": "https://updates.example.com/t3code/" }
+    "updates": { "mode": "auto", "feedUrl": "https://updates.example.com/hyakki/" }
   }
 }
 ```
@@ -112,7 +112,7 @@ When `maxRuntimeMode` is set, users cannot modify provider launch settings (`bin
 - `webhookTasks: false`: Disables scheduled-task and workflow webhooks.
 - `browserCookieImport: false`: Disables importing cookies from other browsers.
 - `previewTunnel: false`: Disables remote `localhost` tunneling and port forwarding (streams tabs instead).
-- `worktreeLayoutCommands: false`: Disables `t3.json` `worktreeLayout` `create`/`remove` commands.
+- `worktreeLayoutCommands: false`: Disables `hyakki.json` `worktreeLayout` `create`/`remove` commands.
 - `telemetry: false`: Disables product usage data and relay tracing for the server, desktop app, and server-opened browsers (does not control `hyakki.ryoku.dev` or mobile).
 
 ### Providers
@@ -123,11 +123,11 @@ When `maxRuntimeMode` is set, users cannot modify provider launch settings (`bin
 ### Updates
 
 - `mode`: `"auto"` or `"off"` (when updates are managed externally).
-- `feedUrl`: Custom update mirror matching GitHub Release layout (`latest*.yml` and installers at root; `t3-*` archives and `SHA256SUMS` under `v<version>/`).
+- `feedUrl`: Custom update mirror matching GitHub Release layout (`latest*.yml` and installers at root; `hyakki-*` archives and `SHA256SUMS` under `v<version>/`).
 - `allowNightly: false`: Disables the nightly channel.
 
 ## What a policy does not cover
 
 - **Provider CLIs**: Restrict underlying CLIs with their own managed settings (e.g., Claude Code managed settings).
-- **WSL**: Managed Windows desktop disables its WSL environment; a server started manually inside WSL reads `/etc/t3code/policy.json` in that distro.
+- **WSL**: Managed Windows desktop disables its WSL environment; a server started manually inside WSL reads `/etc/hyakki/policy.json` in that distro.
 - **Local admins / port forwarding**: Administrators can modify policies or Hyakki binaries, and users can still port-forward loopback sockets with external tools. Use OS/MDM controls for binary integrity and network isolation.

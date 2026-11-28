@@ -3,7 +3,7 @@ import {
   VaultServiceRead,
   VaultTokenService,
   type VaultServiceItem,
-} from "@t3tools/contracts";
+} from "@hyakki/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";

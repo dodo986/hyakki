@@ -2,7 +2,7 @@ import {
   VAULT_SERVICE_LABELS,
   type EnvironmentId,
   type VaultTokenService,
-} from "@t3tools/contracts";
+} from "@hyakki/contracts";
 import * as Redacted from "effect/Redacted";
 import { msg, useGT, useMessages } from "gt-react";
 import { useId, useState, type FormEvent } from "react";

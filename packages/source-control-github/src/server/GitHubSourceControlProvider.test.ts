@@ -1,5 +1,5 @@
-import { SourceControlProviderKind } from "@t3tools/contracts";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import { SourceControlProviderKind } from "@hyakki/contracts";
+import * as HostProcess from "@hyakki/shared/HostProcess";
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
@@ -12,11 +12,11 @@ import * as Schema from "effect/Schema";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { ChildProcessSpawner } from "effect/process";
 import * as TestClock from "effect/testing/TestClock";
-import { userFacingSourceControlDetail } from "@t3tools/source-control-core/server/SourceControlProvider";
-import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
+import { userFacingSourceControlDetail } from "@hyakki/source-control-core/server/SourceControlProvider";
+import * as SourceControlRateLimit from "@hyakki/source-control-core/server/SourceControlRateLimit";
 
-import type * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
-import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
+import type * as SourceControlHost from "@hyakki/source-control-core/server/SourceControlHost";
+import * as TestSourceControlHost from "@hyakki/source-control-testing/TestSourceControlHost";
 import * as GitHubRest from "./GitHubRest.ts";
 import * as GitHubRequestPolicy from "./GitHubRequestPolicy.ts";
 import * as GitHubCredentials from "./GitHubCredentials.ts";
@@ -1293,7 +1293,7 @@ it.effect.each([
     expected: "chosen/repo",
   },
 ])(
-  "preserves repository precedence on $host: $resolved $envRepository",
+  "uses explicit repository selection before ambient defaults on $host: $resolved $envRepository",
   ({ host, resolved, envRepository, expected }) => {
     const targets: string[] = [];
     const { layer } = harness({
@@ -1332,25 +1332,44 @@ it.effect.each([
           remoteUrl: `git@${host}:me/web.git`,
         },
       };
-      yield* provider.getDefaultBranch(input);
+      yield* provider.getDefaultBranch({ cwd: input.cwd });
       yield* provider.createChangeRequest({
-        ...input,
+        cwd: input.cwd,
         baseRefName: "main",
         headSelector: "me:feature",
         title: "PR",
         bodyFile,
       });
+      yield* provider.getDefaultBranch(input);
+      yield* provider.createChangeRequest({
+        ...input,
+        baseRefName: "main",
+        headSelector: "feature",
+        title: "PR inside the selected repository",
+        bodyFile,
+      });
+      yield* provider.createChangeRequest({
+        ...input,
+        target: { repository: "selected/target", refName: "main" },
+        baseRefName: "main",
+        headSelector: "me:feature",
+        title: "PR with an explicit target",
+        bodyFile,
+      });
       assert.deepStrictEqual(targets, [
         `${host}/repos/${expected}`,
         `${host}/repos/${expected}/pulls`,
+        `${host}/repos/me/web`,
+        `${host}/repos/me/web/pulls`,
+        `${host}/repos/selected/target/pulls`,
       ]);
       assert.deepStrictEqual(
         yield* provider.createsChangeRequestsIn!({ ...input, repository: "me/web" }),
-        expected === "me/web",
+        true,
       );
     }).pipe(
       Effect.provide(layer),
-      Effect.provideService(HostProcess.Environment, { GH_REPO: envRepository }),
+      Effect.provideService(HostProcess.Environment, { GH_REPO: envRepository, GH_HOST: host }),
     );
   },
 );

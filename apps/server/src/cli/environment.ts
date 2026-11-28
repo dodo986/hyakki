@@ -4,7 +4,7 @@ import {
   PeerLinkError,
   peerLinkFailureKind,
   type PeerLinkSummary,
-} from "@t3tools/contracts";
+} from "@hyakki/contracts";
 import * as Console from "effect/Console";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -294,7 +294,7 @@ const environmentListCommand = Command.make("list", { ...authLocationFlags, json
 const environmentUnlinkCommand = Command.make("unlink", {
   ...authLocationFlags,
   environmentId: Argument.String("environment-id").pipe(
-    Argument.withDescription("The linked environment's id, from `t3 environment list`."),
+    Argument.withDescription("The linked environment's id, from `hyakki environment list`."),
   ),
 }).pipe(
   Command.withDescription(

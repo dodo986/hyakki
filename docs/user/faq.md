@@ -4,7 +4,7 @@
 
 No. A harness turns an LLM into an agent (tools, execution loop, and results)—like Claude Code's Agent SDK or Codex App Server. Hyakki drives those harnesses through one fast interface; it does not work without at least one installed agent.
 
-Bring your own: Claude Code, Codex, Cursor, Grok Build, OpenCode, Google Antigravity, Kiro, Pi, Muse Code, fx, or any [ACP agent](./providers-acp.md). See [Provider setup](./install.md#providers). (Longer read: [What is a harness?](https://t3.gg/blog/post/what-is-a-harness))
+Bring your own: Claude Code, Codex, Cursor, Grok Build, OpenCode, Google Antigravity, Kiro, Pi, Muse Code, fx, or any [ACP agent](./providers-acp.md). See [Provider setup](./install.md#providers). (Longer read: [What is a harness?](https://hyakki.gg/blog/post/what-is-a-harness))
 
 ## Why use Hyakki instead of Claude Code or the Codex app?
 
@@ -23,7 +23,7 @@ Nothing. You pay your own model and agent providers.
 
 ## Can I fork or redistribute Hyakki?
 
-Yes. The source code is MIT licensed. Hyakki is itself an unofficial fork of T3 Code; see [NOTICE](../../NOTICE).
+Yes. The source code is MIT licensed. Upstream authorship and third-party notices are recorded in [NOTICE.md](../../NOTICE.md).
 
 ## Why is my Claude 5-hour limit draining so fast?
 

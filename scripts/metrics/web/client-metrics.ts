@@ -10,8 +10,8 @@ import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import { fromJsonStringPretty } from "@t3tools/shared/schemaJson";
+import * as HostProcess from "@hyakki/shared/HostProcess";
+import { fromJsonStringPretty } from "@hyakki/shared/schemaJson";
 import * as Console from "effect/Console";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -405,7 +405,7 @@ const startSeededApp = Effect.fn("clientMetrics.startSeededApp")(function* (
       message: `pair exited ${pair.exitCode} without a pairing URL (${pair.stdout.length} characters of output)`,
     });
   }
-  const environmentId = yield* http.get(`${origin}/.well-known/t3/environment`).pipe(
+  const environmentId = yield* http.get(`${origin}/.well-known/hyakki/environment`).pipe(
     Effect.flatMap(HttpClientResponse.filterStatusOk),
     Effect.flatMap(
       HttpClientResponse.schemaBodyJson(Schema.Struct({ environmentId: Schema.String })),
@@ -1539,7 +1539,7 @@ const workRoot = Effect.gen(function* () {
   const environment = yield* HostProcess.Environment;
   const home = environment.HOME ?? environment.USERPROFILE;
   if (home === undefined) return yield* new MetricsError({ message: "HOME is not set" });
-  const root = path.join(home, ".cache", "t3-client-metrics");
+  const root = path.join(home, ".cache", "hyakki-client-metrics");
   yield* fs.makeDirectory(root, { recursive: true });
   return root;
 });

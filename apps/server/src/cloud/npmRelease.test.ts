@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { ServerNpmReleaseError } from "@t3tools/contracts";
+import { ServerNpmReleaseError } from "@hyakki/contracts";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 

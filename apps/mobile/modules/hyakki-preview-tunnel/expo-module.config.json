@@ -1,0 +1,5 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": { "modules": ["HyakkiPreviewTunnelModule"] },
+  "android": { "modules": ["expo.modules.hyakkipreviewtunnel.HyakkiPreviewTunnelModule"] }
+}

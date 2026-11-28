@@ -6,7 +6,38 @@ const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { batchSize, classify, readSkip, skipped } = require("./upstream-fixes.cjs");
+const {
+  batchSize,
+  classify,
+  readSkip,
+  skipped,
+  readUpstreamProvenance,
+} = require("./upstream-fixes.cjs");
+const attribution = fs.readFileSync(path.join(__dirname, "../../NOTICE.md"), "utf8");
+const upstream = JSON.parse(
+  attribution.match(/<!-- upstream-provenance -->\s*```json\s*([\s\S]*?)```/)[1],
+);
+
+test("reads the upstream identity from attribution and rejects incomplete records", () => {
+  assert.deepEqual(readUpstreamProvenance(attribution), upstream);
+  assert.throws(() => readUpstreamProvenance("No provenance record"), /provenance/);
+  assert.throws(
+    () =>
+      readUpstreamProvenance(
+        attribution.replaceAll(upstream.repository, "https://example.test/one"),
+      ),
+    /repository/,
+  );
+});
+
+test("prints the attributed upstream repository without touching the worktree", () => {
+  assert.equal(
+    execFileSync(process.execPath, [path.join(__dirname, "upstream-fixes.cjs"), "--repository"], {
+      encoding: "utf8",
+    }).trim(),
+    `${upstream.repository}.git`,
+  );
+});
 
 test("accepts only bounded batch sizes", () => {
   assert.equal(batchSize("1"), 1);
@@ -87,17 +118,56 @@ test("holds back a fix that touches a file only the fork writes", () => {
 
 test("holds back a fix that brings upstream's name, hosts or telemetry back", () => {
   const added = (file, line) => [{ file, line }];
-  assert.match(guard(["a.ts"], added("apps/web/src/a.ts", 'title: "T3 Code"')), /product name/);
-  assert.match(guard(["a.ts"], added("apps/web/src/a.ts", "https://app.t3.codes/x")), /host/);
+  assert.match(
+    guard(["a.ts"], added("apps/web/src/a.ts", `title: "${upstream.product}"`)),
+    /product name/,
+  );
+  assert.match(
+    guard(["a.ts"], added("apps/web/src/a.ts", `https://app.${upstream.hosts[0]}/x`)),
+    /host/,
+  );
   assert.match(guard(["a.ts"], added("apps/web/src/a.ts", "https://api.axiom.co")), /telemetry/);
-  assert.match(guard(["a.ts"], added("apps/web/src/a.ts", "pingdotgg/t3code")), /repository/);
+  assert.match(
+    guard(["a.ts"], added("apps/web/src/a.ts", new URL(upstream.repository).pathname.slice(1))),
+    /repository/,
+  );
+});
+
+test("holds back legacy runtime identifiers until the fix is ported", () => {
+  for (const identifier of upstream.runtimeIdentifiers) {
+    assert.match(
+      guard(["apps/web/src/a.ts"], [{ file: "apps/web/src/a.ts", line: identifier }]),
+      /manual port/,
+      identifier,
+    );
+  }
+  assert.match(
+    guard(
+      ["apps/web/src/a.test.ts"],
+      [
+        {
+          file: "apps/web/src/a.test.ts",
+          line: `import { value } from "${upstream.runtimeIdentifiers[0]}shared";`,
+        },
+      ],
+    ),
+    /manual port/,
+  );
+  assert.match(guard([`apps/web/src/${upstream.runtimeIdentifiers[7]}`], []), /manual port/);
 });
 
 test("keeps internal names and upstream test fixtures", () => {
   const added = (file, line) => [{ file, line }];
-  assert.equal(guard(["a.ts"], added("apps/web/src/a.ts", 'from "@t3tools/shared"')), "");
-  assert.equal(guard(["a.ts"], added("apps/web/src/a.ts", "HYAKKI_PORT t3code://")), "");
-  assert.equal(guard(["a.ts"], added("apps/web/src/a.test.ts", 'repo: "pingdotgg/t3code"')), "");
+  assert.equal(guard(["a.ts"], added("apps/web/src/a.ts", 'from "@hyakki/shared"')), "");
+  assert.equal(guard(["a.ts"], added("apps/web/src/a.ts", "HYAKKI_PORT hyakki://")), "");
+  assert.equal(guard(["a.ts"], added("apps/web/src/a.ts", 'title: "Hyakki"')), "");
+  assert.equal(
+    guard(
+      ["a.ts"],
+      added("apps/web/src/a.test.ts", `repo: "${new URL(upstream.repository).pathname.slice(1)}"`),
+    ),
+    "",
+  );
 });
 
 test("reads the added lines of a patch with their files", () => {
@@ -114,7 +184,7 @@ test("reads the added lines of a patch with their files", () => {
 
 test("lets upstream's name stay in test fixtures", () => {
   const fixture = "apps/server/src/testkit/fixtures/run/transcript.ndjson";
-  assert.equal(guard([fixture], [{ file: fixture, line: '"T3 Code session"' }]), "");
+  assert.equal(guard([fixture], [{ file: fixture, line: `"${upstream.product} session"` }]), "");
 });
 
 test("holds back upstream package.json version bumps", () => {

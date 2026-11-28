@@ -16,7 +16,7 @@ import {
   SecretRef,
   ThreadId,
   TurnItemId,
-} from "@t3tools/contracts";
+} from "@hyakki/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -25,7 +25,7 @@ import * as Layer from "effect/Layer";
 import * as Metric from "effect/Metric";
 import * as TestClock from "effect/testing/TestClock";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import * as McpProviderSessions from "@hyakki/provider-core/server/McpProviderSessions";
 import { expect, it } from "vite-plus/test";
 
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
@@ -1244,7 +1244,7 @@ it("requestSecret saves a pasted value to a file without opening a card", async 
     readonly requestKey: string;
     readonly value: string;
   }> = [];
-  const file = "/home/user/.t3/userdata/secrets/files/0123456789abcdef0123456789abcdef";
+  const file = "/home/user/.hyakki/userdata/secrets/files/0123456789abcdef0123456789abcdef";
 
   const layer = layerOrchestratorService.pipe(
     Layer.provide(
@@ -1289,7 +1289,7 @@ it("requestSecret saves a pasted value to a file without opening a card", async 
     Effect.map((snapshots) => {
       const found = snapshots.find(
         (snapshot) =>
-          snapshot.id === "t3_secret_requests_total" &&
+          snapshot.id === "hyakki_secret_requests_total" &&
           snapshot.attributes?.status === "saved_pasted",
       );
       return found?.type === "Counter" ? Number(found.state.count) : 0;
@@ -1592,8 +1592,8 @@ it("delivers ordinary fields to files but restricts tagged requests to the named
     readonly secretStatus?: string;
   }> = [];
   const files = {
-    email: "/home/user/.t3/userdata/secrets/files/0123456789abcdef0123456789abcdef",
-    password: "/home/user/.t3/userdata/secrets/files/fedcba9876543210fedcba9876543210",
+    email: "/home/user/.hyakki/userdata/secrets/files/0123456789abcdef0123456789abcdef",
+    password: "/home/user/.hyakki/userdata/secrets/files/fedcba9876543210fedcba9876543210",
   };
   let prompt = "Sign in to staging.";
   const projection = () => {

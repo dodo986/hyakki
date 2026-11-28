@@ -1,7 +1,7 @@
-import { fetchRemoteEnvironmentDescriptor } from "@t3tools/client-runtime/environment";
-import { layerRemoteHttpClient } from "@t3tools/client-runtime/rpc";
-import { GMAIL_CALLBACK_PATH, type EnvironmentId } from "@t3tools/contracts";
-import { isPublicFaviconHost } from "@t3tools/shared/hostClassification";
+import { fetchRemoteEnvironmentDescriptor } from "@hyakki/client-runtime/environment";
+import { layerRemoteHttpClient } from "@hyakki/client-runtime/rpc";
+import { GMAIL_CALLBACK_PATH, type EnvironmentId } from "@hyakki/contracts";
+import { isPublicFaviconHost } from "@hyakki/shared/hostClassification";
 import * as Effect from "effect/Effect";
 import { FetchHttpClient } from "effect/http";
 import { literalLoopback, privateVaultRoute, usePrivateVaultRoute } from "./privateVaultRoute";

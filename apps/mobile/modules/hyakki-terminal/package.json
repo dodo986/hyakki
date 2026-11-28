@@ -1,0 +1,17 @@
+{
+  "name": "@hyakki/mobile-terminal-native",
+  "version": "0.0.0",
+  "private": true,
+  "expo-module": {
+    "ios": {
+      "modules": [
+        "HyakkiTerminalModule"
+      ]
+    },
+    "android": {
+      "modules": [
+        "expo.modules.hyakkiterminal.HyakkiTerminalModule"
+      ]
+    }
+  }
+}

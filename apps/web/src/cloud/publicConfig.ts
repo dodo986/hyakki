@@ -1,5 +1,5 @@
-import { relayClerkTokenOptions } from "@t3tools/shared/relayAuth";
-import { normalizeSecureRelayUrl } from "@t3tools/shared/relayUrl";
+import { relayClerkTokenOptions } from "@hyakki/shared/relayAuth";
+import { normalizeSecureRelayUrl } from "@hyakki/shared/relayUrl";
 import * as Schema from "effect/Schema";
 
 import { isHostedStaticApp } from "../hostedPairing";
@@ -91,7 +91,7 @@ export function resolveRelayTracingConfig() {
     : null;
 }
 
-// Hyakki ships without Hyakki's hosted cloud (Clerk sign-in, relay, Hyakki Chat), whatever the build env.
+// Hosted account services are disabled until Hyakki's own deployment is configured.
 export function hasCloudPublicConfig(): boolean {
   return false;
 }

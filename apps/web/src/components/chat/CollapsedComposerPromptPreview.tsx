@@ -1,8 +1,8 @@
-import { isProviderSkillUserInvocable } from "@t3tools/client-runtime/providerSkills";
-import type { ServerProviderSkill } from "@t3tools/contracts";
-import { assistantCitationLabel } from "@t3tools/shared/assistantCitations";
-import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
-import { fileDisplayName } from "@t3tools/shared/path";
+import { isProviderSkillUserInvocable } from "@hyakki/client-runtime/providerSkills";
+import type { ServerProviderSkill } from "@hyakki/contracts";
+import { assistantCitationLabel } from "@hyakki/shared/assistantCitations";
+import { formatProviderSkillDisplayName } from "@hyakki/shared/inlineSkills";
+import { fileDisplayName } from "@hyakki/shared/path";
 import {
   CircleDashedIcon,
   ImageIcon,

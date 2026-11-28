@@ -19,7 +19,7 @@ import {
   type VaultTokenService,
   localVaultReference,
   parseLocalVaultReference,
-} from "@t3tools/contracts";
+} from "@hyakki/contracts";
 import * as Schema from "effect/Schema";
 import {
   disconnectVaultGmail,

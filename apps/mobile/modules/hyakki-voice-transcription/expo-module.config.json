@@ -1,0 +1,10 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["HyakkiVoiceTranscriptionModule"],
+    "podspecPath": "ios/HyakkiVoiceTranscription.podspec"
+  },
+  "android": {
+    "modules": ["expo.modules.hyakkivoicetranscription.HyakkiVoiceTranscriptionModule"]
+  }
+}

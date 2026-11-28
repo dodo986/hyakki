@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@hyakki/contracts";
 import { requireNativeModule, requireNativeView } from "expo";
 import { useRef, type Ref } from "react";
 import {
@@ -33,7 +33,7 @@ export interface TunnelWebViewRef {
 
 const PreviewTunnel = requireNativeModule<{
   resolveAccess(requestId: string, url: string | null): void;
-}>("T3PreviewTunnel");
+}>("HyakkiPreviewTunnel");
 
 const NativeTunnelWebView = requireNativeView<
   ViewProps & {
@@ -54,7 +54,7 @@ const NativeTunnelWebView = requireNativeView<
     ) => void;
     readonly onPageScroll: (event: NativeSyntheticEvent<{ y: number }>) => void;
   }
->("T3PreviewTunnel");
+>("HyakkiPreviewTunnel");
 
 /** A native webview whose localhost is the environment's loopback, reached through its tunnel. */
 export function TunnelWebView({

@@ -1,10 +1,10 @@
-import * as SecretResolverCore from "@t3tools/secret-provider-core/server/SecretResolver";
+import * as SecretResolverCore from "@hyakki/secret-provider-core/server/SecretResolver";
 import {
   LOCAL_VAULT_PROVIDER,
   parseLocalVaultReference,
   type ServerSettings,
   type SecretReference,
-} from "@t3tools/contracts";
+} from "@hyakki/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";

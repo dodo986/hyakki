@@ -34,7 +34,7 @@ function syncDirectory(directory) {
 }
 
 async function enable(home) {
-  // oxlint-disable-next-line t3code/no-global-process-runtime -- Standalone migration runs before the app's Effect runtime.
+  // oxlint-disable-next-line hyakki/no-global-process-runtime -- Standalone migration runs before the app's Effect runtime.
   if (NodeOS.platform() !== "linux" || !home) {
     throw new Error(
       "Usage on Linux, with Hyakki fully stopped: node scripts/enable-local-vault.mjs <Hyakki home>",

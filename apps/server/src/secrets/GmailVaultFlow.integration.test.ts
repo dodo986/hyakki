@@ -13,8 +13,8 @@ import {
   TurnItemId,
   WS_METHODS,
   WsRpcGroup,
-} from "@t3tools/contracts";
-import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
+} from "@hyakki/contracts";
+import * as SecretResolver from "@hyakki/secret-provider-core/server/SecretResolver";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

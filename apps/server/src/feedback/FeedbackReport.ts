@@ -1,5 +1,5 @@
-import { AgentFeedbackKind, AgentFeedbackTrace } from "@t3tools/contracts";
-import { resolveT3McpToolId } from "@t3tools/shared/t3McpToolPresentation";
+import { AgentFeedbackKind, AgentFeedbackTrace } from "@hyakki/contracts";
+import { resolveHyakkiMcpToolId } from "@hyakki/shared/hyakkiMcpToolPresentation";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
@@ -50,7 +50,7 @@ export const FeedbackReport = Schema.Struct({
   trace: Schema.NullOr(FeedbackTrace),
 });
 
-/** What `t3_feedback` answers: the report, with only the size of what its trace attached. */
+/** What `hyakki_feedback` answers: the report, with only the size of what its trace attached. */
 export const FeedbackSubmitResult = Schema.Struct({
   ...reportFields,
   ...storedFields,
@@ -60,7 +60,7 @@ export const FeedbackSubmitResult = Schema.Struct({
 export const FEEDBACK_AWAITING_APPROVAL_NOTE =
   "The user sees this report in a card and chooses there whether to send it and whether to include the conversation. Nothing is sent until they do, and you will not learn their choice. Do not wait for it or send it another way. Call again only if the user asks to change it; that shows a new card.";
 
-/** What `t3_feedback` answers for a requested report: shown to the user, not yet sent. */
+/** What `hyakki_feedback` answers for a requested report: shown to the user, not yet sent. */
 export const FeedbackAwaitingApproval = Schema.Struct({
   status: Schema.Literal("awaiting_approval"),
   note: Schema.String,
@@ -126,7 +126,7 @@ export class FeedbackStorageError extends Schema.TaggedError<FeedbackStorageErro
 export const FEEDBACK_CLI_CLIENT_LABEL = "hyakki feedback cli";
 
 /** Listed `hyakki` command paths a report may name. A CLI test keeps this in step with binCli. */
-export const T3_CLI_COMMANDS: ReadonlyArray<string> = [
+export const HYAKKI_CLI_COMMANDS: ReadonlyArray<string> = [
   "hyakki",
   "hyakki help",
   "hyakki serve",
@@ -216,15 +216,16 @@ export const FEEDBACK_SUBJECT_MESSAGE =
   "Set subject to the exact Hyakki tool name, the hyakki command, or `general`.";
 
 // The shared resolver knows the presented tools; the prefix covers the rest, such as these.
-// Codex also registers `t3-code-direct` for Hyakki tools it keeps out of Code Mode.
-const T3_PREFIX = /^(?:mcp__t3[-_]?code(?:[-_]direct)?__|t3[-_]?code(?:[-_]direct)?[.:/])/iu;
+// Codex also registers `hyakki-direct` for Hyakki tools it keeps out of Code Mode.
+const HYAKKI_PREFIX =
+  /^(?:mcp__hyakki[-_]?code(?:[-_]direct)?__|hyakki[-_]?code(?:[-_]direct)?[.:/])/iu;
 
 /** The bare name of a registered Hyakki tool however a provider prefixed it, else undefined. */
-export const resolveT3ToolName = (name: string, toolNames: ReadonlyArray<string>) => {
-  const tool = resolveT3McpToolId(name) ?? name.replace(T3_PREFIX, "");
+export const resolveHyakkiToolName = (name: string, toolNames: ReadonlyArray<string>) => {
+  const tool = resolveHyakkiMcpToolId(name) ?? name.replace(HYAKKI_PREFIX, "");
   if (toolNames.includes(tool)) return tool;
-  // OpenCode 2 prefixes tools with `t3-code-<thread>_`, underscores and all: the longest name wins.
-  if (!/^t3-code-/iu.test(name)) return undefined;
+  // OpenCode 2 prefixes tools with `hyakki-<thread>_`, underscores and all: the longest name wins.
+  if (!/^hyakki-/iu.test(name)) return undefined;
   return toolNames
     .filter((candidate) => name.endsWith(`_${candidate}`))
     .toSorted((a, b) => b.length - a.length)[0];
@@ -233,6 +234,6 @@ export const resolveT3ToolName = (name: string, toolNames: ReadonlyArray<string>
 /** The stored subject, or undefined when the value names no Hyakki tool, `hyakki` command, or `general`. */
 export const resolveFeedbackSubject = (value: string, toolNames: ReadonlyArray<string>) => {
   const subject = value.trim();
-  if (subject === "general" || T3_CLI_COMMANDS.includes(subject)) return subject;
-  return resolveT3ToolName(subject, toolNames);
+  if (subject === "general" || HYAKKI_CLI_COMMANDS.includes(subject)) return subject;
+  return resolveHyakkiToolName(subject, toolNames);
 };

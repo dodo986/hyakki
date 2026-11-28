@@ -5,11 +5,11 @@ import {
   secretRequestPrivacyNote,
   vaultServiceReadLabel,
   type SecretRequestItem,
-} from "@t3tools/client-runtime/secret-request";
+} from "@hyakki/client-runtime/secret-request";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
+} from "@hyakki/client-runtime/state/runtime";
 import {
   AuthOrchestrationOperateScope,
   AuthProvidersManageScope,
@@ -20,7 +20,7 @@ import {
   type GmailMessageSummary,
   type TaggedVaultEntry,
   type VaultServiceItem,
-} from "@t3tools/contracts";
+} from "@hyakki/contracts";
 import * as Redacted from "effect/Redacted";
 import { T, useGT, useMessages } from "gt-react";
 import { useRef, useState } from "react";

@@ -8,6 +8,48 @@ const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 
+function readUpstreamProvenance(notice) {
+  const record = notice.match(/<!-- upstream-provenance -->\s*```json\s*([\s\S]*?)```/);
+  if (!record) throw new Error("NOTICE.md is missing its upstream provenance record.");
+  const provenance = JSON.parse(record[1]);
+  let repository;
+  try {
+    repository = new URL(provenance.repository);
+  } catch {
+    throw new Error("The attributed upstream repository must be a GitHub HTTPS URL.");
+  }
+  if (
+    repository.protocol !== "https:" ||
+    repository.hostname !== "github.com" ||
+    repository.username ||
+    repository.password ||
+    repository.search ||
+    repository.hash ||
+    !/^\/[\w.-]+\/[\w.-]+$/.test(repository.pathname)
+  )
+    throw new Error("The attributed upstream repository must be a GitHub HTTPS URL.");
+  if (
+    typeof provenance.product !== "string" ||
+    !provenance.product.trim() ||
+    ![provenance.hosts, provenance.runtimeIdentifiers].every(
+      (items) =>
+        Array.isArray(items) &&
+        items.length > 0 &&
+        items.every((item) => typeof item === "string" && item.trim().length > 0),
+    )
+  )
+    throw new Error(
+      "The upstream provenance must name its product, hosts and runtime identifiers.",
+    );
+  return provenance;
+}
+
+const provenance = readUpstreamProvenance(
+  fs.readFileSync(path.join(__dirname, "../../NOTICE.md"), "utf8"),
+);
+const escaped = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const runtimePattern = new RegExp(provenance.runtimeIdentifiers.map(escaped).join("|"));
+
 const STATE_DIR = ".github/upstream-fixes";
 const CURSOR_FILE = path.join(STATE_DIR, "cursor");
 const SKIP_FILE = path.join(STATE_DIR, "skip");
@@ -23,7 +65,9 @@ const SUBJECT = /^(fix|perf)(?:\(([^)]*)\))?(!)?:\s/;
 const PROTECTED_FILES = new Set([
   "PRIVACY.md",
   "NOTICE",
+  "NOTICE.md",
   "LICENSE",
+  "LICENSE.md",
   "apps/server/src/cloud/publicConfig.ts",
   "apps/web/src/cloud/publicConfig.ts",
   "apps/server/src/telemetry/AnalyticsService.ts",
@@ -56,13 +100,26 @@ const PROTECTED_PREFIXES = [
 
 // Text a fix must not add: upstream's name and hosts, and analytics or tracing services.
 const FORBIDDEN = [
-  { pattern: /\bT3 Code\b/, reason: "upstream's product name", outsideTests: true },
-  { pattern: /t3\.codes|t3tools\.com|t3coderelay\.com/i, reason: "an upstream host" },
+  {
+    pattern: new RegExp(`\\b${escaped(provenance.product)}\\b`),
+    reason: "upstream's product name",
+    outsideTests: true,
+  },
+  { pattern: new RegExp(provenance.hosts.map(escaped).join("|"), "i"), reason: "an upstream host" },
   {
     pattern: /api\.axiom\.co|posthog|sentry\.io|segment\.io|mixpanel/i,
     reason: "a telemetry service",
   },
-  { pattern: /pingdotgg\/t3code/, reason: "upstream's repository", outsideTests: true },
+  {
+    pattern: new RegExp(escaped(new URL(provenance.repository).pathname.slice(1))),
+    reason: "upstream's repository",
+    outsideTests: true,
+  },
+  {
+    pattern: runtimePattern,
+    reason: "an upstream runtime identifier; manual port needed",
+    outsideTests: true,
+  },
 ];
 
 const TEST_FILE = /(^|\/)(test|tests|__tests__|fixtures?)\/|\.test\.[cm]?[jt]sx?$/;
@@ -70,6 +127,7 @@ const TEST_FILE = /(^|\/)(test|tests|__tests__|fixtures?)\/|\.test\.[cm]?[jt]sx?
 /** Why a picked change would undo this fork, or "" when it is fine. */
 function guard(files, addedLines) {
   for (const file of files) {
+    if (runtimePattern.test(file)) return `changes legacy path ${file}; manual port needed`;
     if (PROTECTED_FILES.has(file) || PROTECTED_PREFIXES.some((prefix) => file.startsWith(prefix))) {
       return `changes ${file}, which only this fork writes`;
     }
@@ -82,7 +140,12 @@ function guard(files, addedLines) {
       return `changes package version in ${file}, which only this fork sets`;
     }
     for (const rule of FORBIDDEN) {
-      if (rule.outsideTests && TEST_FILE.test(file)) continue;
+      if (
+        rule.outsideTests &&
+        TEST_FILE.test(file) &&
+        !/\b(?:from|import|require)\s*(?:\(\s*)?["']/.test(line)
+      )
+        continue;
       if (rule.pattern.test(line)) return `adds ${rule.reason} to ${file}`;
     }
   }
@@ -278,8 +341,20 @@ function main(argv) {
   return { picked: picked.length, advanced: last !== cursor };
 }
 
-module.exports = { addedLines, batchSize, classify, guard, readSkip, skipped };
+module.exports = {
+  addedLines,
+  batchSize,
+  classify,
+  guard,
+  readSkip,
+  skipped,
+  readUpstreamProvenance,
+};
 
 if (require.main === module) {
-  main(process.argv.slice(2));
+  if (process.argv.length === 3 && process.argv[2] === "--repository") {
+    process.stdout.write(`${provenance.repository}.git\n`);
+  } else {
+    main(process.argv.slice(2));
+  }
 }

@@ -1,16 +1,16 @@
 !include "StrFunc.nsh"
 !ifdef BUILD_UNINSTALLER
   ${UnStrRep}
-  !define T3StrRep '${UnStrRep}'
+  !define HyakkiStrRep '${UnStrRep}'
 !else
   ${StrRep}
-  !define T3StrRep '${StrRep}'
-  Var t3AppWasRunning
+  !define HyakkiStrRep '${StrRep}'
+  Var hyakkiAppWasRunning
 !endif
 
 !macro customAppRunningMessages
   !ifndef BUILD_UNINSTALLER
-    StrCpy $t3AppWasRunning 1
+    StrCpy $hyakkiAppWasRunning 1
   !endif
   Push $0
   Push $1
@@ -24,9 +24,9 @@
       ${If} $1 == "Hyakki (Alpha)"
       ${OrIf} $1 == "Hyakki (Beta)"
       ${OrIf} $1 == "Hyakki (Nightly)"
-        ${T3StrRep} $appRunningMessage $appRunningMessage "${PRODUCT_NAME}" $1
-        ${T3StrRep} $appClosingMessage $appClosingMessage "${PRODUCT_NAME}" $1
-        ${T3StrRep} $appCannotBeClosedMessage $appCannotBeClosedMessage "${PRODUCT_NAME}" $1
+        ${HyakkiStrRep} $appRunningMessage $appRunningMessage "${PRODUCT_NAME}" $1
+        ${HyakkiStrRep} $appClosingMessage $appClosingMessage "${PRODUCT_NAME}" $1
+        ${HyakkiStrRep} $appCannotBeClosedMessage $appCannotBeClosedMessage "${PRODUCT_NAME}" $1
       ${EndIf}
     ${EndIf}
   ${EndIf}
@@ -47,7 +47,7 @@
   # The template relaunches after a silent install only with --force-run, which WinGet does not pass.
   ${If} ${Silent}
   ${AndIfNot} ${isForceRun}
-  ${AndIf} $t3AppWasRunning == 1
+  ${AndIf} $hyakkiAppWasRunning == 1
     HideWindow
     ${StdUtils.ExecShellAsUser} $0 "$launchLink" "open" ""
   ${EndIf}

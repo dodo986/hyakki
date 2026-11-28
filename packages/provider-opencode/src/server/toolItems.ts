@@ -1,15 +1,15 @@
-import type { OrchestrationV2TurnItem } from "@t3tools/contracts";
-import { parseGrepOutput } from "@t3tools/shared/grepOutput";
-import { HTML_RENDER_TOOL_NAME } from "@t3tools/shared/htmlRender";
-import { resolveT3McpToolId } from "@t3tools/shared/t3McpToolPresentation";
-import { formatReadToolLabel, formatSearchToolLabel } from "@t3tools/shared/toolActivity";
+import type { OrchestrationV2TurnItem } from "@hyakki/contracts";
+import { parseGrepOutput } from "@hyakki/shared/grepOutput";
+import { HTML_RENDER_TOOL_NAME } from "@hyakki/shared/htmlRender";
+import { resolveHyakkiMcpToolId } from "@hyakki/shared/hyakkiMcpToolPresentation";
+import { formatReadToolLabel, formatSearchToolLabel } from "@hyakki/shared/toolActivity";
 import {
   MAX_TOOL_OUTPUT_IMAGES,
   readToolOutputImage,
   SEND_TO_USER_TOOL_NAME,
   sentMessageFromToolItem,
   type ToolOutputImage,
-} from "@t3tools/shared/toolOutput";
+} from "@hyakki/shared/toolOutput";
 
 export function openCodeToolOutput(
   output: string | undefined,
@@ -40,7 +40,8 @@ type ToolItemBase = Omit<
 function openCodeToolProjectionKind(
   toolName: string,
 ): "command_execution" | "file_change" | "file_search" | "web_search" | "dynamic_tool" {
-  if (toolName.startsWith("mcp__") || resolveT3McpToolId(toolName) !== null) return "dynamic_tool";
+  if (toolName.startsWith("mcp__") || resolveHyakkiMcpToolId(toolName) !== null)
+    return "dynamic_tool";
   const normalized = toolName.toLowerCase();
   if (normalized === "todowrite") {
     return "dynamic_tool";

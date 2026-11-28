@@ -1,0 +1,10 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["HyakkiTerminalModule"],
+    "podspecPath": "HyakkiTerminalNative.podspec"
+  },
+  "android": {
+    "modules": ["expo.modules.hyakkiterminal.HyakkiTerminalModule"]
+  }
+}

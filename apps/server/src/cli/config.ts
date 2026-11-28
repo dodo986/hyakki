@@ -1,13 +1,13 @@
-import * as NetService from "@t3tools/shared/Net";
-import { isWildcardHost, normalizeHostname } from "@t3tools/shared/hostClassification";
+import * as NetService from "@hyakki/shared/Net";
+import { isWildcardHost, normalizeHostname } from "@hyakki/shared/hostClassification";
 import {
   OtlpHeadersFromString,
   OtlpProtocol,
   type SignalExport,
-} from "@t3tools/shared/observability";
-import * as OtelEnvironment from "@t3tools/shared/otelEnvironment";
-import { parsePersistedServerObservabilitySettings } from "@t3tools/shared/serverSettings";
-import { DesktopBackendBootstrap, PortSchema } from "@t3tools/contracts";
+} from "@hyakki/shared/observability";
+import * as OtelEnvironment from "@hyakki/shared/otelEnvironment";
+import { parsePersistedServerObservabilitySettings } from "@hyakki/shared/serverSettings";
+import { DesktopBackendBootstrap, PortSchema } from "@hyakki/contracts";
 import * as Config from "effect/Config";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -139,7 +139,7 @@ const EnvServerConfig = Config.all({
   ),
   port: Config.Port("HYAKKI_PORT").pipe(Config.option, Config.map(Option.getOrUndefined)),
   host: Config.String("HYAKKI_HOST").pipe(Config.option, Config.map(Option.getOrUndefined)),
-  t3Home: Config.String("HYAKKI_HOME").pipe(Config.option, Config.map(Option.getOrUndefined)),
+  hyakkiHome: Config.String("HYAKKI_HOME").pipe(Config.option, Config.map(Option.getOrUndefined)),
   devUrl: Config.URL("VITE_DEV_SERVER_URL").pipe(Config.option, Config.map(Option.getOrUndefined)),
   devAllowedOrigins: Config.String("HYAKKI_DEV_ALLOWED_ORIGINS").pipe(
     Config.withDefault(""),
@@ -320,11 +320,11 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     mode === "web" && devUrl !== undefined ? yield* DevAuthTokenConfig : undefined;
   const explicitBaseDir = resolveOptionPrecedence(
     normalizedFlags.baseDir,
-    Option.fromUndefinedOr(env.t3Home),
+    Option.fromUndefinedOr(env.hyakkiHome),
   ).pipe(Option.filter((value) => value.trim().length > 0));
   const baseDir = yield* resolveBaseDir(
     Option.getOrUndefined(
-      resolveOptionPrecedence(explicitBaseDir, Option.fromUndefinedOr(bootstrap?.t3Home)),
+      resolveOptionPrecedence(explicitBaseDir, Option.fromUndefinedOr(bootstrap?.hyakkiHome)),
     ),
   );
   const rawCwd = Option.getOrElse(normalizedFlags.cwd, () => process.cwd());
@@ -346,7 +346,7 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
       (runtime.value.ownerId === undefined ||
         isServerOwnershipHeld(derivedPaths.serverRuntimeStatePath))
     ) {
-      // Bare `t3 pair` prefers a linked worktree's `.t3`, so always name this home.
+      // Bare `hyakki pair` prefers a linked worktree's `.hyakki`, so always name this home.
       const { command: pairCommand } = yield* resolveHostCliCommand("pair", [
         "--base-dir",
         baseDir,
@@ -423,7 +423,7 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     Option.fromUndefinedOr(bootstrap?.host),
   ).pipe(Option.map((host) => (isWildcardHost(host) ? normalizeHostname(host) : host)));
   // Private networks only, so clients learn a LAN address and prefer it over
-  // Hyakki Connect. `t3 service install` writes HYAKKI_LAN=false for a new
+  // Hyakki Connect. `hyakki service install` writes HYAKKI_LAN=false for a new
   // service; one installed before HYAKKI_LAN existed keeps listening.
   const lan = resolveOptionPrecedence(normalizedFlags.lan, Option.fromUndefinedOr(env.lan));
   const privateNetworkOnly =

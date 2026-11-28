@@ -15,7 +15,7 @@ build/
 .logs/
 release/
 release-mock/
-.t3
+.hyakki
 .idea/
 apps/web/.playwright
 apps/web/playwright-report

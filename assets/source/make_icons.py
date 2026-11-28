@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render Hyakki's app icons from the Ryoku mark, in the frames T3 Code's icons used."""
+"""Render Hyakki's app icons from the Ryoku mark, in the frames Hyakki's icons used."""
 import os, re, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))

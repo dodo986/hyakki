@@ -1,6 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as HostProcess from "@hyakki/shared/HostProcess";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -187,21 +187,21 @@ describe("DesktopLinuxUrlHandler", () => {
   it("renders a scheme-handler desktop entry with freedesktop Exec quoting", () => {
     const entry = DesktopLinuxUrlHandler.renderUrlHandlerDesktopEntry({
       displayName: "Hyakki (Nightly)",
-      execTarget: '/home/al ice/Apps/T3 "100%" $HOME\\x.AppImage',
-      scheme: "t3code",
-      iconPath: "/home/al ice/icons/T3\\x.png",
+      execTarget: '/home/al ice/Apps/Hyakki "100%" $HOME\\x.AppImage',
+      scheme: "hyakki",
+      iconPath: "/home/al ice/icons/Hyakki\\x.png",
     });
 
     assert.include(entry, "[Desktop Entry]");
     assert.include(entry, "Name=Hyakki (Nightly)");
     assert.include(
       entry,
-      'Exec="/home/al ice/Apps/T3 \\\\"100%%\\\\" \\\\$HOME\\\\\\\\x.AppImage" %U',
+      'Exec="/home/al ice/Apps/Hyakki \\\\"100%%\\\\" \\\\$HOME\\\\\\\\x.AppImage" %U',
     );
     assert.include(entry, "NoDisplay=true");
     assert.notInclude(entry, "StartupWMClass=");
-    assert.include(entry, "MimeType=x-scheme-handler/t3code;");
-    assert.include(entry, "Icon=/home/al ice/icons/T3\\\\x.png");
+    assert.include(entry, "MimeType=x-scheme-handler/hyakki;");
+    assert.include(entry, "Icon=/home/al ice/icons/Hyakki\\\\x.png");
   });
 
   it.each([
@@ -212,7 +212,7 @@ describe("DesktopLinuxUrlHandler", () => {
       restored: true,
     },
     { from: "Hyakki-0.1.8-x86_64.AppImage", to: "Hyakki-0.1.9-x86_64.AppImage", restored: false },
-    { from: "t3code.AppImage", to: "Hyakki-x86_64.AppImage", restored: false },
+    { from: "hyakki.AppImage", to: "Hyakki-x86_64.AppImage", restored: false },
     { from: "Hyakki-x86_64.AppImage", to: "Hyakki-x86_64.AppImage", restored: false },
     { from: "../Hyakki-0.1.8-x86_64.AppImage", to: "Hyakki-x86_64.AppImage", restored: false },
   ])("finds the launch path an update from $from to $to removed", ({ from, to, restored }) => {
@@ -221,7 +221,7 @@ describe("DesktopLinuxUrlHandler", () => {
       const previousEntry = DesktopLinuxUrlHandler.renderUrlHandlerDesktopEntry({
         displayName: "Hyakki (Beta)",
         execTarget: previous,
-        scheme: "t3code",
+        scheme: "hyakki",
       });
       assert.equal(
         DesktopLinuxUrlHandler.replacedVersionedAppImagePath({
@@ -251,7 +251,7 @@ describe("DesktopLinuxUrlHandler", () => {
           recorded.files[0]?.content,
           "Exec=/home/alice/Applications/Hyakki.AppImage %U",
         );
-        assert.include(recorded.files[0]?.content, "MimeType=x-scheme-handler/t3code;");
+        assert.include(recorded.files[0]?.content, "MimeType=x-scheme-handler/hyakki;");
         assert.deepEqual(recorded.commands, [
           {
             command: "update-desktop-database",
@@ -259,7 +259,7 @@ describe("DesktopLinuxUrlHandler", () => {
           },
           {
             command: "xdg-mime",
-            args: ["default", "dev.ryoku.Hyakki.desktop", "x-scheme-handler/t3code"],
+            args: ["default", "dev.ryoku.Hyakki.desktop", "x-scheme-handler/hyakki"],
           },
         ]);
       });
@@ -277,7 +277,7 @@ describe("DesktopLinuxUrlHandler", () => {
         DesktopLinuxUrlHandler.renderUrlHandlerDesktopEntry({
           displayName: "Hyakki (Alpha)",
           execTarget: process.execPath,
-          scheme: "t3code",
+          scheme: "hyakki",
           iconPath: "/home/alice/.local/share/icons/dev.ryoku.Hyakki.desktop.png",
         }),
       );
@@ -304,7 +304,7 @@ describe("DesktopLinuxUrlHandler", () => {
         existingEntry: DesktopLinuxUrlHandler.renderUrlHandlerDesktopEntry({
           displayName: "Hyakki (Alpha)",
           execTarget: "/home/alice/Applications/Hyakki.AppImage",
-          scheme: "t3code",
+          scheme: "hyakki",
           iconPath: "/home/alice/.local/share/icons/dev.ryoku.Hyakki.desktop.png",
         }),
       });
@@ -318,7 +318,7 @@ describe("DesktopLinuxUrlHandler", () => {
         },
         {
           command: "xdg-mime",
-          args: ["default", "dev.ryoku.Hyakki.desktop", "x-scheme-handler/t3code"],
+          args: ["default", "dev.ryoku.Hyakki.desktop", "x-scheme-handler/hyakki"],
         },
       ]);
     });
@@ -329,11 +329,11 @@ describe("DesktopLinuxUrlHandler", () => {
     const iconPath = "/home/alice/.local/share/icons/dev.ryoku.Hyakki.desktop.png";
     return Effect.gen(function* () {
       yield* runRegister(recorded, {
-        iconSource: "/tmp/.mount_T3/resources/icon.png",
+        iconSource: "/tmp/.mount_Hyakki/resources/icon.png",
         existingEntry: DesktopLinuxUrlHandler.renderUrlHandlerDesktopEntry({
           displayName: "Hyakki (Alpha)",
           execTarget: "/home/alice/Applications/Hyakki.AppImage",
-          scheme: "t3code",
+          scheme: "hyakki",
           iconPath,
         }),
       });
@@ -348,7 +348,7 @@ describe("DesktopLinuxUrlHandler", () => {
     const recorded = emptyRecording();
     return Effect.gen(function* () {
       yield* runRegister(recorded, {
-        iconSource: "/tmp/.mount_T3/resources/icon.png",
+        iconSource: "/tmp/.mount_Hyakki/resources/icon.png",
         iconWriteError: PlatformError.systemError({
           _tag: "PermissionDenied",
           module: "FileSystem",
@@ -583,7 +583,7 @@ const themeIconFixture = (source: Uint8Array) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-theme-icons-" });
+    const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "hyakki-theme-icons-" });
     yield* fileSystem.makeDirectory(path.join(root, "resources", "icons"), { recursive: true });
     yield* fileSystem.writeFile(path.join(root, "resources", "icons", "256x256.png"), source);
     const hicolorDir = path.join(root, "icons", "hicolor");

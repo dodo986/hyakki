@@ -1,10 +1,10 @@
-import type { ProviderDriverKind, ProviderReplayTranscript } from "@t3tools/contracts";
+import type { ProviderDriverKind, ProviderReplayTranscript } from "@hyakki/contracts";
 
 import {
   HYAKKI_CREDENTIAL_INSTRUCTIONS,
-  t3OrchestrationPrompt,
-} from "@t3tools/provider-core/server/orchestrationInstructions";
-import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
+  hyakkiOrchestrationPrompt,
+} from "@hyakki/provider-core/server/orchestrationInstructions";
+import { buildRuntimeInstructions } from "@hyakki/provider-core/server/runtimeInstructions";
 
 export function materializeReplayTranscriptRuntimeInstructions(
   transcript: ProviderReplayTranscript,
@@ -393,9 +393,9 @@ function materializeCursorVaultInstructions(
   orchestrationDelivered: boolean,
 ): string {
   const prompt = (text: string) =>
-    t3OrchestrationPrompt({
+    hyakkiOrchestrationPrompt({
       prompt: text,
-      hasT3Mcp: false,
+      hasHyakkiMcp: false,
       hasDeviceTools: false,
       orchestrationDelivered,
       deviceInstructionsDelivered: false,

@@ -2,8 +2,8 @@ import {
   allWorkflowRunNodes,
   groupWorkflowRuns,
   readWorkflowQuestion,
-} from "@t3tools/client-runtime/workflows";
-import type { EnvironmentId, WorkflowRunsAboutInput } from "@t3tools/contracts";
+} from "@hyakki/client-runtime/workflows";
+import type { EnvironmentId, WorkflowRunsAboutInput } from "@hyakki/contracts";
 import { Link } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 

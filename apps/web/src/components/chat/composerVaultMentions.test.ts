@@ -1,5 +1,5 @@
 import { expect, it } from "vite-plus/test";
-import { collectVaultMentions } from "@t3tools/contracts";
+import { collectVaultMentions } from "@hyakki/contracts";
 import { formatVaultMention, matchVaultMentions } from "./composerVaultMentions";
 import { splitPromptIntoComposerSegments } from "../../composer-editor-mentions";
 

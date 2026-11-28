@@ -8,7 +8,7 @@ import type {
   PullRequestListFilters,
   PullRequestListState,
   SourceControlProviderKind,
-} from "@t3tools/contracts";
+} from "@hyakki/contracts";
 import {
   CircleCheckIcon,
   CircleDashedIcon,

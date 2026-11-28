@@ -7,11 +7,11 @@ import {
   VAULT_TOKEN_SERVICES,
   type LocalVaultEntry,
   type VaultTokenService,
-} from "@t3tools/contracts";
+} from "@hyakki/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
-import type { SecretRequestItem } from "@t3tools/client-runtime/secret-request";
+import type { SecretRequestItem } from "@hyakki/client-runtime/secret-request";
 import { SecretRequestCard } from "./SecretRequestCard";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";

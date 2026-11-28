@@ -1,12 +1,12 @@
 import "~/index.css";
-import type { ConnectionTarget } from "@t3tools/client-runtime/connection";
+import type { ConnectionTarget } from "@hyakki/client-runtime/connection";
 import {
   EnvironmentId,
   VAULT_SERVICE_LABELS,
   VAULT_TOKEN_SERVICES,
   type VaultTokenService,
   type LocalVaultEntry,
-} from "@t3tools/contracts";
+} from "@hyakki/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
@@ -629,7 +629,7 @@ it.each([
     expect(state.run).not.toHaveBeenCalled();
     expect(state.readPreparedConnection).toHaveBeenCalledWith(environmentId);
     expect(state.openExternal).not.toHaveBeenCalled();
-    const discovery = `${window.location.origin}/.well-known/t3/environment`;
+    const discovery = `${window.location.origin}/.well-known/hyakki/environment`;
     expect(fetch.mock.calls.filter(([url]) => String(url) !== discovery)).toEqual([]);
   },
 );
@@ -663,11 +663,11 @@ it("checks an alternate public HTTPS callback without sending auth, then opens G
   await expect.element(dialog.getByRole("button", { name: "Finish connection" })).toBeVisible();
   await expect.element(dialog.getByRole("alert")).not.toBeInTheDocument();
   expect(state.openExternal).toHaveBeenCalledExactlyOnceWith(consent);
-  const discovery = `${window.location.origin}/.well-known/t3/environment`;
+  const discovery = `${window.location.origin}/.well-known/hyakki/environment`;
   const probes = fetch.mock.calls.filter(([url]) => String(url) !== discovery);
   expect(probes).toHaveLength(2);
   for (const [url, init] of probes) {
-    expect(String(url)).toBe(`${remoteOrigin}/.well-known/t3/environment`);
+    expect(String(url)).toBe(`${remoteOrigin}/.well-known/hyakki/environment`);
     expect(init).toMatchObject({
       method: "GET",
       credentials: "omit",
@@ -757,7 +757,7 @@ it.each([
     await expect.element(dialog.getByRole("button", { name: "Save client" })).toBeDisabled();
     expect(state.run).not.toHaveBeenCalled();
     expect(state.openExternal).not.toHaveBeenCalled();
-    const discovery = `${window.location.origin}/.well-known/t3/environment`;
+    const discovery = `${window.location.origin}/.well-known/hyakki/environment`;
     expect(fetch.mock.calls.filter(([url]) => String(url) !== discovery)).toEqual([]);
   },
 );

@@ -1,4 +1,4 @@
-import { tokenizeCliArgs } from "@t3tools/shared/cliArgs";
+import { tokenizeCliArgs } from "@hyakki/shared/cliArgs";
 
 const HYAKKI_CODEX_LAUNCH_ARGS_ENV = "HYAKKI_CODEX_LAUNCH_ARGS";
 

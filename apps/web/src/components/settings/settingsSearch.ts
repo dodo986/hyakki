@@ -5,14 +5,14 @@ import {
   STATIC_KEYBINDING_COMMANDS,
   VAULT_SERVICE_LABELS,
   type KeybindingCommand,
-} from "@t3tools/contracts";
-import type { EnvironmentId } from "@t3tools/contracts";
-import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
+} from "@hyakki/contracts";
+import type { EnvironmentId } from "@hyakki/contracts";
+import type { EnvironmentConnectionPhase } from "@hyakki/client-runtime/connection";
 import {
   sourceControlClients,
   type SourceControlDefinition,
-} from "@t3tools/client-runtime/source-control-clients";
-import { DEFAULT_KEYBINDINGS } from "@t3tools/shared/keybindings";
+} from "@hyakki/client-runtime/source-control-clients";
+import { DEFAULT_KEYBINDINGS } from "@hyakki/shared/keybindings";
 import * as Schema from "effect/Schema";
 import { decodeMsg, msg, useMessages } from "gt-react";
 import { TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "../../appearanceFonts";
@@ -918,7 +918,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: msg("Submodules"),
     to: "/settings/worktrees",
     scope: "project-defaults",
-    searchTerms: [msg("git submodule init recursive top-level none worktree t3.json")],
+    searchTerms: [msg("git submodule init recursive top-level none worktree hyakki.json")],
   },
   {
     id: "start-from-origin",
@@ -1377,7 +1377,9 @@ export const SETTINGS_SEARCH_ITEMS = [
     id: "project-actions",
     title: msg("Actions"),
     to: "/settings/projects",
-    searchTerms: [msg("commands scripts setup run dev server checkout worktree t3.json import")],
+    searchTerms: [
+      msg("commands scripts setup run dev server checkout worktree hyakki.json import"),
+    ],
   },
   {
     id: "project-repositories",
@@ -1431,12 +1433,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     wslAvailableOnly: true,
   },
   {
-    id: "t3-connect",
+    id: "hyakki-connect",
     localEnvironmentOnly: true,
     title: msg("Hyakki Connect"),
     to: "/settings/access",
     targetId: "connections-environment",
-    searchTerms: [msg("managed tunnel cloud other devices remote tunnels limit t3 chat")],
+    searchTerms: [msg("managed tunnel cloud other devices remote tunnels limit hyakki chat")],
     desktopOnly: true,
     cloudOnly: true,
   },

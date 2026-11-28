@@ -65,7 +65,7 @@ jobs:
       - name: Fetch upstream
         if: steps.batch.outputs.number == ''
         run: |
-          git remote add upstream https://github.com/pingdotgg/t3code.git
+          git remote add upstream "$(node .github/scripts/upstream-fixes.cjs --repository)"
           git fetch --no-tags upstream main
 
       - name: Pick fixes

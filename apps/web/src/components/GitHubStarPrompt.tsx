@@ -1,5 +1,5 @@
-import { type EnvironmentId, SourceControlProviderKind } from "@t3tools/contracts";
-import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import { type EnvironmentId, SourceControlProviderKind } from "@hyakki/contracts";
+import { runAtomCommand } from "@hyakki/client-runtime/state/runtime";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react";
 import { StarIcon } from "lucide-react";
@@ -12,8 +12,8 @@ import { sourceControlEnvironment } from "../state/sourceControl";
 import { toastManager } from "./ui/toast";
 
 // Separate keys so a count written by another tab can never undo a dismissal.
-const SENT_KEY = "t3code:github-star-prompt:sent";
-const DISMISSED_KEY = "t3code:github-star-prompt:dismissed";
+const SENT_KEY = "hyakki:github-star-prompt:sent";
+const DISMISSED_KEY = "hyakki:github-star-prompt:dismissed";
 const REPOSITORY = "Ryoku-dev/hyakki";
 const PROMPTS_BEFORE_ASKING = 5;
 const IDLE_MS = 30_000;

@@ -1,5 +1,5 @@
-import type { ServerSelfUpdateOutcome } from "@t3tools/contracts";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import type { ServerSelfUpdateOutcome } from "@hyakki/contracts";
+import * as HostProcess from "@hyakki/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
@@ -47,7 +47,7 @@ export class ServiceLauncherClientError extends Schema.TaggedError<ServiceLaunch
       case "decode-context":
         return "The service launcher supplied invalid startup context.";
       case "version-mismatch":
-        return "The service launcher started a different t3 version.";
+        return "The service launcher started a different hyakki version.";
       case "unmanaged":
         return "This server is not managed by the launcher.";
       case "send":
@@ -89,7 +89,7 @@ interface ServiceLauncherProcess {
 }
 
 export const ServiceLauncherHostProcess = Context.Reference<ServiceLauncherProcess>(
-  "t3/cloud/serviceLauncherHostProcess",
+  "hyakki/cloud/serviceLauncherHostProcess",
   {
     defaultValue: () => ({
       connected: process.connected && process.send !== undefined,
@@ -123,7 +123,7 @@ export class ServiceLauncherClient extends Context.Service<
       readonly baseDir: string;
     }) => Effect.Effect<ServerSelfUpdateOutcome | undefined, ServiceLauncherClientError>;
   }
->()("t3/cloud/serviceLauncherClient") {}
+>()("hyakki/cloud/serviceLauncherClient") {}
 
 const resolveStartup = Effect.fn("cloud.service_launcher_client.resolve_startup")(
   function* (options?: { readonly currentVersion?: string }) {
@@ -167,11 +167,10 @@ export const repointLaunchers = Effect.fn("cloud.service_launcher_client.repoint
     const candidates = new Set<string>();
     if (installBinDir !== undefined) {
       candidates.add(path.join(installBinDir, "hyakki"));
-      candidates.add(path.join(installBinDir, "t3"));
     }
     const searchPath = environment["PATH"] ?? "";
     const cwd = yield* HostProcess.WorkingDirectory;
-    for (const name of ["hyakki", "t3"]) {
+    for (const name of ["hyakki"]) {
       for (const directory of searchPath.split(":")) {
         // Like the shell, an empty entry of a nonempty PATH is the working directory.
         if (directory.length === 0 && searchPath.length === 0) continue;

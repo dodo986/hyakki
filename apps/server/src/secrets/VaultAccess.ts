@@ -4,7 +4,7 @@ import {
   LocalVaultName,
   VaultAccessMode,
   type VaultAccessMode as AccessMode,
-} from "@t3tools/contracts";
+} from "@hyakki/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

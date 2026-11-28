@@ -1,4 +1,4 @@
-import type { EnvironmentId, ThreadId, TurnItemId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId, TurnItemId } from "@hyakki/contracts";
 import { useEffect } from "react";
 import { useGT } from "gt-react";
 import { toastManager } from "../ui/toast";
@@ -14,7 +14,7 @@ export function useVaultApprovalToast(
   const gt = useGT();
   const review = useStableCallback(() => onReview?.());
   const hasReview = onReview !== undefined;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Keep the imperative approval toast tied to the pending request, closing it when the request resolves or leaves this view.
+  // oxlint-disable-next-line hyakki/no-unreasoned-state-sync -- Keep the imperative approval toast tied to the pending request, closing it when the request resolves or leaves this view.
   useEffect(() => {
     if (!pending) return;
     const id = toastManager.add({

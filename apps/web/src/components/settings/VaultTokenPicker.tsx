@@ -1,8 +1,4 @@
-import {
-  type EnvironmentId,
-  localVaultReference,
-  AuthSettingsWriteScope,
-} from "@t3tools/contracts";
+import { type EnvironmentId, localVaultReference, AuthSettingsWriteScope } from "@hyakki/contracts";
 import { Link } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { RefreshCwIcon } from "lucide-react";

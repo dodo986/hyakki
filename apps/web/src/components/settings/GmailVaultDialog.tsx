@@ -3,7 +3,7 @@ import {
   type EnvironmentId,
   type LocalVaultEntry,
   type LocalVaultResult,
-} from "@t3tools/contracts";
+} from "@hyakki/contracts";
 import * as Schema from "effect/Schema";
 import * as Redacted from "effect/Redacted";
 import { useGT } from "gt-react";
@@ -96,7 +96,7 @@ export function GmailVaultDialog({
     "Google cannot return to this environment from this device. Configure a reachable HTTPS callback for this server, or finish setup on the server itself.",
   );
   const mounted = useRef(true);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Async vault and browser actions must stop updating the editor after its dialog unmounts.
+  // oxlint-disable-next-line hyakki/no-unreasoned-state-sync -- Async vault and browser actions must stop updating the editor after its dialog unmounts.
   useEffect(() => {
     mounted.current = true;
     return () => {

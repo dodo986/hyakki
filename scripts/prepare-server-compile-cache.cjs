@@ -1,4 +1,4 @@
-/* oxlint-disable t3code/no-global-process-runtime -- Packaging must compare the build host with the executable target. */
+/* oxlint-disable hyakki/no-global-process-runtime -- Packaging must compare the build host with the executable target. */
 const { spawnSync } = require("node:child_process");
 const path = require("node:path");
 const fs = require("node:fs");
@@ -51,7 +51,7 @@ module.exports = async ({ appOutDir, electronPlatformName, arch, packager }) => 
   for (const name of Object.keys(env)) {
     if (name.startsWith("NODE_") || name.startsWith("HYAKKI_")) delete env[name];
   }
-  const state = fs.mkdtempSync(path.join(os.tmpdir(), "t3-release-cache-"));
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), "hyakki-release-cache-"));
   env.HYAKKI_HOME = state;
   let result;
   try {

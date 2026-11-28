@@ -38,8 +38,8 @@ See [CONTRIBUTING.md](./CONTRIBUTING.md). Report bugs and ideas in [issues](http
 
 ## Credits
 
-Hyakki is an unofficial fork of [T3 Code](https://github.com/pingdotgg/t3code), created by T3 Tools, Inc. and its contributors. Almost all of the code here is their work, used under the MIT License. Hyakki is not affiliated with, endorsed by, or maintained by T3 Tools, Inc. "T3 Code" and the T3 marks belong to T3 Tools, Inc. See [NOTICE](./NOTICE).
+Upstream authorship and third-party notices are recorded in [NOTICE.md](./NOTICE.md).
 
 ## License
 
-The source code is licensed under the [MIT License](./LICENSE).
+The source code is licensed under the [MIT License](./LICENSE.md).

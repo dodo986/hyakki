@@ -12,13 +12,13 @@ Workflows are enabled by default on Hyakki servers. Use **Settings → Labs → 
 
 Place `.ts` files in `~/.hyakki/workflows/` (or the path in `HYAKKI_WORKFLOWS`). The server watches the folder and hot-reloads valid edits.
 
-- **With an agent (recommended)**: Copy the [`t3-workflows` skill](https://github.com/Ryoku-dev/hyakki/blob/main/skills/t3-workflows/SKILL.md) into your agent's skills folder (e.g. `~/.claude/skills/` or `~/.agents/skills/`) and describe what you want.
+- **With an agent (recommended)**: Copy the [`hyakki-workflows` skill](https://github.com/Ryoku-dev/hyakki/blob/main/skills/hyakki-workflows/SKILL.md) into your agent's skills folder (e.g. `~/.claude/skills/` or `~/.agents/skills/`) and describe what you want.
 - **Directly**: Edit files in `~/.hyakki/workflows/` or use **Definitions** on the Workflows page (**Open workflows** in the command palette; saving/deleting in the app requires terminal access).
 
 Example (`~/.hyakki/workflows/release.ts`):
 
 ```ts
-const { workflow, step, ask, stop, title } = T3;
+const { workflow, step, ask, stop, title } = Hyakki;
 
 export default workflow(
   "release",
@@ -43,18 +43,18 @@ export default workflow(
 ## CLI commands
 
 ```sh
-t3 workflow start <name> --input '<json>' --key <key>
-t3 workflow list [--status paused] [--tag <tag>] [--subject <url or id>]
-t3 workflow show <run>
-t3 workflow resume <run>
-t3 workflow cancel <run> [--reason '<why>']
-t3 workflow questions [--kind <kind>]
-t3 workflow signal '{"choice":"yes"}' --run <run> --wait <name>
-t3 workflow signal '<json>' --workflow <name> --channel <channel>
-t3 workflow withdraw --run <run> --wait <name> [--reason '<why>']
-t3 workflow hooks
-t3 workflow store list
-t3 workflow store set <key> '<json>'
+hyakki workflow start <name> --input '<json>' --key <key>
+hyakki workflow list [--status paused] [--tag <tag>] [--subject <url or id>]
+hyakki workflow show <run>
+hyakki workflow resume <run>
+hyakki workflow cancel <run> [--reason '<why>']
+hyakki workflow questions [--kind <kind>]
+hyakki workflow signal '{"choice":"yes"}' --run <run> --wait <name>
+hyakki workflow signal '<json>' --workflow <name> --channel <channel>
+hyakki workflow withdraw --run <run> --wait <name> [--reason '<why>']
+hyakki workflow hooks
+hyakki workflow store list
+hyakki workflow store set <key> '<json>'
 ```
 
 - `--key` deduplicates starts across retries and version bumps.

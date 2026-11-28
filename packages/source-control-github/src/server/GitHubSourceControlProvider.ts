@@ -1,4 +1,4 @@
-import { requireSettingsSecretLiteral, SourceControlProviderKind } from "@t3tools/contracts";
+import { requireSettingsSecretLiteral, SourceControlProviderKind } from "@hyakki/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -19,11 +19,11 @@ import {
   type ChangeRequest,
   type SourceControlProviderDiscoveryItem,
   type SourceControlRepositoryCloneUrls,
-} from "@t3tools/contracts";
-import { normalizeGitRemoteUrl } from "@t3tools/shared/git";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import { decodeJsonResult } from "@t3tools/shared/schemaJson";
-import { isSshRemoteUrl } from "@t3tools/shared/sourceControl";
+} from "@hyakki/contracts";
+import { normalizeGitRemoteUrl } from "@hyakki/shared/git";
+import * as HostProcess from "@hyakki/shared/HostProcess";
+import { decodeJsonResult } from "@hyakki/shared/schemaJson";
+import { isSshRemoteUrl } from "@hyakki/shared/sourceControl";
 
 import { GH_PROCESS_CONCURRENCY } from "./GitHubCredentials.ts";
 import * as GitHubAppSignIn from "./GitHubAppSignIn.ts";
@@ -43,14 +43,14 @@ import {
   resolveGitHubRepository,
   type GitHubRepositoryLocator,
 } from "./gitHubRepositoryResolution.ts";
-import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
+import * as SourceControlRateLimit from "@hyakki/source-control-core/server/SourceControlRateLimit";
 import {
   effectiveGitHubAccount,
   findAuthenticatedGitHubAccount,
   parseGitHubAuthStatus,
   type GitHubAuthStatusAccount,
 } from "./gitHubAuthStatus.ts";
-import * as SourceControlProvider from "@t3tools/source-control-core/server/SourceControlProvider";
+import * as SourceControlProvider from "@hyakki/source-control-core/server/SourceControlProvider";
 import {
   combinedAuthOutput,
   firstSafeAuthLine,
@@ -59,13 +59,13 @@ import {
   type SourceControlAuthProbeInput,
   type SourceControlCliDiscoverySpec,
   type SourceControlManagedCliDiscoverySpec,
-} from "@t3tools/source-control-core/server/discovery";
-import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
+} from "@hyakki/source-control-core/server/discovery";
+import * as SourceControlHost from "@hyakki/source-control-core/server/SourceControlHost";
 import {
   parseGitRemoteHost,
   readSourceControlHostSettings,
   unknownRemoteProvider,
-} from "@t3tools/source-control-core/shared/definition";
+} from "@hyakki/source-control-core/shared/definition";
 
 import * as GitHubClient from "../shared/definition.ts";
 import { makeGhProcess } from "./gitHubCliProcess.ts";
@@ -589,6 +589,16 @@ export const make = Effect.gen(function* () {
       const envRepository = environment.GH_REPO?.trim();
       const hostHint = input.host ?? contextHost(input.context);
       const defaultHost = (hostHint ?? environment.GH_HOST ?? "github.com").toLowerCase();
+      if (input.context) {
+        const remote = normalizeGitRemoteUrl(input.context.remoteUrl);
+        const selectedHost = gitHubApiHostForRemote(input.context.remoteUrl) ?? defaultHost;
+        const locator = parseGitHubRepositorySelector(
+          `${selectedHost}/${remote.slice(remote.indexOf("/") + 1)}`,
+          selectedHost,
+        );
+        if (locator !== null) return locator;
+        return yield* failure("The selected GitHub remote does not name a repository.");
+      }
       if (envRepository) {
         const locator = parseGitHubRepositorySelector(envRepository, defaultHost);
         if (locator !== null) return locator;
@@ -599,14 +609,6 @@ export const make = Effect.gen(function* () {
         defaultHost,
       });
       if (locator !== null) return locator;
-      if (input.context) {
-        const remote = normalizeGitRemoteUrl(input.context.remoteUrl);
-        const fallback = parseGitHubRepositorySelector(
-          `${host}/${remote.slice(remote.indexOf("/") + 1)}`,
-          host,
-        );
-        if (fallback !== null) return fallback;
-      }
       return yield* failure(
         `No GitHub repository on ${host} was found among this checkout's git remotes.`,
       );
@@ -1030,35 +1032,19 @@ export const make = Effect.gen(function* () {
         return GitHubChangeRequestTemplate.detect(cwd, treeish, git.execute);
       },
     ),
-    // `createChangeRequest` targets what `resolveRepository` picks: GH_REPO when it parses, else
-    // gh's pick among the checkout's remotes, led by the one `gh repo set-default` marked
-    // (`gh-resolved`). An HTTPS remote keeps a non-default port in the context's host, and the
-    // mark is then ignored.
+    // A selected remote is authoritative; ambient gh configuration cannot redirect its writes.
     createsChangeRequestsIn: Effect.fn("GitHubSourceControlProvider.createsChangeRequestsIn")(
       function* ({ cwd, context, repository }) {
-        const host = URL.canParse(context.provider.baseUrl)
-          ? new URL(context.provider.baseUrl).host
-          : null;
+        const host =
+          gitHubApiHostForRemote(context.remoteUrl) ??
+          (URL.canParse(context.provider.baseUrl) ? new URL(context.provider.baseUrl).host : null);
         const target = repository?.toLowerCase();
-        const fromEnvironment = parseGitHubRepositorySelector(
-          environment.GH_REPO ?? "",
-          host ?? "",
+        const locator = yield* resolveRepository({ cwd, context }).pipe(Effect.option);
+        return (
+          Option.isSome(locator) &&
+          locator.value.host === host &&
+          `${locator.value.owner}/${locator.value.name}`.toLowerCase() === target
         );
-        if (fromEnvironment !== null) {
-          const { host: targetHost, owner, name } = fromEnvironment;
-          return (
-            host !== null &&
-            URL.canParse(`https://${targetHost}`) &&
-            new URL(`https://${targetHost}`).host === host &&
-            `${owner}/${name}`.toLowerCase() === target
-          );
-        }
-        const { locator } = resolveGitHubRepository({
-          ...(yield* readRemotes(cwd)),
-          hostHint: host ?? undefined,
-          defaultHost: host ?? "github.com",
-        });
-        return locator === null || `${locator.owner}/${locator.name}`.toLowerCase() === target;
       },
     ),
     // `gh pr create` run in the checkout, as an agent in a Hyakki worktree often does, takes its base
@@ -1120,7 +1106,13 @@ export const make = Effect.gen(function* () {
     createsDraftChangeRequests: true,
     createChangeRequest: Effect.fn("GitHubSourceControlProvider.createChangeRequest")(
       function* (input) {
-        const locator = yield* resolveRepository(input);
+        const selected = yield* resolveRepository(input);
+        const locator = input.target?.repository
+          ? parseGitHubRepositorySelector(input.target.repository, selected.host)
+          : selected;
+        if (locator === null) {
+          return yield* failure("The pull request target does not name a GitHub repository.");
+        }
         const body = yield* fileSystem
           .readFileString(input.bodyFile)
           .pipe(

@@ -40,8 +40,8 @@ export const resolveUserDataPath = Effect.fn("desktop.userData.resolveUserDataPa
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const names = input.isDevelopment
-      ? { current: "hyakki-dev", previous: "t3code-dev", legacy: "Hyakki (Dev)" }
-      : { current: "hyakki", previous: "t3code-v2", legacy: "Hyakki (Alpha)" };
+      ? { current: "hyakki-dev", legacy: "Hyakki (Dev)" }
+      : { current: "hyakki", legacy: "Hyakki (Alpha)" };
     const destinationPath = path.join(input.appDataDirectory, names.current);
     const legacyPath = path.join(input.appDataDirectory, names.legacy);
     const inspect = (resourcePath: string) =>
@@ -52,21 +52,16 @@ export const resolveUserDataPath = Effect.fn("desktop.userData.resolveUserDataPa
             DesktopUserDataInitializationError.fromFileSystem(cause, "inspect", resourcePath),
           ),
         );
-    const previousPath = path.join(input.appDataDirectory, names.previous);
     // Keep existing Chromium profiles in place; the old app may still own its profile lock.
-    if (!(yield* inspect(destinationPath))) {
-      if (yield* inspect(previousPath)) return previousPath;
-      if (input.isDevelopment && (yield* inspect(legacyPath))) return legacyPath;
+    if (input.isDevelopment && !(yield* inspect(destinationPath))) {
+      if (yield* inspect(legacyPath)) return legacyPath;
     }
     if (input.isDevelopment) return destinationPath;
     // Chromium databases require their own profile for each running version.
     if (input.platform !== "win32") return destinationPath;
     const destinationState = path.join(destinationPath, "Local State");
     if (yield* inspect(destinationState)) return destinationPath;
-    const legacyState = path.join(legacyPath, "Local State");
-    const sourceState = (yield* inspect(legacyState))
-      ? legacyState
-      : path.join(input.appDataDirectory, "t3code", "Local State");
+    const sourceState = path.join(legacyPath, "Local State");
     if (!(yield* inspect(sourceState))) return destinationPath;
     // Windows safeStorage keys live here. Copy only these preferences, never locked databases.
     const state = yield* fs

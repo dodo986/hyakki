@@ -4,13 +4,13 @@ import {
   type EnvironmentId,
   type LocalVaultEntry,
   type LocalVaultField,
-} from "@t3tools/contracts";
+} from "@hyakki/contracts";
 import {
   secretRequestFailureMessage,
   secretRequestPrivacyNote,
   type SecretRequestItem,
-} from "@t3tools/client-runtime/secret-request";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+} from "@hyakki/client-runtime/secret-request";
+import { squashAtomCommandFailure } from "@hyakki/client-runtime/state/runtime";
 import { Link } from "@tanstack/react-router";
 import { useId, useState } from "react";
 import * as Redacted from "effect/Redacted";

@@ -11,7 +11,7 @@ import {
   type LocalVaultResult,
   type LocalVaultEntry,
   type LocalVaultField,
-} from "@t3tools/contracts";
+} from "@hyakki/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Redacted from "effect/Redacted";

@@ -116,7 +116,7 @@ it.effect.each([true, false])(
       Layer.provide(
         layer(
           { tracesUrl: "https://traces.example.com", tracesDataset: "relay", tracesToken: "token" },
-          { serviceName: "t3code-test", runtime: "node", serviceInstanceId: "id", client: "test" },
+          { serviceName: "hyakki-test", runtime: "node", serviceInstanceId: "id", client: "test" },
           { isEnabled: () => enabled },
         ),
       ),

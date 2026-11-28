@@ -2,9 +2,9 @@ import {
   VAULT_SERVICE_LABELS,
   VAULT_SERVICE_MAX_ITEMS,
   type VaultCredentialService,
-} from "@t3tools/contracts";
-import { vaultServiceReadLabel } from "@t3tools/client-runtime/secret-request";
-import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
+} from "@hyakki/contracts";
+import { vaultServiceReadLabel } from "@hyakki/client-runtime/secret-request";
+import { sourceControlClients } from "@hyakki/client-runtime/source-control-clients";
 import { useGT, useMessages } from "gt-react";
 import {
   ChevronRightIcon,

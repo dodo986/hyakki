@@ -1,4 +1,4 @@
-import { RelayProtectedError } from "@t3tools/contracts/relay";
+import { RelayProtectedError } from "@hyakki/contracts/relay";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -64,7 +64,7 @@ function recoveryHint(error: RelayProtectedError): string {
     case "RelayEnvironmentLinkLimitExceededError":
       return "Unlink an unused environment in Hyakki Connect, then restart Hyakki on this machine.";
     case "RelayAuthInvalidError":
-      return "Run `t3 connect login` to check this machine's authorization. If the stored credential was revoked, sign out with `t3 connect logout`, then run `t3 connect` again. Restart Hyakki after signing in.";
+      return "Run `hyakki connect login` to check this machine's authorization. If the stored credential was revoked, sign out with `hyakki connect logout`, then run `hyakki connect` again. Restart Hyakki after signing in.";
     case "RelayEnvironmentLinkProofInvalidError":
       if (error.reason === "environment_key_mismatch") {
         return "Hyakki Connect already has this environment linked with a different key. Unlink it in Hyakki Connect, then restart Hyakki on this machine.";

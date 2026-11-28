@@ -1,6 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as HostProcess from "@hyakki/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -67,8 +67,8 @@ const fakePowerShell = (initial: string, inherited: Record<string, string> = {})
       const env = { ...(options.extendEnv ? inherited : {}), ...options.env };
       let exitCode = 0;
       let stdout = "";
-      if (env.T3_SET === "1") {
-        registry.path = env.T3_PATH ?? "";
+      if (env.HYAKKI_SET === "1") {
+        registry.path = env.HYAKKI_PATH ?? "";
         registry.writes += 1;
       } else if (registry.failReads) {
         exitCode = 1;
@@ -163,30 +163,6 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
     }),
   );
 
-  it.effect("retires only the t3 link into this Hyakki home", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const home = yield* fs.makeTempDirectoryScoped();
-      const command = yield* commandIn({ home, env: { PATH: "" } });
-      const launcher = path.join(home, ".hyakki", "bin", "t3");
-      const owned = path.join(home, ".local", "bin", "t3");
-      const foreign = path.join(home, "bin", "t3");
-      for (const entry of [launcher, owned, foreign]) {
-        yield* fs.makeDirectory(path.dirname(entry), { recursive: true });
-      }
-      yield* fs.writeFileString(launcher, `#!/bin/sh\n# ${DesktopCliShim.MARKER}\n`);
-      yield* fs.writeFileString(foreign, "upstream launcher\n");
-      yield* fs.symlink(launcher, owned);
-
-      yield* command.install;
-
-      expect(yield* fs.exists(owned)).toBe(false);
-      expect(yield* fs.readFileString(foreign)).toBe("upstream launcher\n");
-      expect(yield* fs.exists(launcher)).toBe(true);
-    }),
-  );
-
   it.effect("never replaces or removes a hyakki it did not create", () =>
     Effect.gen(function* () {
       const env: NodeJS.ProcessEnv = { PATH: "", SHELL: "/bin/zsh" };
@@ -235,13 +211,13 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const home = yield* fs.makeTempDirectoryScoped();
-      const before = yield* commandIn({ home, baseDir: path.join(home, "old-t3"), env });
+      const before = yield* commandIn({ home, baseDir: path.join(home, "old-hyakki"), env });
       const link = (yield* before.install).installedPath;
 
-      const after = yield* commandIn({ home, baseDir: path.join(home, "new-t3"), env });
+      const after = yield* commandIn({ home, baseDir: path.join(home, "new-hyakki"), env });
       // A first launch leaves another home's command alone; only Install takes it over.
       yield* after.installOnFirstLaunch;
-      expect(yield* fs.readLink(link!)).toBe(path.join(home, "old-t3", "bin", "hyakki"));
+      expect(yield* fs.readLink(link!)).toBe(path.join(home, "old-hyakki", "bin", "hyakki"));
       // On PATH, it runs the other home's launcher. Settings offers Install (not Remove, and not
       // "another hyakki runs first"), which updates that link in place.
       env.PATH = path.dirname(link!);
@@ -258,11 +234,11 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
       yield* fs.writeFileString(path.join(shadow, "hyakki"), "#!/bin/sh\n", { mode: 0o755 });
       env.PATH = shadow;
       yield* Effect.flip(after.install);
-      expect(yield* fs.readLink(link!)).toBe(path.join(home, "old-t3", "bin", "hyakki"));
+      expect(yield* fs.readLink(link!)).toBe(path.join(home, "old-hyakki", "bin", "hyakki"));
       // Install takes it over, also with its folder first on PATH.
       env.PATH = path.dirname(link!);
       expect((yield* after.install).installedPath).toBe(link);
-      expect(yield* fs.readLink(link!)).toBe(path.join(home, "new-t3", "bin", "hyakki"));
+      expect(yield* fs.readLink(link!)).toBe(path.join(home, "new-hyakki", "bin", "hyakki"));
       env.PATH = "";
       yield* after.uninstall;
       expect(yield* fs.exists(path.join(home, ".local", "bin", "hyakki"))).toBe(false);
@@ -276,13 +252,13 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
       yield* fs.writeFileString(path.join(home, "bin", "hyakki.staging"), "mine");
       yield* fs.remove(path.join(home, "bin", "hyakki"));
       yield* fs.symlink(
-        path.join(home, "old-t3", "bin", "hyakki"),
+        path.join(home, "old-hyakki", "bin", "hyakki"),
         path.join(home, "bin", "hyakki"),
       );
       env.PATH = "";
       expect((yield* after.install).installedPath).toBe(path.join(home, "bin", "hyakki"));
       expect(yield* fs.readLink(path.join(home, "bin", "hyakki"))).toBe(
-        path.join(home, "new-t3", "bin", "hyakki"),
+        path.join(home, "new-hyakki", "bin", "hyakki"),
       );
       expect(yield* fs.exists(path.join(home, ".local", "bin", "hyakki"))).toBe(false);
       expect(yield* fs.readFileString(path.join(home, "bin", "hyakki.staging"))).toBe("mine");
@@ -429,14 +405,14 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
       // A `;` in the folder would split it into two PATH entries, so nothing is written.
       const split = fakePowerShell(userPath);
       const semicolon = yield* commandIn(
-        { home, baseDir: `${home}\\T3;Home`, platform: "win32" },
+        { home, baseDir: `${home}\\Hyakki;Home`, platform: "win32" },
         split.spawner,
       );
       expect((yield* Effect.flip(semicolon.install)).message).toContain('has a ";"');
       expect(split.registry).toMatchObject({ path: userPath, writes: 0 });
 
-      // An inherited T3_SET=1 never turns a read into a write of the whole PATH.
-      const inherited = fakePowerShell(userPath, { T3_SET: "1", T3_PATH: "C:\\other" });
+      // An inherited HYAKKI_SET=1 never turns a read into a write of the whole PATH.
+      const inherited = fakePowerShell(userPath, { HYAKKI_SET: "1", HYAKKI_PATH: "C:\\other" });
       const reader = yield* commandIn({ home, platform: "win32" }, inherited.spawner);
       yield* reader.install;
       expect(inherited.registry).toMatchObject({ path: `${userPath};${launcherDir}`, writes: 1 });

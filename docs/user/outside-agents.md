@@ -14,13 +14,13 @@ Open the command palette (`Cmd/Ctrl+K`) and run **Use Hyakki in another app (MCP
 
 - **Claude Code**:
   ```sh
-  claude mcp add --transport http t3 https://<environment-address>/mcp
-  claude mcp login t3   # add --no-browser on headless hosts
+  claude mcp add --transport http hyakki https://<environment-address>/mcp
+  claude mcp login hyakki   # add --no-browser on headless hosts
   ```
 - **Codex**:
   ```sh
-  codex mcp add t3 --url https://<environment-address>/mcp
-  codex mcp login t3    # add --no-browser on headless hosts
+  codex mcp add hyakki --url https://<environment-address>/mcp
+  codex mcp login hyakki    # add --no-browser on headless hosts
   ```
 - **ChatGPT / other OAuth MCP clients**: Add a custom remote MCP server pointing to `https://<environment-address>/mcp` with **OAuth** authentication (no client ID or secret needed).
 
@@ -34,10 +34,10 @@ The first time an outside agent connects, approve its sign-in page (via your Hya
 
 ## Available tools and limits
 
-Tools that act as a running Hyakki thread (`delegate_task`, `create_threads`, `request_secret`, `gmail_list_recent`, `list_connected_items`, `html_render`, `preview_*`, `device_*`, `t3_worktree_handoff`) only work for agents running **inside** Hyakki. Outside-agent sign-in doesn't authorize private account reads. Tag the [connected credential](./secrets.md#connect-a-service) in your Hyakki thread and approve the operation in the vault PIN card.
+Tools that act as a running Hyakki thread (`delegate_task`, `create_threads`, `request_secret`, `gmail_list_recent`, `list_connected_items`, `html_render`, `preview_*`, `device_*`, `hyakki_worktree_handoff`) only work for agents running **inside** Hyakki. Outside-agent sign-in doesn't authorize private account reads. Tag the [connected credential](./secrets.md#connect-a-service) in your Hyakki thread and approve the operation in the vault PIN card.
 
-- Use `t3_thread_launch` + `t3_thread_wait` / `t3_thread_read` to run and follow work.
-- Pass `projectId` or `threadId` explicitly (or `allProjects: true` on `t3_thread_list`).
+- Use `hyakki_thread_launch` + `hyakki_thread_wait` / `hyakki_thread_read` to run and follow work.
+- Pass `projectId` or `threadId` explicitly (or `allProjects: true` on `hyakki_thread_list`).
 - **MCP Events (`io.modelcontextprotocol/events`)**: Bots can poll, stream, or subscribe via HTTPS webhooks (up to 1-hour leases; latest 1,000 milestones buffered in memory) for turn, approval, guest, PR watch, and workflow events. For local webhook testing, set `HYAKKI_MCP_WEBHOOK_ALLOWED_HOSTS=localhost,127.0.0.1` on the server.
 
 ## Host scripts (`hyakki thread`)
@@ -45,10 +45,10 @@ Tools that act as a running Hyakki thread (`delegate_task`, `create_threads`, `r
 On the server machine itself, drive threads directly without OAuth:
 
 ```sh
-id=$(t3 thread start . "Find why the tests are slow")
-t3 thread send "$id" "Now fix it" --wait
-t3 thread show "$id"
-t3 thread list
+id=$(hyakki thread start . "Find why the tests are slow")
+hyakki thread send "$id" "Now fix it" --wait
+hyakki thread show "$id"
+hyakki thread list
 ```
 
 - Pass `--worktree <base-branch>`, `--title` / `--generate-title`, `--provider <id> --model <slug>`, `--option id=value` (e.g. `reasoningEffort=high` for Codex, `effort=high` for Claude), or `-` to read the prompt from stdin.

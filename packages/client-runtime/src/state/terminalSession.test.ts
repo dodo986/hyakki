@@ -7,7 +7,7 @@ import {
   terminalSequenceStateAfter,
   TerminalSessionSnapshot,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@hyakki/contracts";
 
 import {
   applyTerminalAttachStreamEvent,

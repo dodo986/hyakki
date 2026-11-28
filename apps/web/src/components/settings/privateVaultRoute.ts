@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@hyakki/contracts";
 import * as Option from "effect/Option";
 import { readPreparedConnection, usePreparedConnection } from "../../state/session";
 

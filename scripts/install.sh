@@ -19,24 +19,24 @@ set -eu
 
 repo="Ryoku-dev/hyakki"
 base_url="${HYAKKI_RELEASE_BASE_URL:-https://github.com/${repo}/releases/download}"
-t3_home="${HYAKKI_HOME:-$HOME/.hyakki}"
-case "$t3_home" in
+hyakki_home="${HYAKKI_HOME:-$HOME/.hyakki}"
+case "$hyakki_home" in
   /*) ;;
   *)
     # Preserve cwd's trailing newlines; trim only pwd's newline and the sentinel.
-    t3_cwd="$(pwd -P && printf .)"
-    t3_home="${t3_cwd%??}/$t3_home"
+    hyakki_cwd="$(pwd -P && printf .)"
+    hyakki_home="${hyakki_cwd%??}/$hyakki_home"
     ;;
 esac
 bin_dir="${HYAKKI_INSTALL_BIN_DIR:-$HOME/.local/bin}"
 # Trailing slashes would put `//` in the paths the hyakki command guard compares.
-while [ "${t3_home%/}" != "$t3_home" ] && [ "$t3_home" != / ]; do t3_home="${t3_home%/}"; done
+while [ "${hyakki_home%/}" != "$hyakki_home" ] && [ "$hyakki_home" != / ]; do hyakki_home="${hyakki_home%/}"; done
 while [ "${bin_dir%/}" != "$bin_dir" ] && [ "$bin_dir" != / ]; do bin_dir="${bin_dir%/}"; done
 # Absolute, so the PATH hint never adds a folder that changes with the working directory.
 case "$bin_dir" in /*) ;; *) bin_dir="$PWD/$bin_dir" ;; esac
 
 fail() {
-  printf '\nt3 install: %s\n' "$1" >&2
+  printf '\nhyakki install: %s\n' "$1" >&2
   exit 1
 }
 
@@ -171,7 +171,7 @@ case "$(uname -m)" in
   *) fail "unsupported architecture $(uname -m)" ;;
 esac
 if [ "${platform}-${arch}" = darwin-x64 ]; then
-  fail "there is no t3 CLI for Intel Macs. Install the desktop app from https://github.com/Ryoku-dev/hyakki/releases, or run a server from source: https://github.com/${repo}/blob/main/docs/user/install.md#intel-macs"
+  fail "there is no hyakki CLI for Intel Macs. Install the desktop app from https://github.com/Ryoku-dev/hyakki/releases, or run a server from source: https://github.com/${repo}/blob/main/docs/user/install.md#intel-macs"
 fi
 command -v tar >/dev/null 2>&1 || fail "tar is required"
 if command -v sha256sum >/dev/null 2>&1; then
@@ -211,7 +211,7 @@ fi
 case "$version" in
   *-preview.*)
     printf '%s\n' \
-      "t3 ${version} is a preview build." \
+      "hyakki ${version} is a preview build." \
       "  Preview builds are cut by maintainers from unreleased branches to exercise the release" \
       "  pipeline. They can be broken, receive no fixes, and are never offered as updates." \
       "  Set HYAKKI_CHANNEL=stable (the default) for a supported build." >&2
@@ -221,9 +221,9 @@ case "$version" in
     ;;
 esac
 
-stem="t3-${version}-${platform}-${arch}"
+stem="hyakki-${version}-${platform}-${arch}"
 archive="${stem}.tar.gz"
-versions_dir="${t3_home}/runtime/versions"
+versions_dir="${hyakki_home}/runtime/versions"
 target_dir="${versions_dir}/${version}"
 
 if [ -f "${target_dir}/.install-complete" ] && [ "$(cat "${target_dir}/.install-complete")" = "$version" ]; then
@@ -242,12 +242,12 @@ else
   fetch_status=0
   fetch "${base_url}/v${version}/SHA256SUMS" "${staging}/SHA256SUMS" || fetch_status=$?
   if [ "$fetch_status" -eq 44 ]; then
-    fail "t3 ${version} has no release archive for ${platform}-${arch}; build Hyakki from source or use a Hyakki release mirror"
+    fail "hyakki ${version} has no release archive for ${platform}-${arch}; build Hyakki from source or use a Hyakki release mirror"
   elif [ "$fetch_status" -ne 0 ]; then
     fail "could not download the release checksums"
   fi
   expected="$(grep " \*\{0,1\}${archive}\$" "${staging}/SHA256SUMS" | cut -d' ' -f1)"
-  [ -n "$expected" ] || fail "t3 ${version} has no release archive for ${platform}-${arch}"
+  [ -n "$expected" ] || fail "hyakki ${version} has no release archive for ${platform}-${arch}"
   download "${base_url}/v${version}/${archive}" "${staging}/${archive}" || fail "could not download ${archive}"
 
   step "Verifying the download..."
@@ -257,7 +257,7 @@ else
   step "Extracting Hyakki..."
   tar -xzf "${staging}/${archive}" -C "$staging" --strip-components=1
   rm -f "${staging}/${archive}" "${staging}/SHA256SUMS"
-  "${staging}/t3" --version >/dev/null || fail "the downloaded executable does not run"
+  "${staging}/hyakki" --version >/dev/null || fail "the downloaded executable does not run"
   printf '%s\n' "$version" > "${staging}/.install-complete"
 
   rm -rf "$target_dir"
@@ -281,7 +281,7 @@ launcher_script() {
   printf '%s%s%s' "$launcher_head" "${quoted%x}" "$launcher_tail"
 }
 # The executable an unedited launcher script at $1 runs; a user's own wrapper prints nothing.
-script_t3() {
+script_hyakki() {
   [ -f "$1" ] && [ ! -L "$1" ] && [ "$(wc -c < "$1")" -le 4096 ] || return 0
   contents="$(cat "$1"; printf x)"
   contents="${contents%x}"
@@ -294,10 +294,10 @@ script_t3() {
 }
 # Replace only this home's own hyakki launchers: into its versions, or the desktop app's launcher.
 # Anything else (a user's script, a copied binary) belongs to someone else.
-# Exactly <versions>/<version>/t3 ($1 under $2), never another program inside a version.
-version_t3() {
+# Exactly <versions>/<version>/hyakki ($1 under $2), never another program inside a version.
+version_hyakki() {
   case "$1" in "$2"/*) ;; *) return 1 ;; esac
-  case "${1#"$2"/}" in */*/*) return 1 ;; */t3) return 0 ;; *) return 1 ;; esac
+  case "${1#"$2"/}" in */*/*) return 1 ;; */hyakki) return 0 ;; *) return 1 ;; esac
 }
 slot_empty=true
 if [ -e "${bin_dir}/hyakki" ] || [ -L "${bin_dir}/hyakki" ]; then
@@ -308,7 +308,7 @@ if [ -e "${bin_dir}/hyakki" ] || [ -L "${bin_dir}/hyakki" ]; then
     existing="$(readlink "${bin_dir}/hyakki" 2>/dev/null || true)"
     case "$existing" in /*) ;; *) existing="${bin_dir}/${existing}" ;; esac
   else
-    existing="$(script_t3 "${bin_dir}/hyakki")"
+    existing="$(script_hyakki "${bin_dir}/hyakki")"
   fi
   if [ -n "$existing" ]; then
     # Through a symlinked Hyakki home the path names the alias; resolve its folder to compare.
@@ -317,21 +317,21 @@ if [ -e "${bin_dir}/hyakki" ] || [ -L "${bin_dir}/hyakki" ]; then
     case "$existing" in
       */./* | */../* | */. | */..) ;;
       *)
-        if version_t3 "$existing" "$versions_dir" || version_t3 "$existing" "$real_versions_dir" ||
-          [ "$existing" = "${t3_home}/bin/t3" ]; then owned=true; fi
+        if version_hyakki "$existing" "$versions_dir" || version_hyakki "$existing" "$real_versions_dir" ||
+          [ "$existing" = "${hyakki_home}/bin/hyakki" ]; then owned=true; fi
         ;;
     esac
-    if [ -n "$existing_dir" ] && version_t3 "${existing_dir}/${existing##*/}" "$real_versions_dir"; then
+    if [ -n "$existing_dir" ] && version_hyakki "${existing_dir}/${existing##*/}" "$real_versions_dir"; then
       owned=true
     fi
   fi
-  "$owned" || fail "another hyakki is already at ${bin_dir}/hyakki. Remove it and run this again, or run ${target_dir}/t3 directly."
+  "$owned" || fail "another hyakki is already at ${bin_dir}/hyakki. Remove it and run this again, or run ${target_dir}/hyakki directly."
 fi
-launcher_tmp="$(mktemp "${bin_dir}/.t3.XXXXXX")"
+launcher_tmp="$(mktemp "${bin_dir}/.hyakki.XXXXXX")"
 trap 'rm -f "$launcher_tmp"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-launcher_script "${target_dir}/t3" > "$launcher_tmp"
+launcher_script "${target_dir}/hyakki" > "$launcher_tmp"
 chmod 755 "$launcher_tmp"
 # An empty spot is hard-linked without -f, so a file that appears after the check above is kept.
 if "$slot_empty"; then
@@ -345,7 +345,7 @@ rm -f "$launcher_tmp"
 trap - EXIT
 # Pruning keeps what this launcher points at; a background service cannot see bin_dir otherwise.
 launcher="$(CDPATH='' cd -P -- "$bin_dir" && pwd)/hyakki"
-launchers="${t3_home}/runtime/launchers"
+launchers="${hyakki_home}/runtime/launchers"
 grep -qxF "$launcher" "$launchers" 2>/dev/null || printf '%s\n' "$launcher" >> "$launchers"
 if "$interactive"; then printf '\r\033[2K' >&2; fi
 printf '  %sInstalled Hyakki %s%s\n\n' "$green" "$version" "$reset" >&2
@@ -365,7 +365,7 @@ path_prefix=
 case "$bin_dir" in "$HOME"/*) path_rest="${bin_dir#"$HOME"}" path_prefix='$HOME' ;; esac
 case "$path_rest" in *[!A-Za-z0-9_./-]*) path_rest= ;; esac
 if [ -n "$path_rest" ]; then
-  # Last on PATH, so it never shadows another t3.
+  # Last on PATH, so it never shadows another hyakki.
   path_line="export PATH=\"\$PATH:${path_prefix}${path_rest}\""
   shell_name="${SHELL:-}"
   case "${shell_name##*/}" in
@@ -382,11 +382,11 @@ if [ -n "$path_rest" ]; then
   esac
 fi
 # A hyakki earlier on PATH runs instead; the PATH command adds this folder last.
-# A PATH entry with a trailing slash gives `dir//t3`.
-first_t3="$(command -v hyakki 2>/dev/null | tr -s / || true)"
-case "$first_t3" in "" | "${bin_dir}/hyakki") first_t3= ;; esac
-if [ -n "$first_t3" ]; then
-  printf '  Another hyakki at %s runs first, so run %s%s/hyakki%s to use this one.\n\n' "$first_t3" "$bold" "$bin_dir" "$reset"
+# A PATH entry with a trailing slash gives `dir//hyakki`.
+first_hyakki="$(command -v hyakki 2>/dev/null | tr -s / || true)"
+case "$first_hyakki" in "" | "${bin_dir}/hyakki") first_hyakki= ;; esac
+if [ -n "$first_hyakki" ]; then
+  printf '  Another hyakki at %s runs first, so run %s%s/hyakki%s to use this one.\n\n' "$first_hyakki" "$bold" "$bin_dir" "$reset"
 else
   case ":${PATH}:" in
     *":${bin_dir}:"* | *":${bin_dir}/:"*) printf '  Run %shyakki%s to use Hyakki here, or %shyakki up%s to use it from your other devices.\n\n' "$bold" "$reset" "$bold" "$reset" ;;

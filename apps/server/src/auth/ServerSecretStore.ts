@@ -18,7 +18,7 @@ import {
   sealVaultValue,
   vaultMarker,
 } from "./VaultCipher.ts";
-import { routineSpan } from "@t3tools/shared/observability";
+import { routineSpan } from "@hyakki/shared/observability";
 
 const secretStoreErrorContext = {
   resource: Schema.String,
@@ -170,7 +170,7 @@ export class ServerSecretStore extends Context.Service<
     ) => Effect.Effect<Uint8Array, SecretStoreError>;
     readonly remove: (name: string) => Effect.Effect<void, SecretStoreError>;
   }
->()("t3/auth/ServerSecretStore") {}
+>()("hyakki/auth/ServerSecretStore") {}
 
 /** @public */
 export const make = Effect.gen(function* () {
