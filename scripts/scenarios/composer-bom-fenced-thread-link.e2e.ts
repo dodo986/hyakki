@@ -36,5 +36,6 @@ test(
     await app.screenshot("pasted-bom-fence");
     await expect(composer.getByText(/^<hyakki-thread:\/\/v2\//)).toBeVisible();
     await expect(composer.getByText("Release notes", { exact: true })).toBeVisible();
+    await expect(composer.getByText("~~~", { exact: true })).toHaveCount(0);
   },
 );
