@@ -197,7 +197,11 @@ const fixture = Effect.fn("fixture")(function* (
     readonly onPlatformAvailability?: Effect.Effect<void>;
   } = {},
 ) {
-  const settings = yield* Ref.make(DEFAULT_SERVER_SETTINGS);
+  const settings = yield* Ref.make({
+    ...DEFAULT_SERVER_SETTINGS,
+    enableDeviceSupport: false,
+    enableAgentDeviceAccess: false,
+  });
   const starts: string[] = [];
   const agentStarts: string[] = [];
   const agentStops: string[] = [];
