@@ -17,9 +17,9 @@ describe("scrubFeedback", () => {
     ],
     [
       "known values only as whole words",
-      "hyakki_feedback failed for hyakki and Bob, not bobcat",
-      ["hyakki", "Bob", "x"],
-      "hyakki_feedback failed for hyakki and [redacted], not bobcat",
+      "app_feedback failed for app and Bob, not bobcat",
+      ["app", "Bob", "x"],
+      "app_feedback failed for [redacted] and [redacted], not bobcat",
     ],
     [
       "URLs with credentials before emails inside them",
@@ -142,10 +142,10 @@ describe("scrubFeedback", () => {
       'Opened [redacted]\nand "[redacted]" then',
     ],
     [
-      "a two-letter username such as hyakki",
-      "hyakki thread send failed for hyakki",
-      ["hyakki"],
-      "hyakki thread send failed for hyakki",
+      "a two-letter username such as al",
+      "hyakki thread send failed for al",
+      ["al"],
+      "hyakki thread send failed for al",
     ],
     ["a 1,200-character adversarial path", `/a/b${" x/".repeat(398)}`, [], "[redacted]"],
   ])("scrubs %s", (_, text, sensitive, expected) => {

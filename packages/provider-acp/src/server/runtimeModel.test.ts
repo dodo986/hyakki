@@ -1694,37 +1694,41 @@ describe("extractMcpToolCallIdentity", () => {
     });
   });
 
-  it("recovers Hyakki identity across the registry agents' naming conventions", () => {
-    for (const title of [
-      "hyakki___delegate_task",
-      "hyakki-delegate_task",
-      'mcp__hyakki__delegate_task: {"mode":"async"}',
-      'hyakki__delegate_task: {"mode":"async"}',
-      "delegate_task_hyakki",
-      "hyakki/delegate_task",
-      "delegate_task",
-      'delegate_task: {"mode":"async"}',
-      // Kimi retitles with partial JSON and middle-truncates args over 50 characters.
-      'delegate_task: {"mode":"async","task":"Ru',
-      'delegate_task: {"mode":"async","task":"Ru...cho child-result-42\'"}',
-      // Antigravity: "Running <tool>" before agy 1.5.8, "Run mcp_<server>_<tool>" since, "?" on prompts.
-      "Running delegate_task",
-      "Run mcp_hyakki_delegate_task",
-      "Run mcp_hyakki_delegate_task?",
-    ]) {
-      const toolCall = toolCallFromUpdate({
-        sessionUpdate: "tool_call",
-        toolCallId: "convention-1",
-        kind: "other",
-        title,
-        status: "pending",
-      });
-      expect(extractMcpToolCallIdentity(toolCall), title).toEqual({
-        server: "hyakki",
-        tool: "delegate_task",
-      });
-    }
-  });
+  it.each(["delegate_task", "hyakki_thread_read"])(
+    "recovers Hyakki identity across the registry agents' naming conventions for %s",
+    (tool) => {
+      for (const title of [
+        `hyakki___${tool}`,
+        `hyakki-${tool}`,
+        `mcp__hyakki__${tool}: {"mode":"async"}`,
+        `hyakki__${tool}: {"mode":"async"}`,
+        `${tool}_hyakki`,
+        `${tool} (Hyakki MCP Server)`,
+        `hyakki/${tool}`,
+        tool,
+        `${tool}: {"mode":"async"}`,
+        // Kimi retitles with partial JSON and middle-truncates args over 50 characters.
+        `${tool}: {"mode":"async","task":"Ru`,
+        `${tool}: {"mode":"async","task":"Ru...cho child-result-42'"}`,
+        // Antigravity: "Running <tool>" before agy 1.5.8, "Run mcp_<server>_<tool>" since, "?" on prompts.
+        `Running ${tool}`,
+        `Run mcp_hyakki_${tool}`,
+        `Run mcp_hyakki_${tool}?`,
+      ]) {
+        const toolCall = toolCallFromUpdate({
+          sessionUpdate: "tool_call",
+          toolCallId: "convention-1",
+          kind: "other",
+          title,
+          status: "pending",
+        });
+        expect(extractMcpToolCallIdentity(toolCall), title).toEqual({
+          server: "hyakki",
+          tool,
+        });
+      }
+    },
+  );
 
   it("recovers Hyakki identity from Hermes editor-renamed MCP tool titles", () => {
     const identityFor = (title: string) =>

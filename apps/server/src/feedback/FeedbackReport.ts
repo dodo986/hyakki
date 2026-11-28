@@ -217,8 +217,7 @@ export const FEEDBACK_SUBJECT_MESSAGE =
 
 // The shared resolver knows the presented tools; the prefix covers the rest, such as these.
 // Codex also registers `hyakki-direct` for Hyakki tools it keeps out of Code Mode.
-const HYAKKI_PREFIX =
-  /^(?:mcp__hyakki[-_]?code(?:[-_]direct)?__|hyakki[-_]?code(?:[-_]direct)?[.:/])/iu;
+const HYAKKI_PREFIX = /^(?:mcp__hyakki(?:[-_]direct)?__|hyakki(?:[-_]direct)?[.:/])/iu;
 
 /** The bare name of a registered Hyakki tool however a provider prefixed it, else undefined. */
 export const resolveHyakkiToolName = (name: string, toolNames: ReadonlyArray<string>) => {

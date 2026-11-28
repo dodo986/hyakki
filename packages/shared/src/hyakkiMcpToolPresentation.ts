@@ -109,13 +109,7 @@ function tool(
 }
 
 // Codex registers "hyakki-direct" for Hyakki tools kept out of Code Mode.
-const HYAKKI_MCP_SERVER_ALIASES = new Set([
-  "hyakki",
-  "hyakki",
-  "hyakki",
-  "hyakki-direct",
-  "hyakki_direct",
-]);
+const HYAKKI_MCP_SERVER_ALIASES = new Set(["hyakki", "hyakki-direct", "hyakki_direct"]);
 
 const HYAKKI_MCP_TOOLS: Readonly<Record<string, HyakkiMcpToolDefinition>> = {
   link_pull_request: tool(
@@ -514,6 +508,7 @@ function resolveHyakkiMcpToolName(value: string): string | null {
 // ACP tool prefixes vary; match loosely but require a known display-name entry.
 function parseHyakkiMcpToolName(value: string): string | null {
   const label = normalizeHyakkiMcpToolLabel(value);
+  if (Object.hasOwn(HYAKKI_MCP_TOOLS, label)) return label;
   const mcpMatch = /^mcp__(?<server>.+?)__(?<tool>.+)$/i.exec(label);
   if (mcpMatch?.groups) {
     const { server, tool } = mcpMatch.groups;
@@ -524,15 +519,14 @@ function parseHyakkiMcpToolName(value: string): string | null {
       : null;
   }
 
-  const namespaceMatch =
-    /^(?<server>hyakki[-_]code[-_]direct|hyakki|hyakki|hyakki)(?:[.:/]|\s*·\s*)(?<tool>.+)$/i.exec(
-      label,
-    );
+  const namespaceMatch = /^(?<server>hyakki(?:[-_]direct)?)(?:[.:/]|\s*·\s*)(?<tool>.+)$/i.exec(
+    label,
+  );
   if (namespaceMatch?.groups) {
     return namespaceMatch.groups.tool ?? null;
   }
 
-  const prefixed = /^(?:mcp[-_]{1,2})?hyakki[-_ ]?code(?:__|[-_.:/ ])(?<tool>.+)$/i.exec(label);
+  const prefixed = /^(?:mcp[-_]{1,2})?hyakki(?:__|[-_.:/ ])(?<tool>.+)$/i.exec(label);
   const candidate = prefixed?.groups?.tool ?? label;
   if (Object.hasOwn(HYAKKI_MCP_TOOLS, candidate)) return candidate;
   // OpenCode 2 thread prefixes can contain underscores; choose the longest known tool-name suffix.

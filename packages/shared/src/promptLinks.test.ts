@@ -48,7 +48,7 @@ describe("parseNewThreadLink", () => {
       value: {
         kind: "new",
         prompt: { text: "Rate me", hiddenCharacters: 0 },
-        repository: { owner: "pingdotgg", name: "hyakki" },
+        repository: { owner: "Ryoku-dev", name: "hyakki" },
         provider: "codex",
         model: "gpt-5",
       },
@@ -57,15 +57,15 @@ describe("parseNewThreadLink", () => {
 
   it("reads a pull request link, whose prompt is optional", () => {
     for (const pr of [
-      "pingdotgg/hyakki/42",
-      "pingdotgg/hyakki%2342",
+      "Ryoku-dev/hyakki/42",
+      "Ryoku-dev/hyakki%2342",
       "https://github.com/Ryoku-dev/hyakki/pull/42/files",
     ]) {
       expect(parseNewThreadLink(`?pr=${pr}`)).toEqual({
         ok: true,
         value: {
           kind: "pull-request",
-          pullRequest: { owner: "pingdotgg", name: "hyakki", number: 42 },
+          pullRequest: { owner: "Ryoku-dev", name: "hyakki", number: 42 },
           prompt: null,
         },
       });
@@ -96,7 +96,7 @@ describe("link round trips", () => {
   it("builds a link that parses back to the same prompt", () => {
     const link = buildNewThreadLink({
       prompt: "Swear count & rating?",
-      repository: { owner: "pingdotgg", name: "hyakki" },
+      repository: { owner: "Ryoku-dev", name: "hyakki" },
       provider: "claudeAgent",
       model: "opus",
     });

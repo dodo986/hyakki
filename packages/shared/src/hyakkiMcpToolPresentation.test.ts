@@ -13,11 +13,11 @@ describe("resolveHyakkiMcpToolPresentation", () => {
       const presentation = resolveHyakkiMcpToolPresentation(tool);
       for (const prefix of [
         "mcp__hyakki__",
-        "mcp__hyakki__",
-        "mcp__hyakki__",
-        "Hyakki-code.",
+        "mcp-hyakki-",
+        "Hyakki.",
         "hyakki.",
         "hyakki-direct.",
+        "hyakki_direct.",
         "mcp__hyakki_direct__",
         "hyakki/",
         "hyakki:",

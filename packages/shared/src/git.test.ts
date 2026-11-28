@@ -18,20 +18,20 @@ import {
 
 describe("normalizeGitRemoteUrl", () => {
   it("canonicalizes equivalent GitHub remotes across protocol variants", () => {
-    expect(normalizeGitRemoteUrl("git@github.com:HyakkiTools/Hyakki.git")).toBe(
-      "github.com/Ryoku-dev/hyakki",
+    expect(normalizeGitRemoteUrl("git@github.com:Ryoku-dev/Hyakki.git")).toBe(
+      "github.com/ryoku-dev/hyakki",
     );
-    expect(normalizeGitRemoteUrl("https://github.com/Ryoku-dev/hyakki.git")).toBe(
-      "github.com/Ryoku-dev/hyakki",
+    expect(normalizeGitRemoteUrl("https://github.com/Ryoku-dev/Hyakki.git")).toBe(
+      "github.com/ryoku-dev/hyakki",
     );
-    expect(normalizeGitRemoteUrl("ssh://git@github.com/Ryoku-dev/hyakki")).toBe(
-      "github.com/Ryoku-dev/hyakki",
+    expect(normalizeGitRemoteUrl("ssh://git@github.com/Ryoku-dev/Hyakki")).toBe(
+      "github.com/ryoku-dev/hyakki",
     );
-    expect(normalizeGitRemoteUrl("https://github.com/Ryoku-dev/hyakki.git?view=compact")).toBe(
-      "github.com/Ryoku-dev/hyakki",
+    expect(normalizeGitRemoteUrl("https://github.com/Ryoku-dev/Hyakki.git?view=compact")).toBe(
+      "github.com/ryoku-dev/hyakki",
     );
-    expect(normalizeGitRemoteUrl("https://github.com/Ryoku-dev/hyakki.git#section")).toBe(
-      "github.com/Ryoku-dev/hyakki",
+    expect(normalizeGitRemoteUrl("https://github.com/Ryoku-dev/Hyakki.git#section")).toBe(
+      "github.com/ryoku-dev/hyakki",
     );
     expect(normalizeGitRemoteUrl("https://code.example.test/team/%C3%84pp.git")).toBe(
       normalizeGitRemoteUrl("git@code.example.test:team/Äpp.git"),
@@ -52,11 +52,11 @@ describe("normalizeGitRemoteUrl", () => {
   });
 
   it("preserves nested group paths for providers like GitLab", () => {
-    expect(normalizeGitRemoteUrl("git@gitlab.com:HyakkiTools/platform/Hyakki.git")).toBe(
-      "gitlab.com/hyakki/platform/hyakki",
+    expect(normalizeGitRemoteUrl("git@gitlab.com:Acme/platform/Widget.git")).toBe(
+      "gitlab.com/acme/platform/widget",
     );
-    expect(normalizeGitRemoteUrl("https://gitlab.com/HyakkiTools/platform/Hyakki.git")).toBe(
-      "gitlab.com/hyakki/platform/hyakki",
+    expect(normalizeGitRemoteUrl("https://gitlab.com/Acme/platform/Widget.git")).toBe(
+      "gitlab.com/acme/platform/widget",
     );
   });
 
@@ -263,13 +263,10 @@ describe("isTemporaryWorktreeBranch", () => {
     );
   });
 
-  it("matches legacy hyakki temporary worktree refs", () => {
-    expect(isTemporaryWorktreeBranch("hyakki/deadbeef")).toBe(true);
-    expect(isTemporaryWorktreeBranch("hyakki-deadbeef")).toBe(true);
-    expect(isTemporaryWorktreeBranch("hyakki/f4ae4e0e-f971-4d48-b4f2-9cf0aa54ab12")).toBe(true);
+  it("matches UUID-shaped temporary worktree refs", () => {
     expect(
       isTemporaryWorktreeBranch(`${WORKTREE_BRANCH_PREFIX}/f4ae4e0e-f971-4d48-b4f2-9cf0aa54ab12`),
-    ).toBe(false);
+    ).toBe(true);
   });
 
   it("rejects UUID-shaped refs that are not RFC 4122 v4", () => {

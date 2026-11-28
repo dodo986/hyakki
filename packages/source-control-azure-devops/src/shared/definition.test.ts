@@ -139,12 +139,12 @@ describe("Azure DevOps repository keys", () => {
 
   it("gives a repository the same key over SSH as over HTTPS", () => {
     for (const remote of [
-      "git@ssh.dev.azure.com:v3/HyakkiTools/Platform/Hyakki",
-      "ssh://git@ssh.dev.azure.com:22/v3/HyakkiTools/Platform/Hyakki",
-      "https://HyakkiTools@dev.azure.com/HyakkiTools/Platform/_git/Hyakki",
+      "git@ssh.dev.azure.com:v3/Acme/Platform/Editor",
+      "ssh://git@ssh.dev.azure.com:22/v3/Acme/Platform/Editor",
+      "https://Acme@dev.azure.com/Acme/Platform/_git/Editor",
     ]) {
       expect(registry.repositoryKeyFromRemote(remote), remote).toBe(
-        "dev.azure.com/hyakki/platform/_git/hyakki",
+        "dev.azure.com/acme/platform/_git/editor",
       );
     }
   });
@@ -210,11 +210,11 @@ describe("Azure DevOps repository keys", () => {
 
   it("keeps the organization in the host for the legacy visualstudio.com remotes", () => {
     for (const remote of [
-      "HyakkiTools@vs-ssh.visualstudio.com:v3/HyakkiTools/Platform/Hyakki",
-      "https://HyakkiTools.visualstudio.com/Platform/_git/Hyakki",
+      "Acme@vs-ssh.visualstudio.com:v3/Acme/Platform/Editor",
+      "https://Acme.visualstudio.com/Platform/_git/Editor",
     ]) {
       expect(registry.repositoryKeyFromRemote(remote), remote).toBe(
-        "hyakki.visualstudio.com/platform/_git/hyakki",
+        "acme.visualstudio.com/platform/_git/editor",
       );
     }
   });

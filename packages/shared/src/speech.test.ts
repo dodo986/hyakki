@@ -71,9 +71,17 @@ describe("resolveSpeechVocabulary", () => {
     const resolved = resolveSpeechVocabulary({
       personal,
       project: [{ term: "effect", aliases: ["a fact"] }],
-      hints: ["  Hyakki   Code ", "word1", "", "x".repeat(51), "hyakki code"],
+      hints: [
+        "  Hyakki ",
+        "  Project   Orion ",
+        "word1",
+        "",
+        "x".repeat(51),
+        "hyakki",
+        "project orion",
+      ],
     });
-    expect(resolved.speechHints).toEqual(["Hyakki"]);
+    expect(resolved.speechHints).toEqual(["Hyakki", "Project Orion"]);
     expect(resolved.speechCustomWords).toHaveLength(100);
     expect(resolved.speechCustomWords.slice(0, 2)).toEqual([
       { term: "effect", aliases: ["a fact"] },
