@@ -374,7 +374,7 @@ describe("filterComposerPullRequestMatches", () => {
       host: "github.com",
       number: 8987,
       projectId: "project-1",
-      repository: "HyakkiTools/Hyakki",
+      repository: "Hyakki/Hyakki",
       updatedAt: "2026-09-03T12:00:00.000Z",
     },
     {

@@ -16,7 +16,7 @@ describe("sourceControlClients.parseChangeRequestUrl", () => {
   it("reads a GitHub pull request, lower-casing the repository", () => {
     expect(parse("https://github.com/Ryoku-dev/hyakki/pull/123")).toEqual({
       host: "github.com",
-      repository: "hyakki/hyakki",
+      repository: "ryoku-dev/hyakki",
       number: 123,
     });
   });
@@ -167,12 +167,12 @@ describe("sourceControlClients.parseChangeRequestUrl", () => {
   it("survives trailing segments, a trailing slash and a query string", () => {
     expect(parse("https://github.com/Ryoku-dev/hyakki/pull/123/files?w=1")).toEqual({
       host: "github.com",
-      repository: "hyakki/hyakki",
+      repository: "ryoku-dev/hyakki",
       number: 123,
     });
     expect(parse("https://github.com/Ryoku-dev/hyakki/pull/123/")).toEqual({
       host: "github.com",
-      repository: "hyakki/hyakki",
+      repository: "ryoku-dev/hyakki",
       number: 123,
     });
   });
@@ -209,7 +209,7 @@ describe("sourceControlClients.isSameChangeRequest", () => {
     expect(
       sourceControlClients.isSameChangeRequest(
         linked,
-        "https://github.com/Ryoku-dev/hyakki/pull/42/files",
+        "https://github.com/Ryoku-Dev/Hyakki/pull/42/files",
       ),
     ).toBe(true);
   });
@@ -316,19 +316,19 @@ describe("sourceControlClients.recognizeRemote", () => {
 describe("sourceControlClients repository keys", () => {
   // Persisted as `repositoryIdentity.canonicalKey` and in thread pull request keys.
   it.each([
-    ["git@github.com:HyakkiTools/Hyakki.git", "github.com/Ryoku-dev/hyakki"],
+    ["git@github.com:HyakkiTools/Hyakki.git", "github.com/hyakkitools/hyakki"],
     ["ssh://git@gitlab.company.com:2222/team/project.git", "gitlab.company.com/team/project"],
     [
       "git@ssh.dev.azure.com:v3/HyakkiTools/Platform/Hyakki",
-      "dev.azure.com/hyakki/platform/_git/hyakki",
+      "dev.azure.com/hyakkitools/platform/_git/hyakki",
     ],
     [
       "HyakkiTools@vs-ssh.visualstudio.com:v3/HyakkiTools/Platform/Hyakki",
-      "hyakki.visualstudio.com/platform/_git/hyakki",
+      "hyakkitools.visualstudio.com/platform/_git/hyakki",
     ],
     [
       "https://HyakkiTools.visualstudio.com/DefaultCollection/Platform/_git/Hyakki",
-      "hyakki.visualstudio.com/defaultcollection/platform/_git/hyakki",
+      "hyakkitools.visualstudio.com/defaultcollection/platform/_git/hyakki",
     ],
     ["git@ssh.dev.azure.com:v3/o/p", "ssh.dev.azure.com/v3/o/p"],
     ["ssh.dev.azure.com/v3/o/p/r", "ssh.dev.azure.com/v3/o/p/r"],
