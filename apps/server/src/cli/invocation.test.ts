@@ -137,15 +137,23 @@ it.layer(NodeServices.layer)("root CLI commands", (it) => {
         `{"name":"hyakki","version":"${packageJson.version}"}`,
       );
       yield* fs.symlink(npmLauncher, path.join(prefix, "bin/hyakki"));
+      const executable = "/home/tara/.hyakki/runtime/versions/1.0.0/hyakki";
+      const npmRuntime = {
+        node: executable,
+        entry: executable,
+        executable: true,
+        env: { HYAKKI_NPM_LAUNCHER_PATH: npmLauncher },
+      };
       expect(
         yield* rootCommand({
-          node: "/home/tara/.hyakki/runtime/versions/1.0.0/hyakki",
-          entry: "/home/tara/.hyakki/runtime/versions/1.0.0/hyakki",
-          executable: true,
+          ...npmRuntime,
           path: path.join(prefix, "bin"),
-          env: { HYAKKI_NPM_LAUNCHER_PATH: npmLauncher },
         }),
-      ).toBe("sudo /home/tara/.hyakki/runtime/versions/1.0.0/hyakki browser setup");
+      ).toBe('sudo env "PATH=$PATH" hyakki browser setup');
+      expect(yield* rootCommand(npmRuntime)).toBe(`sudo ${executable} browser setup`);
+      expect(yield* rootCommand({ ...npmRuntime, path: yield* pathWithHyakki })).toBe(
+        `sudo ${executable} browser setup`,
+      );
 
       expect(
         yield* rootCommand({ ...desktop, env: { HYAKKI_CLI_PATH: path.join(home, "gone") } }),
