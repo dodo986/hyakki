@@ -332,7 +332,7 @@ jobs:
         run: vp run --filter @hyakki/desktop ensure:electron
 
       - name: Test workflow scripts
-        run: node --test .github/scripts/*.test.cjs
+        run: node --test .github/scripts/*.test.cjs .vite-hooks/*.test.mjs
 
       - name: Finish installing browser secret helper build libraries
         timeout-minutes: 5

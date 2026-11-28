@@ -14,6 +14,23 @@ NodeTest.test("an inherited violation does not permit new comment-heavy code", (
   NodeAssert.match(commentDensityIssue("existing.ts", after, before), /maximum is 10%/);
 });
 
+NodeTest.test("replacing inherited comments does not grandfather new text", () => {
+  const before = "// An inherited invariant.\nexport const value = 1;\n";
+  const after = "// A newly written explanation.\nexport const value = 1;\n";
+  NodeAssert.match(commentDensityIssue("existing.ts", after, before), /maximum is 10%/);
+});
+
+NodeTest.test("unchanged inline comments survive code edits", () => {
+  const before = "export const oldName = 1; // An invariant.\n";
+  const after = "export const newName = 2; // An invariant.\n";
+  NodeAssert.equal(commentDensityIssue("existing.ts", after, before), undefined);
+});
+
+NodeTest.test("duplicating an inherited comment counts as new commentary", () => {
+  const before = "// An invariant.\nexport const value = 1;\n";
+  NodeAssert.match(commentDensityIssue("existing.ts", before + before, before), /maximum is 10%/);
+});
+
 NodeTest.test("new files and previously compliant files keep the comment limit", () => {
   const after = "// A comment.\nexport const value = 1;\n";
   NodeAssert.match(commentDensityIssue("new.ts", after), /maximum is 10%/);

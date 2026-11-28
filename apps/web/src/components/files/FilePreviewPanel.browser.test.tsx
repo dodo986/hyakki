@@ -441,7 +441,7 @@ describe("source file scroll", () => {
     await vi.waitFor(lineIsCentered);
   });
 
-  it.each([
+  it.for([
     {
       label: "keeps a downward drag whose anchor stays mounted across a window shift",
       startLine: 65,
@@ -468,13 +468,10 @@ describe("source file scroll", () => {
     },
   ])(
     "$label",
-    async ({
-      startLine,
-      initialScrollLine,
-      direction,
-      targetFirstMounted,
-      expectedIncludedLine,
-    }) => {
+    async (
+      { startLine, initialScrollLine, direction, targetFirstMounted, expectedIncludedLine },
+      { signal },
+    ) => {
       using _settings = setup();
       localStorage.setItem("hyakki.renderMarkdown", "false");
       const style = document.createElement("style");
@@ -544,6 +541,10 @@ describe("source file scroll", () => {
           clickCount: 1,
         });
 
+      await using drag = new AsyncDisposableStack();
+      drag.defer(async () => {
+        await mouse("mouseReleased", startRect.left + 80, outsideEdgeY);
+      });
       const startX = direction === "up" ? startRect.left + 140 : startRect.left + 2;
       // The editor records the drag anchor on the press's selectionchange; drag only after it.
       const anchored = new Promise((resolve) =>
@@ -553,15 +554,39 @@ describe("source file scroll", () => {
       await anchored;
       await mouse("mouseMoved", startRect.left + 80, nearEdgeY);
       await mouse("mouseMoved", startRect.left + 80, outsideEdgeY);
-      await vi.waitFor(() => {
-        const firstMounted = Number(rows()[0]?.getAttribute("data-line"));
-        if (direction === "down") {
-          expect(firstMounted).toBeGreaterThanOrEqual(targetFirstMounted);
-        } else {
-          expect(firstMounted).toBeLessThanOrEqual(targetFirstMounted);
-        }
+      // Native drag scrolling advances with rendered frames, which can exceed waitFor's default deadline.
+      await new Promise<void>((resolve, reject) => {
+        const finish = () => {
+          observer.disconnect();
+          signal.removeEventListener("abort", abort);
+        };
+        const abort = () => {
+          finish();
+          reject(signal.reason);
+        };
+        const check = () => {
+          const firstMounted = Number(rows()[0]?.getAttribute("data-line"));
+          const shifted =
+            direction === "down"
+              ? firstMounted >= targetFirstMounted
+              : firstMounted <= targetFirstMounted;
+          if (!shifted) return;
+          finish();
+          resolve();
+        };
+        const observer = new MutationObserver(check);
+        signal.addEventListener("abort", abort, { once: true });
+        observer.observe(shadowRoot()!, { childList: true, subtree: true });
+        if (signal.aborted) abort();
+        else check();
       });
-      await mouse("mouseReleased", startRect.left + 80, outsideEdgeY);
+      const firstMounted = Number(rows()[0]?.getAttribute("data-line"));
+      if (direction === "down") {
+        expect(firstMounted).toBeGreaterThanOrEqual(targetFirstMounted);
+      } else {
+        expect(firstMounted).toBeLessThanOrEqual(targetFirstMounted);
+      }
+      await drag.disposeAsync();
 
       const overlayRanges = shadowRoot()!.querySelectorAll("[data-selection-range]");
       expect(overlayRanges.length).toBeGreaterThan(0);

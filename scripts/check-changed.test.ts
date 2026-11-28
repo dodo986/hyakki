@@ -144,12 +144,13 @@ describe("check:changed", () => {
     }),
   );
 
-  it("runs the .github/scripts node:test files with node --test, not vitest", () => {
+  it("runs repository node:test files with Node's runner", () => {
     assert.deepStrictEqual(
       splitTests([
         "apps/server/src/ws.test.ts",
         ".github/scripts/ci-changes.test.cjs",
         ".github\\scripts\\thread-transfer-report.test.cjs",
+        ".vite-hooks/policy.test.mjs",
         "scripts/check-changed.test.ts",
       ]),
       {
@@ -157,6 +158,7 @@ describe("check:changed", () => {
         nodeTests: [
           ".github/scripts/ci-changes.test.cjs",
           ".github\\scripts\\thread-transfer-report.test.cjs",
+          ".vite-hooks/policy.test.mjs",
         ],
       },
     );

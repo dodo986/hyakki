@@ -30,7 +30,7 @@ export function messageIssues(text) {
   ];
 }
 
-export function commentCounts(path, text) {
+function commentStats(path, text) {
   const slash = slashCode.test(path);
   const hash = hashCode.test(path) || /(?:^|\/)\.(?:vite-hooks|githooks)\//.test(path);
   const html = markup.test(path);
@@ -38,17 +38,22 @@ export function commentCounts(path, text) {
   const lines = text.split(/\r?\n/);
   let end = "";
   let nonblank = 0;
-  let comments = 0;
+  const commentLines = [];
   for (const [index, source] of lines.entries()) {
     const line = source.trim();
     if (!line || (index === 0 && line.startsWith("#!"))) continue;
     nonblank += 1;
     let counted = Boolean(end);
+    const fragments = [];
     let quote = "";
     for (let i = 0; i < line.length; i += 1) {
       if (end) {
         const close = line.indexOf(end, i);
-        if (close < 0) break;
+        if (close < 0) {
+          fragments.push(line.slice(i));
+          break;
+        }
+        fragments.push(line.slice(i, close + end.length));
         i = close + end.length - 1;
         end = "";
         continue;
@@ -68,6 +73,7 @@ export function commentCounts(path, text) {
       const block = blocks.find(([enabled, start]) => enabled && line.startsWith(start, i));
       if (block) {
         counted = true;
+        fragments.push(block[1]);
         end = block[2];
         i += block[1].length - 1;
       } else if (
@@ -76,14 +82,20 @@ export function commentCounts(path, text) {
         (hash && char === "#" && (i === 0 || /\s/.test(line[i - 1])))
       ) {
         counted = true;
+        fragments.push(line.slice(i));
         break;
       } else if (char === '"' || char === "'" || char === "`") {
         quote = char;
       }
     }
-    if (counted) comments += 1;
+    if (counted) commentLines.push(fragments.join(""));
   }
-  return { comments, nonblank };
+  return { commentLines, nonblank };
+}
+
+export function commentCounts(path, text) {
+  const { commentLines, nonblank } = commentStats(path, text);
+  return { comments: commentLines.length, nonblank };
 }
 
 export function commentDensityIssue(path, text, previousText) {
@@ -91,8 +103,16 @@ export function commentDensityIssue(path, text, previousText) {
   if (current.comments * 10 <= current.nonblank) return;
   if (previousText !== undefined) {
     const previous = commentCounts(path, previousText);
-    if (current.comments <= previous.comments) return;
-    const addedComments = Math.max(0, current.comments - previous.comments);
+    const inherited = new Map();
+    for (const line of commentStats(path, previousText).commentLines)
+      inherited.set(line, (inherited.get(line) ?? 0) + 1);
+    let addedComments = 0;
+    for (const line of commentStats(path, text).commentLines) {
+      const remaining = inherited.get(line) ?? 0;
+      if (remaining > 0) inherited.set(line, remaining - 1);
+      else addedComments += 1;
+    }
+    if (addedComments === 0) return;
     const addedLines = Math.max(0, current.nonblank - previous.nonblank);
     if (previous.comments * 10 > previous.nonblank && addedComments * 10 <= addedLines) return;
   }
