@@ -31,4 +31,4 @@ For UI changes, include clear before/after screenshots. Include a short recordin
 when motion, timing, transitions, or interaction details are needed to demonstrate
 the change. Upload evidence to GitHub and embed or link it here. Never commit PR-only assets. -->
 
-<!-- If you used an agent, end with the model and harness that did the work. -->
+<!-- Keep the maintainer's voice. Do not add credits, attribution, or co-author footers. -->
