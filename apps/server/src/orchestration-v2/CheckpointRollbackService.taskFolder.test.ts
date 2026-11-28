@@ -739,7 +739,7 @@ it.live.each([{ projectIsRepository: true }, { projectIsRepository: false }])(
         assert.deepEqual(removal.kept, []);
         assert.isFalse(yield* fileSystem.exists(taskFolder.root));
 
-        yield* thread.rewind(1);
+        yield* thread.rewind(1).pipe(Effect.provide(TestClock.layer()));
 
         assert.deepEqual(
           yield* Effect.all([
