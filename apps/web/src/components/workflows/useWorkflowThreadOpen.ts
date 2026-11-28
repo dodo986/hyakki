@@ -1,8 +1,8 @@
 import {
   type LinkedThreadOpen,
   resolveLinkedThreadOpen,
-} from "@t3tools/client-runtime/linked-thread";
-import type { EnvironmentId } from "@t3tools/contracts";
+} from "@hyakki/client-runtime/linked-thread";
+import type { EnvironmentId } from "@hyakki/contracts";
 
 import { useConnectedEnvironmentIds, useEnvironment } from "../../state/environments";
 import { useLinkedEnvironments } from "../../state/peerLinks";

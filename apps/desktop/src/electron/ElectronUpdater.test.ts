@@ -5,7 +5,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as HostProcess from "@hyakki/shared/HostProcess";
 import { autoUpdater } from "electron-updater";
 import type * as NodeChildProcess from "node:child_process";
 import * as NodeModule from "node:module";
@@ -53,7 +53,9 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
-        const dir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-appimage-install-" });
+        const dir = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "hyakki-appimage-install-",
+        });
         const appImagePath = path.join(dir, "Hyakki.AppImage");
         const stagedPath = path.join(dir, "Hyakki-1.0.1.AppImage");
         const fdReportPath = path.join(dir, "relaunched-fds.txt");

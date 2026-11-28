@@ -4,17 +4,17 @@ import {
   type ChangeRequest,
   type SourceControlProviderAuth,
   type SourceControlProviderDiscoveryItem,
-} from "@t3tools/contracts";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+} from "@hyakki/contracts";
+import * as HostProcess from "@hyakki/shared/HostProcess";
 import {
   isExecutableOnPath,
   isMissingExecutable,
   providerAuth,
   type SourceControlManagedCliDiscoverySpec,
-} from "@t3tools/source-control-core/server/discovery";
-import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
-import * as SourceControlProvider from "@t3tools/source-control-core/server/SourceControlProvider";
-import { readSourceControlHostSettings } from "@t3tools/source-control-core/shared/definition";
+} from "@hyakki/source-control-core/server/discovery";
+import * as SourceControlHost from "@hyakki/source-control-core/server/SourceControlHost";
+import * as SourceControlProvider from "@hyakki/source-control-core/server/SourceControlProvider";
+import { readSourceControlHostSettings } from "@hyakki/source-control-core/shared/definition";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -599,7 +599,7 @@ export const make = Effect.gen(function* () {
           // Hyakki records which pull request it made `pr-<n>` for, and reuses only that branch, and
           // only while it holds nothing the pull request lacks: an unrelated branch of the name,
           // or local commits, are never switched to, moved or lost.
-          const ownerKey = `branch.${localBranch}.t3TanstackSourcePull`;
+          const ownerKey = `branch.${localBranch}.hyakkiTanstackSourcePull`;
           const owner = `${pullRepository ?? ""}#${pull.number}`;
           if (exists && input.force !== true) {
             const recorded = yield* git

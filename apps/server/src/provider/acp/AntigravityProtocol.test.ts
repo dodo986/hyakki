@@ -19,9 +19,9 @@ import {
 import {
   mergeToolCallState,
   parseSessionUpdateEvent,
-} from "@t3tools/provider-acp/server/runtimeModel";
-import { acpToolCallDiffPatch } from "@t3tools/provider-acp/server/adapter";
-import { acpChangedPathsOfToolCall } from "@t3tools/provider-acp/server/clientPolicy";
+} from "@hyakki/provider-acp/server/runtimeModel";
+import { acpToolCallDiffPatch } from "@hyakki/provider-acp/server/adapter";
+import { acpChangedPathsOfToolCall } from "@hyakki/provider-acp/server/clientPolicy";
 
 const isSessionNotification = Schema.is(AcpWireSchema.SessionNotification);
 
@@ -860,14 +860,14 @@ describe("Antigravity served reads", () => {
   });
 
   it("drops agy's toolSummary from Hyakki MCP call arguments only", () => {
-    const t3Call = normalizeAntigravityToolCall(
+    const hyakkiCall = normalizeAntigravityToolCall(
       parseToolUpdate(
         normalizeAntigravitySessionUpdate({
           sessionId: "session-1",
           update: {
             sessionUpdate: "tool_call",
-            toolCallId: "call_t3_send",
-            title: "Run mcp_t3-code_send_to_user",
+            toolCallId: "call_hyakki_send",
+            title: "Run mcp_hyakki_send_to_user",
             kind: "other",
             status: "in_progress",
             rawInput: { message: "Hello", toolSummary: "Send greeting" },
@@ -875,7 +875,7 @@ describe("Antigravity served reads", () => {
         }),
       ).toolCall,
     );
-    expect(t3Call.data.rawInput).toEqual({ message: "Hello" });
+    expect(hyakkiCall.data.rawInput).toEqual({ message: "Hello" });
 
     const foreignCall = normalizeAntigravityToolCall(
       parseToolUpdate({

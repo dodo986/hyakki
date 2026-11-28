@@ -5,12 +5,12 @@ import {
   DEFAULT_SERVER_SETTINGS,
   ProviderInstanceId,
   type ServerProvider,
-} from "@t3tools/contracts";
-import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
-import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
-import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
-import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
-import { toCustomModelSetting } from "@t3tools/shared/model";
+} from "@hyakki/contracts";
+import * as IdAllocator from "@hyakki/provider-core/server/IdAllocator";
+import * as McpProviderSessions from "@hyakki/provider-core/server/McpProviderSessions";
+import * as ProviderEventLoggers from "@hyakki/provider-core/server/ProviderEventLoggers";
+import * as TestProviderHost from "@hyakki/provider-testing/TestProviderHost";
+import { toCustomModelSetting } from "@hyakki/shared/model";
 import { AcpRegistrySettings } from "../settings.ts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";

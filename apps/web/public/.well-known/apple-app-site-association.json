@@ -1,14 +1,3 @@
 {
-  "applinks": {
-    "details": [
-      {
-        "appIDs": [
-          "ARK85ZXQ4Z.dev.ryoku.hyakki",
-          "ARK85ZXQ4Z.dev.ryoku.hyakki.preview",
-          "ARK85ZXQ4Z.dev.ryoku.hyakki.dev"
-        ],
-        "components": [{ "/": "/threads/*" }]
-      }
-    ]
-  }
+  "applinks": { "details": [] }
 }

@@ -1,3 +1,4 @@
+export * from "./localVault.ts";
 export * from "./baseSchemas.ts";
 export * from "./assistantCitations.ts";
 export * from "./composerContext.ts";
@@ -50,7 +51,7 @@ export * from "./threadPullRequest.ts";
 export * from "./threadSearch.ts";
 export * from "./threadTags.ts";
 export * from "./threadTitle.ts";
-export * from "./t3ProjectFile.ts";
+export * from "./hyakkiProjectFile.ts";
 export * from "./editor.ts";
 export * from "./project.ts";
 export * from "./workspaceFolders.ts";

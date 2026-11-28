@@ -85,7 +85,7 @@ function shouldPreserveOriginHeader(policy: MainWindowRequestHeaderPolicy, url: 
 }
 
 /**
- * Strips Electron's synthetic `Origin` (`t3code://app`) and `Sec-Fetch-*` headers on outbound
+ * Strips Electron's synthetic `Origin` (`hyakki://app`) and `Sec-Fetch-*` headers on outbound
  * main-window requests so origin-checking reverse proxies treat Desktop like native Hyakki clients.
  */
 export function stripDesktopOriginHeaders(

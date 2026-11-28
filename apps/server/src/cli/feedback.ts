@@ -1,4 +1,4 @@
-import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import * as NodeSqliteClient from "@hyakki/shared/nodeSqliteClient";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -125,7 +125,7 @@ export const feedbackCommand = Command.make("feedback", {
   ),
   subject: Flag.String("subject").pipe(
     Flag.withDescription(
-      "The Hyakki tool name, t3 command such as `t3 thread send`, or `general`.",
+      "The Hyakki tool name, hyakki command such as `hyakki thread send`, or `general`.",
     ),
   ),
   expected: Flag.String("expected").pipe(Flag.withDescription("What you expected.")),
@@ -143,7 +143,7 @@ export const feedbackCommand = Command.make("feedback", {
       { baseDir, json: true, clientLabel: FEEDBACK_CLI_CLIENT_LABEL },
       Effect.fn("cli.feedback.submit")(function* (tools) {
         const report = yield* tools.call(
-          "t3_feedback",
+          "hyakki_feedback",
           { kind, subject, expected, actual, workaround },
           FeedbackSubmitResult,
         );

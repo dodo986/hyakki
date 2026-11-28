@@ -126,7 +126,7 @@ impl LoadedScript {
         connection
             .call_method(
                 Some(destination.as_str()),
-                "/com/t3tools/KdeCapture",
+                "/com/hyakki/KdeCapture",
                 Some("dev.ryoku.KdeCapture"),
                 "Reply",
                 &(value,),
@@ -148,7 +148,7 @@ impl Fixture {
     pub(super) fn new() -> Self {
         // mktemp provides a private directory; no predictable paths or desktop bus env changes.
         let output = Command::new("mktemp")
-            .args(["-d", "/tmp/t3-kde-bus-XXXXXX"])
+            .args(["-d", "/tmp/hyakki-kde-bus-XXXXXX"])
             .output()
             .unwrap();
         assert!(output.status.success());

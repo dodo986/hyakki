@@ -1,5 +1,5 @@
-import { listensOnLoopback } from "@t3tools/shared/hostClassification";
-import * as NetService from "@t3tools/shared/Net";
+import { listensOnLoopback } from "@hyakki/shared/hostClassification";
+import * as NetService from "@hyakki/shared/Net";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -65,7 +65,7 @@ export const make = Effect.gen(function* () {
     }
     return yield* new CliError.UserError({
       cause:
-        "Windows is already using every port Hyakki tried. Pass --port or set T3CODE_PORT to a port Windows is not using.",
+        "Windows is already using every port Hyakki tried. Pass --port or set HYAKKI_PORT to a port Windows is not using.",
     });
   });
 });

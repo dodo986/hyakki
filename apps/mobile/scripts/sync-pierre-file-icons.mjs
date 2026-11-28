@@ -14,7 +14,7 @@ const webIconSource = NodeFS.readFileSync(
   NodePath.join(repositoryRoot, "apps/web/src/pierre-icons.ts"),
   "utf8",
 );
-const customSprite = webIconSource.match(/const T3_FILE_ICON_SPRITE = `([\s\S]*?)`;/)?.[1];
+const customSprite = webIconSource.match(/const HYAKKI_FILE_ICON_SPRITE = `([\s\S]*?)`;/)?.[1];
 
 if (!customSprite) {
   throw new Error("Could not read the Hyakki Pierre icon sprite from apps/web/src/pierre-icons.ts");
@@ -87,17 +87,17 @@ const colors = {
 };
 
 const customIcons = {
-  agents: "t3-file-icon-agents",
-  csharp: "t3-file-icon-csharp",
-  elixir: "t3-file-icon-elixir",
-  javascript_test: "t3-file-icon-javascript-test",
-  kotlin: "t3-file-icon-kotlin",
-  objc: "t3-file-icon-objc",
-  pnpm: "t3-file-icon-pnpm",
-  rolldown: "t3-file-icon-rolldown",
-  typescript_test: "t3-file-icon-typescript-test",
-  video: "t3-file-icon-video",
-  vitest: "t3-file-icon-vitest",
+  agents: "hyakki-file-icon-agents",
+  csharp: "hyakki-file-icon-csharp",
+  elixir: "hyakki-file-icon-elixir",
+  javascript_test: "hyakki-file-icon-javascript-test",
+  kotlin: "hyakki-file-icon-kotlin",
+  objc: "hyakki-file-icon-objc",
+  pnpm: "hyakki-file-icon-pnpm",
+  rolldown: "hyakki-file-icon-rolldown",
+  typescript_test: "hyakki-file-icon-typescript-test",
+  video: "hyakki-file-icon-video",
+  vitest: "hyakki-file-icon-vitest",
 };
 
 function symbolFromSprite(sprite, id) {

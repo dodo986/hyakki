@@ -10,17 +10,17 @@ import {
   EnvironmentHttpForbiddenError,
   EnvironmentHttpInternalServerError,
   EnvironmentHttpUnauthorizedError,
-} from "@t3tools/contracts";
+} from "@hyakki/contracts";
 import {
   RelayOkResponse,
   type RelayEnvironmentLinkResponse as RelayEnvironmentLinkResponseType,
   type RelayManagedEndpointProviderKind,
-} from "@t3tools/contracts/relay";
-import { EnvironmentSupervisor } from "@t3tools/client-runtime/connection";
-import { findErrorTraceId } from "@t3tools/client-runtime/errors";
-import { ManagedRelay, relayRequestFailureDetail } from "@t3tools/client-runtime/relay";
+} from "@hyakki/contracts/relay";
+import { EnvironmentSupervisor } from "@hyakki/client-runtime/connection";
+import { findErrorTraceId } from "@hyakki/client-runtime/errors";
+import { ManagedRelay, relayRequestFailureDetail } from "@hyakki/client-runtime/relay";
 
-import { executeConnectedEnvironmentHttpRequest } from "@t3tools/client-runtime/state/environmentHttpAuth";
+import { executeConnectedEnvironmentHttpRequest } from "@hyakki/client-runtime/state/environmentHttpAuth";
 import { msg } from "gt-react-native";
 
 import { m } from "../../i18n/messages";

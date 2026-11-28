@@ -1,6 +1,6 @@
-import { BearerConnectionTarget } from "@t3tools/client-runtime/connection";
-import type { Discovery } from "@t3tools/client-runtime/relay";
-import { EnvironmentId } from "@t3tools/contracts";
+import { BearerConnectionTarget } from "@hyakki/client-runtime/connection";
+import type { Discovery } from "@hyakki/client-runtime/relay";
+import { EnvironmentId } from "@hyakki/contracts";
 import * as Option from "effect/Option";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -42,7 +42,7 @@ function discovered(
       endpoint: {
         httpBaseUrl: `https://${environmentId}.relay.test`,
         wsBaseUrl: `wss://${environmentId}.relay.test`,
-        providerKind: "t3_relay",
+        providerKind: "hyakki_relay",
       },
       linkedAt: "2026-10-01T00:00:00.000Z",
     },

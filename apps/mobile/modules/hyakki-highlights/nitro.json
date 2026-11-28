@@ -1,0 +1,20 @@
+{
+  "$schema": "https://nitro.margelo.com/nitro.schema.json",
+  "cxxNamespace": ["hyakkihighlights"],
+  "ios": {
+    "iosModuleName": "HyakkiHighlightsNative"
+  },
+  "android": {
+    "androidNamespace": ["hyakkihighlights"],
+    "androidCxxLibName": "hyakkihighlights"
+  },
+  "autolinking": {
+    "HyakkiHighlights": {
+      "all": {
+        "language": "c++",
+        "implementationClassName": "HybridHyakkiHighlights"
+      }
+    }
+  },
+  "ignorePaths": ["node_modules", "Vendor"]
+}

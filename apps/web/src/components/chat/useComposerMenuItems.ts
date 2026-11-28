@@ -2,11 +2,11 @@ import { useGT, useMessages } from "gt-react";
 import {
   legacyThreadPullRequestKey,
   threadPullRequestKeyOf,
-} from "@t3tools/client-runtime/thread-pull-requests";
+} from "@hyakki/client-runtime/thread-pull-requests";
 import {
   matchComposerEnvironmentItems,
   matchComposerThreadItems,
-} from "@t3tools/client-runtime/composerThreadItems";
+} from "@hyakki/client-runtime/composerThreadItems";
 import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
 import type {
@@ -18,13 +18,13 @@ import type {
   ServerProvider,
   ThreadId,
   ThreadPullRequestLink,
-} from "@t3tools/contracts";
+} from "@hyakki/contracts";
 import {
   composerPullRequestsFromLinks,
   filterComposerPullRequestMatches,
   withLinkedComposerPullRequestsFirst,
-} from "@t3tools/shared/composerPullRequestMatches";
-import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
+} from "@hyakki/shared/composerPullRequestMatches";
+import { formatProviderSkillDisplayName } from "@hyakki/shared/inlineSkills";
 
 import type { ComposerTrigger } from "../../composer-logic";
 import type { DraftId } from "../../composerDraftStore";
@@ -32,7 +32,7 @@ import { basenameOfPath } from "../../pierre-icons";
 import {
   getProviderSkillsForSlashMenu,
   getProviderSlashCommandsForSlashMenu,
-} from "@t3tools/client-runtime/providerSkills";
+} from "@hyakki/client-runtime/providerSkills";
 import { searchProviderSkills } from "../../providerSkillSearch";
 import { useVisibleThreadShells } from "~/state/entities";
 import { useEnvironmentIdentities, useEnvironmentMachines } from "~/state/environments";
@@ -43,6 +43,8 @@ import {
   type EnvironmentQueryTarget,
 } from "~/state/pullRequests";
 import { useEnvironmentQuery } from "~/state/query";
+import { serverEnvironment } from "~/state/server";
+import { matchVaultMentions } from "./composerVaultMentions";
 import { useComposerPathSearch, useDebouncedValue, useThreadSearch } from "~/state/queries";
 import {
   matchesPullRequestQuery,
@@ -125,6 +127,22 @@ export function useComposerMenuItems({
   const settledPullRequestTextQuery =
     pullRequestTextQuery === debouncedPullRequestTextQuery ? pullRequestTextQuery : null;
   const isPathTrigger = composerTriggerKind === "path";
+  const canUseVault = useAtomValue(
+    serverEnvironment.manageLocalVault.permissionAtom(environmentId),
+  );
+  const vaultAvailable = useAtomValue(
+    serverEnvironment.configValueAtom(environmentId),
+    (config) => config?.localVaultEntries === true && config.vaultPinSecurity === true,
+  );
+  const vaultLookup = useEnvironmentQuery(
+    isPathTrigger &&
+      pathTriggerQuery.length > 0 &&
+      questionAttachmentTarget === null &&
+      canUseVault &&
+      vaultAvailable
+      ? serverEnvironment.localVault({ environmentId, input: {} })
+      : null,
+  );
   const environmentThreadShells = useVisibleThreadShells(isPathTrigger);
   // Mounts older settled threads matching the mention, here and on linked machines, which shells
   // may leave out.
@@ -212,6 +230,12 @@ export function useComposerMenuItems({
     if (!composerTrigger) return [];
     if (composerTrigger.kind === "path") {
       return [
+        ...(canUseVault && vaultAvailable && questionAttachmentTarget === null
+          ? matchVaultMentions(vaultLookup.data?.entries ?? [], pathTriggerQuery).map((item) => ({
+              ...item,
+              description: gt("Vault credential · Name only"),
+            }))
+          : []),
         ...matchComposerThreadItems(
           {
             shells: environmentThreadShells,

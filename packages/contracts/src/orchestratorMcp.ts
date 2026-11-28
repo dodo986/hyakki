@@ -20,6 +20,7 @@ import {
   TrimmedNonEmptyString,
   TurnItemId,
 } from "./baseSchemas.ts";
+import { GmailReadOperation, VAULT_SERVICE_MAX_ITEMS, VaultServiceRead } from "./localVault.ts";
 import {
   ScheduledTaskRunStatus,
   ScheduledTaskSchedule,
@@ -243,7 +244,7 @@ export const OrchestratorMcpDelegateTaskResult = Schema.Struct({
   resultContextTransferId: Schema.NullOr(ContextTransferId),
   hasPendingQuestion: Schema.Boolean.annotate({
     description:
-      "A question blocks the child and ends a wait. Answer via `t3_pending_request` on `childThreadId`, or the user does.",
+      "A question blocks the child and ends a wait. Answer via `hyakki_pending_request` on `childThreadId`, or the user does.",
   }),
   pendingApproval: Schema.NullOr(
     Schema.Struct({ requestId: RuntimeRequestId, kind: ProviderRequestKind, runId: RunId }),
@@ -564,7 +565,7 @@ export const OrchestratorMcpThreadSendInput = Schema.Struct({
   outputSchema: Schema.optional(
     Schema.Record(Schema.String, Schema.Json).annotate({
       description:
-        "JSON Schema for a result the turn must return as data, read back as `output` from `t3_thread_wait`. Never steers.",
+        "JSON Schema for a result the turn must return as data, read back as `output` from `hyakki_thread_wait`. Never steers.",
     }),
   ),
   clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
@@ -901,6 +902,51 @@ export const OrchestratorMcpRequestSecretResult = Schema.Union([
 ]);
 export type OrchestratorMcpRequestSecretResult = typeof OrchestratorMcpRequestSecretResult.Type;
 
+export const OrchestratorMcpGmailListRecentInput = Schema.Struct({
+  vaultTitle: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120)).annotate({
+    description: "Exact title of the Gmail vault entry tagged in the current user message.",
+  }),
+  folder: Schema.optional(GmailReadOperation.fields.folder).annotate({
+    description: "Mailbox folder to read. Defaults to inbox.",
+  }),
+  limit: Schema.optional(GmailReadOperation.fields.limit).annotate({
+    description: "Maximum number of messages to read, from 1 to 20. Defaults to 5.",
+  }),
+  clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
+});
+export type OrchestratorMcpGmailListRecentInput = typeof OrchestratorMcpGmailListRecentInput.Type;
+
+const privateDisplayReceipt = Schema.Union([
+  Schema.Struct({
+    status: Schema.Literal("displayed"),
+    count: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: VAULT_SERVICE_MAX_ITEMS })),
+  }),
+  Schema.Struct({
+    status: Schema.Literals(["declined", "cancelled", "timed_out"]),
+    note: Schema.optional(Schema.String),
+  }),
+]);
+export const OrchestratorMcpGmailListRecentResult = privateDisplayReceipt;
+export type OrchestratorMcpGmailListRecentResult = typeof OrchestratorMcpGmailListRecentResult.Type;
+
+export const OrchestratorMcpListConnectedItemsInput = Schema.Struct({
+  vaultTitle: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120)).annotate({
+    description: "Exact title of the credential tagged in the current user message.",
+  }),
+  service: VaultServiceRead.fields.service.annotate({
+    description: "The tagged connection's service. Each service supports one fixed list operation.",
+  }),
+  limit: Schema.optional(VaultServiceRead.fields.limit).annotate({
+    description: "Maximum items to display privately, from 1 to 20. Defaults to 5.",
+  }),
+  clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
+});
+export type OrchestratorMcpListConnectedItemsInput =
+  typeof OrchestratorMcpListConnectedItemsInput.Type;
+export const OrchestratorMcpListConnectedItemsResult = privateDisplayReceipt;
+export type OrchestratorMcpListConnectedItemsResult =
+  typeof OrchestratorMcpListConnectedItemsResult.Type;
+
 export const OrchestratorMcpEnvironmentLinkInput = Schema.Struct({
   environmentId: Schema.optional(EnvironmentId).annotate({
     description:
@@ -934,7 +980,7 @@ export const OrchestratorMcpEnvironmentLinkResult = Schema.Union([
   Schema.Struct({
     status: Schema.Literal("linked"),
     environmentId: EnvironmentId.annotate({
-      description: "Pass it as environmentId to act there; t3_environment_links lists it.",
+      description: "Pass it as environmentId to act there; hyakki_environment_links lists it.",
     }),
     label: Schema.String,
     access: AuthMcpClientAccess.annotate({ description: "The access the user chose." }),
@@ -956,7 +1002,7 @@ export type OrchestratorMcpEnvironmentLinkResult = typeof OrchestratorMcpEnviron
 
 export const OrchestratorMcpEnvironmentUnlinkInput = Schema.Struct({
   environmentId: EnvironmentId.annotate({
-    description: "The linked environment to forget, from t3_environment_links.",
+    description: "The linked environment to forget, from hyakki_environment_links.",
   }),
 });
 export type OrchestratorMcpEnvironmentUnlinkInput =

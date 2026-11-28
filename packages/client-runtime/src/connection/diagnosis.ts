@@ -1,8 +1,8 @@
 import {
-  t3ConnectTroubleshootingUrl,
-  type T3ConnectTroubleshootingSection,
-} from "@t3tools/contracts";
-import type { RelayEnvironmentStatusResponse } from "@t3tools/contracts/relay";
+  hyakkiConnectTroubleshootingUrl,
+  type HyakkiConnectTroubleshootingSection,
+} from "@hyakki/contracts";
+import type { RelayEnvironmentStatusResponse } from "@hyakki/contracts/relay";
 import * as DateTime from "effect/DateTime";
 
 import type {
@@ -169,7 +169,7 @@ function steps(
   resolve: MFunctionType,
 ): string[] {
   const checkHost = resolve(
-    msg("On {host}, check Settings > Sharing & access or run `t3 connect status`.", { host }),
+    msg("On {host}, check Settings > Sharing & access or run `hyakki connect status`.", { host }),
   );
   switch (located.cause) {
     case "offline":
@@ -197,7 +197,7 @@ function steps(
               ),
             ),
         resolve(
-          msg("Or run `t3 auth connect-device approve {code}` on {host}.", {
+          msg("Or run `hyakki auth connect-device approve {code}` on {host}.", {
             code: code ?? "<code>",
             host,
           }),
@@ -307,7 +307,7 @@ function steps(
 function helpSection(
   located: Located,
   failure: ConnectionAttemptError | null,
-): T3ConnectTroubleshootingSection {
+): HyakkiConnectTroubleshootingSection {
   switch (located.cause) {
     case "offline":
       return "this-device-cant-reach-hyakki-connect";
@@ -358,7 +358,7 @@ function helpSection(
   }
 }
 
-const T3_CONNECT_NAME = "Hyakki Connect";
+const HYAKKI_CONNECT_NAME = "Hyakki Connect";
 
 const HOP_ORDER = {
   relay: ["device", "relay", "tunnel", "server"],
@@ -370,7 +370,7 @@ function hopLabel(hop: ConnectionHop, host: string, resolve: MFunctionType): str
     case "device":
       return resolve(msg("This device"));
     case "relay":
-      return T3_CONNECT_NAME;
+      return HYAKKI_CONNECT_NAME;
     case "tunnel":
       return resolve(msg("{host} tunnel", { host }));
     case "server":
@@ -445,7 +445,7 @@ export function presentConnectionDiagnosis(
     facts,
     moreInfoUrl:
       relayPath || located.cause === "session_pending"
-        ? t3ConnectTroubleshootingUrl(helpSection(located, failure))
+        ? hyakkiConnectTroubleshootingUrl(helpSection(located, failure))
         : null,
   };
 }

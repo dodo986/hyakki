@@ -1,5 +1,5 @@
-import { EnvironmentId } from "@t3tools/contracts";
-import { PrimaryConnectionTarget } from "@t3tools/client-runtime/connection";
+import { EnvironmentId } from "@hyakki/contracts";
+import { PrimaryConnectionTarget } from "@hyakki/client-runtime/connection";
 import * as DateTime from "effect/DateTime";
 import { Option } from "effect";
 import { describe, expect, it, vi } from "vite-plus/test";

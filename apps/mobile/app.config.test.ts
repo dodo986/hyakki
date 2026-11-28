@@ -1,12 +1,15 @@
-import { DEFAULT_HOSTED_APP_URL } from "@t3tools/shared/connectAuth";
+import { DEFAULT_HOSTED_APP_URL } from "@hyakki/shared/connectAuth";
 import { afterEach, expect, it, vi } from "vite-plus/test";
-
-import appleAppSiteAssociation from "../web/public/.well-known/apple-app-site-association.json";
-import assetLinks from "../web/public/.well-known/assetlinks.json";
 
 // Keep config parsing independent of local env files and build credentials.
 vi.mock("../../scripts/lib/public-config.ts", () => ({
-  loadRepoEnv: () => ({ APP_VARIANT: process.env.APP_VARIANT }),
+  loadRepoEnv: () => ({
+    APP_VARIANT: process.env.APP_VARIANT,
+    HYAKKI_EXPO_OWNER: process.env.HYAKKI_EXPO_OWNER,
+    HYAKKI_EXPO_PROJECT_ID: process.env.HYAKKI_EXPO_PROJECT_ID,
+    HYAKKI_IOS_APPLE_TEAM_ID: process.env.HYAKKI_IOS_APPLE_TEAM_ID,
+    HYAKKI_MOBILE_UPDATES_ENABLED: process.env.HYAKKI_MOBILE_UPDATES_ENABLED,
+  }),
 }));
 
 afterEach(() => {
@@ -37,11 +40,37 @@ it.each([
   // Copied thread links open this app only while hyakki.ryoku.dev lists it.
   const host = new URL(DEFAULT_HOSTED_APP_URL).host;
   expect(config.ios?.associatedDomains).toContain(`applinks:${host}`);
-  expect(appleAppSiteAssociation.applinks.details[0]?.appIDs).toContain(
-    `${config.ios?.appleTeamId}.${identifier}`,
-  );
   expect(config.android?.intentFilters?.[0]?.data).toEqual([
     { scheme: "https", host, pathPrefix: "/threads/" },
   ]);
-  expect(assetLinks.map((link) => link.target.package_name)).toContain(identifier);
+});
+
+it("keeps unconfigured builds independent of an Expo account and signing team", async () => {
+  vi.stubEnv("HYAKKI_EXPO_OWNER", undefined);
+  vi.stubEnv("HYAKKI_EXPO_PROJECT_ID", undefined);
+  vi.stubEnv("HYAKKI_IOS_APPLE_TEAM_ID", undefined);
+  const config = await loadConfig("development");
+  expect(config.owner).toBeUndefined();
+  expect(config.extra?.eas.projectId).toBeUndefined();
+  expect(config.ios?.appleTeamId).toBeUndefined();
+  expect(config.updates?.enabled).toBe(false);
+  expect(config.updates?.url).toBeUndefined();
+});
+
+it("uses the configured Hyakki Expo project and signing team", async () => {
+  vi.stubEnv("HYAKKI_EXPO_OWNER", "hyakki-maintainers");
+  vi.stubEnv("HYAKKI_EXPO_PROJECT_ID", "00000000-0000-4000-8000-000000000001");
+  vi.stubEnv("HYAKKI_IOS_APPLE_TEAM_ID", "HYAKKITEAM");
+  const config = await loadConfig("production");
+  expect(config.owner).toBe("hyakki-maintainers");
+  expect(config.extra?.eas.projectId).toBe("00000000-0000-4000-8000-000000000001");
+  expect(config.ios?.appleTeamId).toBe("HYAKKITEAM");
+  expect(config.updates?.enabled).toBe(true);
+  expect(config.updates?.url).toBe("https://u.expo.dev/00000000-0000-4000-8000-000000000001");
+});
+
+it("allows disabling updates for a configured Expo project", async () => {
+  vi.stubEnv("HYAKKI_EXPO_PROJECT_ID", "00000000-0000-4000-8000-000000000001");
+  vi.stubEnv("HYAKKI_MOBILE_UPDATES_ENABLED", "0");
+  expect((await loadConfig("production")).updates?.enabled).toBe(false);
 });

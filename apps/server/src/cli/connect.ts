@@ -5,10 +5,10 @@ import {
   formatConnectReachable,
   type RelayClientInstallProgressEvent,
   type RelayClientInstallProgressStage,
-} from "@t3tools/contracts";
-import { RelayOkResponse } from "@t3tools/contracts/relay";
-import * as RelayClient from "@t3tools/shared/relayClient";
-import { withRelayClientTracing } from "@t3tools/shared/relayTracing";
+} from "@hyakki/contracts";
+import { RelayOkResponse } from "@hyakki/contracts/relay";
+import * as RelayClient from "@hyakki/shared/relayClient";
+import { withRelayClientTracing } from "@hyakki/shared/relayTracing";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
@@ -363,7 +363,7 @@ function formatAlertBox(text: string): string {
 }
 
 /**
- * Waits for the server that `t3 connect` just started to prove other devices
+ * Waits for the server that `hyakki connect` just started to prove other devices
  * can reach it, so a broken tunnel fails setup instead of looking green.
  */
 export const waitForReachability = Effect.fn("cloud.cli.wait_for_reachability")(function* () {
@@ -383,7 +383,7 @@ export const waitForReachability = Effect.fn("cloud.cli.wait_for_reachability")(
   yield* Console.error(
     formatAlertBox(
       last === null
-        ? "✕ Could not check Hyakki Connect\n  The Hyakki server on this machine did not answer.\n  Fix: run `t3 service status`, then `t3 connect status`."
+        ? "✕ Could not check Hyakki Connect\n  The Hyakki server on this machine did not answer.\n  Fix: run `hyakki service status`, then `hyakki connect status`."
         : formatReachabilityFailure(last),
     ),
   );
@@ -476,11 +476,11 @@ const reportCloudDisconnectResults = Effect.fn("cloud.cli.report_disconnect_resu
       yield* Console.warn(
         input.clearAuthorization
           ? "Could not revoke the relay-side environment record before signing out.\nThe stored CLI authorization was still removed locally."
-          : "Could not revoke the relay-side environment record yet.\nRun `t3 connect unlink` again when the relay is reachable, or deregister it from the Hyakki Connect page of your Hyakki account.",
+          : "Could not revoke the relay-side environment record yet.\nRun `hyakki connect unlink` again when the relay is reachable, or deregister it from the Hyakki Connect page of your Hyakki account.",
       );
     } else if (input.relayResult.value.status === "not-authenticated") {
       yield* Console.warn(
-        "The relay-side environment record was not revoked.\nDeregister it from the Hyakki Connect page of your Hyakki account, or run `t3 connect login` and retry.",
+        "The relay-side environment record was not revoked.\nDeregister it from the Hyakki Connect page of your Hyakki account, or run `hyakki connect login` and retry.",
       );
     } else if (input.relayResult.value.status === "revoked") {
       yield* Console.log("Revoked the relay-side environment record.");
@@ -509,7 +509,7 @@ export const disconnectCloud = Effect.fn("cloud.cli.disconnect")(function* (opti
 
   if (options.clearAuthorization) {
     yield* Console.log(
-      "Signed out of Hyakki Connect locally.\nThe background service is managed separately with `t3 service`.",
+      "Signed out of Hyakki Connect locally.\nThe background service is managed separately with `hyakki service`.",
     );
   }
   return liveResult;
@@ -576,7 +576,7 @@ function formatRelayClientReady(version: string): string {
 const linkEnvironmentForConnect = Effect.fn("cloud.cli.link_environment")(function* (options: {
   readonly headless: boolean;
   readonly publishOnly?: boolean;
-  /** For `t3 up`, where the user already chose Hyakki Connect: install it quietly, without asking. */
+  /** For `hyakki up`, where the user already chose Hyakki Connect: install it quietly, without asking. */
   readonly installRelayClient?: boolean;
 }) {
   const publishOnly = options.publishOnly ?? false;
@@ -823,7 +823,7 @@ const connectLogoutCommand = Command.make("logout", {
   ),
 );
 
-// `t3 connect` itself is `t3 up --connect`, in up.ts.
+// `hyakki connect` itself is `hyakki up --connect`, in up.ts.
 export const connectSubcommands = [
   connectLoginCommand,
   connectLinkCommand,

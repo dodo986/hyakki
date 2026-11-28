@@ -4,12 +4,12 @@
 
 No. A harness turns an LLM into an agent (tools, execution loop, and results)—like Claude Code's Agent SDK or Codex App Server. Hyakki drives those harnesses through one fast interface; it does not work without at least one installed agent.
 
-Bring your own: Claude Code, Codex, Cursor, Grok Build, OpenCode, Google Antigravity, Kiro, Pi, Muse Code, fx, or any [ACP agent](./providers-acp.md). See [Provider setup](./install.md#providers). (Longer read: [What is a harness?](https://t3.gg/blog/post/what-is-a-harness))
+Bring your own: Claude Code, Codex, Cursor, Grok Build, OpenCode, Google Antigravity, Kiro, Pi, Muse Code, fx, or any [ACP agent](./providers-acp.md). See [Provider setup](./install.md#providers). (Longer read: [What is a harness?](https://hyakki.gg/blog/post/what-is-a-harness))
 
 ## Why use Hyakki instead of Claude Code or the Codex app?
 
 - **Bring your own subscription**: Use Claude, Codex, and every other agent you already have installed in one place.
-- **Remote-first**: Run `t3 up` on any box and drive it from anywhere.
+- **Remote-first**: Run `hyakki up` on any box and drive it from anywhere.
 - **Native mobile app**: Approve steps, review PRs, and steer threads from iOS and Android.
 - **Open source (MIT)**: Fork the source code under your own branding if you ever want something different.
 
@@ -23,7 +23,7 @@ Nothing. You pay your own model and agent providers.
 
 ## Can I fork or redistribute Hyakki?
 
-Yes. The source code is MIT licensed. Hyakki is itself an unofficial fork of T3 Code; see [NOTICE](../../NOTICE).
+Yes. The source code is MIT licensed. Upstream authorship and third-party notices are recorded in [NOTICE.md](../../NOTICE.md).
 
 ## Why is my Claude 5-hour limit draining so fast?
 
@@ -31,7 +31,7 @@ Since v0.1.7, Claude in Hyakki drains your 5-hour limit at the same rate as Clau
 
 ## How do I use Hyakki remotely?
 
-Your agents run wherever the Hyakki server runs (desktop, server, or VPS). Run `t3 up` on that machine and connect over your LAN, Tailscale, a VPN or SSH. See [Remote access](./remote-access.md).
+Your agents run wherever the Hyakki server runs (desktop, server, or VPS). Run `hyakki up` on that machine and connect over your LAN, Tailscale, a VPN or SSH. See [Remote access](./remote-access.md).
 
 ## How do I use Hyakki on my phone?
 
@@ -69,7 +69,7 @@ Yes—on-device speech on iOS, Android, and macOS 26+ desktop, or via a paired e
 
 ## Does it work on Windows, Mac, and Linux?
 
-Yes, all three (desktop app and CLI). Note: there is no standalone `t3` binary for Intel Macs (use the desktop app there), and Windows users can also run agents inside WSL. See [Install](./install.md).
+Yes, all three (desktop app and CLI). Note: there is no standalone `hyakki` binary for Intel Macs (use the desktop app there), and Windows users can also run agents inside WSL. See [Install](./install.md).
 
 ## Why is my provider not showing up?
 

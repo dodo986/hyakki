@@ -24,7 +24,7 @@ import {
   type UsageSummary,
   type WorkflowRunsSnapshot,
   WS_METHODS,
-} from "@t3tools/contracts";
+} from "@hyakki/contracts";
 import * as Cause from "effect/Cause";
 import * as Duration from "effect/Duration";
 import * as Equal from "effect/Equal";
@@ -132,7 +132,7 @@ export class ServerUpdateResumeTimeoutError extends Schema.TaggedError<ServerUpd
   get i18nMessage(): MarkedText {
     return [
       msg(
-        "Could not confirm that the server resumed on t3@{version}. Reconnect to check the update outcome.",
+        "Could not confirm that the server resumed on hyakki@{version}. Reconnect to check the update outcome.",
         { version: this.targetVersion },
       ),
     ];
@@ -151,7 +151,7 @@ export class ServerUpdateProgressIncompleteError extends Schema.TaggedError<Serv
 
   get i18nMessage(): MarkedText {
     return [
-      msg("The t3@{version} update ended before the server accepted the restart.", {
+      msg("The hyakki@{version} update ended before the server accepted the restart.", {
         version: this.targetVersion,
       }),
     ];
@@ -186,11 +186,11 @@ export class ServerUpdateTerminalError extends Schema.TaggedError<ServerUpdateTe
     const version = this.targetVersion;
     switch (this.status) {
       case "committed":
-        return [msg("The t3@{version} update committed.", { version })];
+        return [msg("The hyakki@{version} update committed.", { version })];
       case "rolled-back":
-        return [msg("The t3@{version} update rolled-back.", { version })];
+        return [msg("The hyakki@{version} update rolled-back.", { version })];
       case "failed":
-        return [msg("The t3@{version} update failed.", { version })];
+        return [msg("The hyakki@{version} update failed.", { version })];
     }
   }
 }
@@ -1626,6 +1626,10 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.serverGetProviderRuntimeModeLimits,
       staleTimeMs: 5_000,
     }),
+    localVault: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:local-vault",
+      tag: WS_METHODS.serverListLocalVault,
+    }),
     traceDiagnostics: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:trace-diagnostics",
       tag: WS_METHODS.serverGetTraceDiagnostics,
@@ -2062,6 +2066,10 @@ export function createServerEnvironmentAtoms<R, E>(
     checkOtlpEndpoint: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:check-otlp-endpoint",
       tag: WS_METHODS.serverCheckOtlpEndpoint,
+    }),
+    manageLocalVault: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:local-vault",
+      tag: WS_METHODS.serverManageLocalVault,
     }),
     checkSecretSource: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:check-secret-source",

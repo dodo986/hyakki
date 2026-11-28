@@ -1,4 +1,0 @@
-interface:
-  display_name: "Hyakki App Testing"
-  short_description: "Test web and desktop in Hyakki's Browser panel"
-  default_prompt: "Use $test-t3-app to verify the affected web or desktop flow through Hyakki's Browser panel."

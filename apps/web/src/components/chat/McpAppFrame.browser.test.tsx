@@ -1,8 +1,8 @@
-import { EnvironmentId, ThreadId, TurnItemId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId, TurnItemId } from "@hyakki/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
-import { injectMcpAppDocumentBootstrap } from "@t3tools/shared/mcpApp";
+import { injectMcpAppDocumentBootstrap } from "@hyakki/shared/mcpApp";
 
 import "~/index.css";
 import { act, fakeTimers, render } from "../../../test/render";

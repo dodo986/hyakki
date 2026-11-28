@@ -3,8 +3,8 @@ import {
   EnvironmentId,
   makeProviderSettingsSchema,
   SourceControlProviderKind,
-} from "@t3tools/contracts";
-import { UNKNOWN_SOURCE_CONTROL_CLIENT } from "@t3tools/client-runtime/source-control-clients";
+} from "@hyakki/contracts";
+import { UNKNOWN_SOURCE_CONTROL_CLIENT } from "@hyakki/client-runtime/source-control-clients";
 import * as Schema from "effect/Schema";
 import { decodeMsg } from "gt-react";
 
@@ -117,6 +117,12 @@ describe("searchSettings", () => {
     }
   });
 
+  it("finds the credential library by its action and supported service names", () => {
+    for (const query of ["Add credential", "GitHub", "GitLab", "Slack", "Gmail"]) {
+      expect(searchSettings(query).map((item) => item.id)).toContain("local-vault");
+    }
+  });
+
   it("finds where subagents and side chats open by any of its names", () => {
     for (const query of ["side panel", "subagent", "side chat", "linked thread", "middle click"]) {
       expect(searchSettings(query).map((item) => item.id)).toContain("side-thread-open-target");
@@ -183,7 +189,7 @@ describe("searchSettings", () => {
       "review-guide-model",
       "review-guide-instructions",
       "source-control-writing-style",
-      "t3-connect",
+      "hyakki-connect",
       "hold-webhooks-while-offline",
       "tailscale-https",
       "wsl-backend",

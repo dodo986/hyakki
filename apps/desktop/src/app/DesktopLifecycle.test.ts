@@ -6,7 +6,7 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as TestClock from "effect/testing/TestClock";
 
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as HostProcess from "@hyakki/shared/HostProcess";
 
 import type * as Electron from "electron";
 
@@ -260,16 +260,16 @@ describe("DesktopLifecycle", () => {
         return yield* Deferred.await(relaunched);
       }).pipe(
         Effect.provide(layer),
-        Effect.provideService(HostProcess.ExecutablePath, "/opt/Hyakki/t3code"),
+        Effect.provideService(HostProcess.ExecutablePath, "/opt/Hyakki/hyakki"),
         Effect.provideService(HostProcess.Arguments, [
-          "/opt/Hyakki/t3code",
+          "/opt/Hyakki/hyakki",
           "--no-sandbox",
-          "T3CODE://pair?token=spent",
-          "t3code://new?prompt=hello",
+          "HYAKKI://pair?token=spent",
+          "hyakki://new?prompt=hello",
         ]),
       );
 
-      assert.deepEqual(options, { execPath: "/opt/Hyakki/t3code", args: ["--no-sandbox"] });
+      assert.deepEqual(options, { execPath: "/opt/Hyakki/hyakki", args: ["--no-sandbox"] });
     }),
   );
 

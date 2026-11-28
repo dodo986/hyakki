@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   compactDynamicToolOutput,
-  compactT3McpToolOutput,
+  compactHyakkiMcpToolOutput,
   MAX_TOOL_OUTPUT_IMAGES,
   mcpToolResultOutput,
   SEND_TO_USER_MAX_LENGTH,
@@ -26,6 +26,41 @@ describe("compactDynamicToolOutput", () => {
     }
   });
 
+  it("keeps only Gmail outcomes and confirmed counts across capture and wire projection", () => {
+    const name = "hyakki.gmail_list_recent";
+    const messages = [{ from: "Private sender", subject: "Private subject", snippet: "Private" }];
+    const raw = { structuredContent: { status: "read", messages, sentMessage: "Private" } };
+    const compact = compactHyakkiMcpToolOutput(name, raw);
+    expect(compact).toEqual({ status: "read", messageCount: 1 });
+    expect(compactDynamicToolOutput(raw, name)).toEqual(compact);
+    expect(compactDynamicToolOutput(compact, name)).toEqual(compact);
+    expect(compactDynamicToolOutput(compact, "other.gmail_list_recent")).toBeUndefined();
+    expect(compactHyakkiMcpToolOutput(name, { isError: true, ...raw })).toEqual({ isError: true });
+    expect(compactHyakkiMcpToolOutput(name, { status: "declined", note: "Private" })).toEqual({
+      status: "declined",
+    });
+    expect(compactHyakkiMcpToolOutput(name, { status: "read", messageCount: 21 })).toBeUndefined();
+    const receipt = { status: "displayed", messageCount: 5 };
+    expect(compactHyakkiMcpToolOutput(name, { status: "displayed", count: 5, messages })).toEqual(
+      receipt,
+    );
+    expect(compactDynamicToolOutput(receipt, name)).toEqual(receipt);
+    expect(compactHyakkiMcpToolOutput(name, { status: "displayed", count: 21 })).toBeUndefined();
+  });
+
+  it("keeps only service display receipts, even when an envelope includes private rows", () => {
+    const name = "hyakki.list_connected_items";
+    const receipt = { status: "displayed", count: 2 };
+    const raw = {
+      structuredContent: { ...receipt, items: [{ label: "private-repo" }], sentMessage: "private" },
+    };
+    expect(compactHyakkiMcpToolOutput(name, raw)).toEqual(receipt);
+    expect(compactDynamicToolOutput(raw, name)).toEqual(receipt);
+    expect(compactDynamicToolOutput(receipt, name)).toEqual(receipt);
+    expect(compactHyakkiMcpToolOutput(name, { status: "read", messages: [] })).toBeUndefined();
+    expect(compactHyakkiMcpToolOutput(name, { status: "displayed", count: 21 })).toBeUndefined();
+  });
+
   it("keeps a send_to_user message up to its limit, even in 3-byte characters", () => {
     const longest = "界".repeat(SEND_TO_USER_MAX_LENGTH);
     for (const sentMessage of ["Draft:\n\n> Hi Sam,", longest]) {
@@ -36,18 +71,18 @@ describe("compactDynamicToolOutput", () => {
     // OpenCode 2 Code Mode reports a script's nested send_to_user call as one `execute` item.
     const output = JSON.stringify({ sentMessage: "Draft", message: "Shown to the user." });
     expect(sentMessageFromToolItem({ toolName: "execute", output })).toBe("Draft");
-    expect(compactT3McpToolOutput("t3-code.send_to_user", output)).toEqual({
+    expect(compactHyakkiMcpToolOutput("hyakki.send_to_user", output)).toEqual({
       sentMessage: "Draft",
     });
     expect(
-      compactT3McpToolOutput("t3-code.preview_recording_stop", {
+      compactHyakkiMcpToolOutput("hyakki.preview_recording_stop", {
         structuredContent: { id: "thread-rec-1", path: "/tmp/rec.webm" },
       }),
     ).toEqual({ id: "thread-rec-1" });
     expect(
-      compactT3McpToolOutput("t3-code.preview_recording_stop", { isError: true, id: "ignored" }),
+      compactHyakkiMcpToolOutput("hyakki.preview_recording_stop", { isError: true, id: "ignored" }),
     ).toEqual({ isError: true });
-    expect(compactT3McpToolOutput("other.send_to_user", output)).toBeUndefined();
+    expect(compactHyakkiMcpToolOutput("other.send_to_user", output)).toBeUndefined();
   });
 
   it("keeps nested thread identity and scalar task IDs without result bodies", () => {

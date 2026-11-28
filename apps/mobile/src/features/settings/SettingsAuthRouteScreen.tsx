@@ -9,14 +9,14 @@ import { useEffect, useState } from "react";
 import { View } from "react-native";
 
 import { hasCloudPublicConfig } from "../cloud/publicConfig";
-import { T3ConnectProfilePage } from "../cloud/T3ConnectProfilePage";
+import { HyakkiConnectProfilePage } from "../cloud/HyakkiConnectProfilePage";
 
 const USER_PROFILE_CUSTOM_PAGES = [
   {
-    path: "t3-connect",
+    path: "hyakki-connect",
     label: "Hyakki Connect",
     icon: "globe",
-    content: <T3ConnectProfilePage />,
+    content: <HyakkiConnectProfilePage />,
   },
 ] satisfies UserProfileCustomPage[];
 
@@ -36,7 +36,7 @@ function ConfiguredSettingsAuthRouteScreen() {
 
   // Clerk reports sign-out only through its auth store (the native profile view
   // and the Hyakki Connect page can both sign out), so this follows that store.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pops the navigator when Clerk's auth store reports a sign-out from the profile view or Connect page
+  // oxlint-disable-next-line hyakki/no-unreasoned-state-sync -- pops the navigator when Clerk's auth store reports a sign-out from the profile view or Connect page
   useEffect(() => {
     if (hasBeenSignedIn && isLoaded && isSignedIn === false) {
       navigation.goBack();

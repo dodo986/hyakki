@@ -1,6 +1,10 @@
-import type { ProviderDriverKind, ProviderReplayTranscript } from "@t3tools/contracts";
+import type { ProviderDriverKind, ProviderReplayTranscript } from "@hyakki/contracts";
 
-import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
+import {
+  HYAKKI_CREDENTIAL_INSTRUCTIONS,
+  hyakkiOrchestrationPrompt,
+} from "@hyakki/provider-core/server/orchestrationInstructions";
+import { buildRuntimeInstructions } from "@hyakki/provider-core/server/runtimeInstructions";
 
 export function materializeReplayTranscriptRuntimeInstructions(
   transcript: ProviderReplayTranscript,
@@ -17,7 +21,9 @@ export function materializeReplayTranscriptRuntimeInstructions(
             ? "acpRegistry"
             : runtime.driver === "fx"
               ? "fx"
-              : undefined;
+              : runtime.driver === "muse"
+                ? "Muse Code"
+                : undefined;
   if (harness === undefined) return transcript;
   const instructions = buildRuntimeInstructions({ harness, model: runtime.model });
   // The notes name the model, so each prompt expects the ones for its session's current model.
@@ -58,6 +64,7 @@ export function materializeReplayTranscriptRuntimeInstructions(
   let pendingKiroCompact: { readonly sessionId: unknown } | undefined;
   const cursorSessionKey = "cursor";
   let cursorAgentId: string | undefined;
+  let cursorOrchestrationDelivered = false;
   let interruptedCursorNotes:
     | {
         readonly agentId: string | undefined;
@@ -75,6 +82,40 @@ export function materializeReplayTranscriptRuntimeInstructions(
   return {
     ...transcript,
     entries: transcript.entries.map((entry) => {
+      if (runtime.driver === "muse") {
+        if (entry.type !== "expect_outbound") return entry;
+        const frame = entry.frame;
+        if (
+          !isRecord(frame) ||
+          frame.method !== "turn/start" ||
+          !isRecord(frame.params) ||
+          !Array.isArray(frame.params.input)
+        )
+          return entry;
+        const [first, ...input] = frame.params.input;
+        if (
+          !isRecord(first) ||
+          first.type !== "text" ||
+          typeof first.text !== "string" ||
+          !first.text.startsWith("<runtime_info>")
+        )
+          return entry;
+        const text = [
+          buildRuntimeInstructions({
+            harness,
+            model: runtime.model,
+            reasoningEffort:
+              typeof frame.params.reasoningEffort === "string"
+                ? frame.params.reasoningEffort
+                : undefined,
+          }),
+          HYAKKI_CREDENTIAL_INSTRUCTIONS,
+        ].join("\n\n");
+        return {
+          ...entry,
+          frame: { ...frame, params: { ...frame.params, input: [{ ...first, text }, ...input] } },
+        };
+      }
       if (entry.type === "emit_inbound") {
         const frame = asFrame(entry.frame);
         if (runtime.driver === "cursor") {
@@ -89,6 +130,7 @@ export function materializeReplayTranscriptRuntimeInstructions(
               ? frame.update
               : undefined;
           if (cursorUpdate?.type === "summary-completed" && cursorUpdate.failed !== true) {
+            cursorOrchestrationDelivered = false;
             deliveredNotes.delete(cursorSessionKey);
             if (interruptedCursorNotes?.agentId === cursorAgentId) {
               interruptedCursorNotes = undefined;
@@ -179,6 +221,11 @@ export function materializeReplayTranscriptRuntimeInstructions(
       const frame = entry.frame;
       if (typeof frame !== "object" || frame === null) return entry;
       if (runtime.driver === "cursor" && "type" in frame) {
+        if (frame.type === "agent.open") {
+          // These recorded resumes already have a native turn; fresh conversations do not.
+          cursorOrchestrationDelivered = "operation" in frame && frame.operation === "resume";
+          return entry;
+        }
         if (frame.type === "agent.close") {
           deliveredNotes.clear();
           cursorAgentId = undefined;
@@ -206,6 +253,7 @@ export function materializeReplayTranscriptRuntimeInstructions(
               frame.message.trim() === "/compress")
           ) {
             deliveredNotes.delete(cursorSessionKey);
+            cursorOrchestrationDelivered = false;
             pendingCursorRun = { notes: undefined, compact: true, compacted: false };
             return entry;
           }
@@ -226,12 +274,22 @@ export function materializeReplayTranscriptRuntimeInstructions(
               compact: false,
               compacted: false,
             };
-            if (!resend) return entry;
+            const message = materializeCursorVaultInstructions(
+              recorded
+                ? frame.message.slice(0, -expected.length).replace(/\n\n$/, "")
+                : frame.message,
+              cursorOrchestrationDelivered,
+            );
             return {
               ...entry,
               frame: {
                 ...frame,
-                message: frame.message.length === 0 ? expected : `${frame.message}\n\n${expected}`,
+                message:
+                  recorded || resend
+                    ? message.length === 0
+                      ? expected
+                      : `${message}\n\n${expected}`
+                    : message,
               },
             };
           }
@@ -328,6 +386,28 @@ export function materializeReplayTranscriptRuntimeInstructions(
       return entry;
     }),
   };
+}
+
+function materializeCursorVaultInstructions(
+  message: string,
+  orchestrationDelivered: boolean,
+): string {
+  const prompt = (text: string) =>
+    hyakkiOrchestrationPrompt({
+      prompt: text,
+      hasHyakkiMcp: false,
+      hasDeviceTools: false,
+      orchestrationDelivered,
+      deviceInstructionsDelivered: false,
+    });
+  const interrupted =
+    "Your previous turn was interrupted and is missing from your history. Some of its work may already be done. Its request was:\n\n";
+  const next = "\n\nThe new message, which may continue or change that request:\n\n";
+  const nextIndex = message.indexOf(next, interrupted.length);
+  // A restarted run carries both the dropped request and the new request, each with its own notes.
+  return message.startsWith(interrupted) && nextIndex !== -1
+    ? `${interrupted}${prompt(message.slice(interrupted.length, nextIndex))}${next}${prompt(message.slice(nextIndex + next.length))}`
+    : prompt(message);
 }
 
 function promptPartText(part: unknown): string | undefined {

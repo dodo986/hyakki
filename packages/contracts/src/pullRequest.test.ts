@@ -49,7 +49,7 @@ const LIST_RESULT: PullRequestListResult = {
       provider: SourceControlProviderKind.make("github"),
       host: "github.com",
       projectId: "project-1" as PullRequestListResult["entries"][number]["projectId"],
-      projectTitle: "t3code",
+      projectTitle: "hyakki",
       repository: "Ryoku-dev/hyakki",
       number: 1,
       title: "Add a pull requests page",
@@ -107,7 +107,7 @@ describe("PullRequestCapabilities", () => {
     };
     const detail = {
       ...LIST_RESULT.entries[0],
-      workspaceRoot: "/workspace/t3code",
+      workspaceRoot: "/workspace/hyakki",
       body: "",
       changedFiles: 1,
       mergedAt: null,

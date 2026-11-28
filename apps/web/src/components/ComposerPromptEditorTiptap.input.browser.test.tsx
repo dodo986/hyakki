@@ -12,18 +12,18 @@ import {
   type ComposerContextRecord,
   EnvironmentId,
   type ServerProviderSkill,
-} from "@t3tools/contracts";
+} from "@hyakki/contracts";
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
   encodeComposerContextFragment,
-} from "@t3tools/shared/composerContextClipboard";
-import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
+} from "@hyakki/shared/composerContextClipboard";
+import { formatComposerContextReference } from "@hyakki/shared/composerContextReferences";
 import type { Editor } from "@tiptap/core";
 import { redoDepth, undoDepth } from "@tiptap/pm/history";
 import { NodeSelection } from "@tiptap/pm/state";
 import { createElement, createRef, useEffect, useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { cdp, userEvent } from "vite-plus/test/browser";
+import { cdp, page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { act, fakeTimers, render } from "../../test/render";
@@ -40,7 +40,7 @@ import {
 vi.mock(import("../state/server"), async (original) => {
   const { Atom } = await import("effect/reactivity");
   const { compileResolvedKeybindingsConfig, DEFAULT_KEYBINDINGS } =
-    await import("@t3tools/shared/keybindings");
+    await import("@hyakki/shared/keybindings");
   return {
     ...(await original()),
     primaryServerKeybindingsAtom: Atom.make(
@@ -311,6 +311,15 @@ it.each([
   },
 );
 
+it("renders a vault mention as a lock chip but preserves its name-only prompt text", async () => {
+  const value = 'Use vault:"Gmail" for this task.';
+  await using screen = await mountEditor(value);
+  await expect
+    .element(page.getByRole("img", { name: "Vault credential: Gmail", exact: true }))
+    .toBeVisible();
+  expect(serializeEditorDoc(screen.editor.state.doc).value).toBe(value);
+});
+
 it("distinguishes text edits from caret moves in change notifications", async () => {
   const onChange = vi.fn<ComposerPromptEditorProps["onChange"]>();
   await using screen = await mountEditor("", true, [], onChange);
@@ -458,7 +467,7 @@ it("keeps replacement behavior at a prose mention boundary", async () => {
 
 // CDP drives Chrome's own IME path, which skips deleting a range bounded by an uneditable chip.
 describe("an IME composition over a selection with a chip", () => {
-  const chip = "[Seed · 2](t3-context://v1/thread/thread_seed)";
+  const chip = "[Seed · 2](hyakki-context://v1/thread/thread_seed)";
   it.each([
     { range: "text and the chip after it", anchor: 1, head: 6, composed: `あ ${chip} RIGHT` },
     { range: "a chip and the text after it", anchor: 5, head: 7, composed: `LEFTあ${chip} RIGHT` },

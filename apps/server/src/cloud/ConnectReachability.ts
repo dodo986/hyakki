@@ -4,8 +4,8 @@ import {
   connectReachabilityHelpUrl,
   type EnvironmentConnectReachability,
   formatConnectReachable,
-} from "@t3tools/contracts";
-import { readTailscaleExitNode, type TailscaleExitNode } from "@t3tools/tailscale";
+} from "@hyakki/contracts";
+import { readTailscaleExitNode, type TailscaleExitNode } from "@hyakki/tailscale";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -84,14 +84,14 @@ export function classifyReachability(
     fix: string,
     hint: string | null = null,
   ): Unreachable => ({ status: "unreachable", checkedAt, cause, reason, hint, fix });
-  const restart = "Restart Hyakki. If it stays, run `t3 connect` again.";
+  const restart = "Restart Hyakki. If it stays, run `hyakki connect` again.";
 
   if (!facts.managedTunnelConfigured) {
-    // A running server reads the link `t3 connect` stores only at startup.
+    // A running server reads the link `hyakki connect` stores only at startup.
     return fail(
       "not_linked",
       "The server has not set up a Hyakki Connect tunnel.",
-      "Run `t3 connect`, then restart Hyakki so it applies the link.",
+      "Run `hyakki connect`, then restart Hyakki so it applies the link.",
     );
   }
   if (connector === null) {
@@ -155,7 +155,7 @@ export function classifyReachability(
     return fail(
       "dns_failed",
       "The Hyakki Connect address no longer points to this machine's tunnel (Cloudflare error 1016). Hyakki Connect may have removed this environment.",
-      "Link this environment again. Turn Hyakki Connect off and on in Settings > Sharing & access, or run `t3 connect link` and then restart Hyakki.",
+      "Link this environment again. Turn Hyakki Connect off and on in Settings > Sharing & access, or run `hyakki connect link` and then restart Hyakki.",
     );
   }
   if (status !== null) {
@@ -250,7 +250,7 @@ export class ConnectReachability extends Context.Service<
     readonly check: Effect.Effect<EnvironmentConnectReachability>;
     readonly latest: Effect.Effect<Option.Option<EnvironmentConnectReachability>>;
   }
->()("t3/cloud/ConnectReachability") {}
+>()("hyakki/cloud/ConnectReachability") {}
 
 const make = Effect.gen(function* () {
   const runtime = yield* ManagedEndpointRuntime.CloudManagedEndpointRuntime;
@@ -303,7 +303,7 @@ const make = Effect.gen(function* () {
   const probeEndpoint = Effect.fn("ConnectReachability.probeEndpoint")(
     function* (hostname: string) {
       const response = yield* httpClient
-        .get(`https://${hostname}/.well-known/t3/environment`, { acceptJson: true })
+        .get(`https://${hostname}/.well-known/hyakki/environment`, { acceptJson: true })
         .pipe(Effect.timeoutOption(ENDPOINT_REQUEST_TIMEOUT));
       if (Option.isNone(response)) return { kind: "timeout" } satisfies EndpointProbe;
       const { status } = response.value;

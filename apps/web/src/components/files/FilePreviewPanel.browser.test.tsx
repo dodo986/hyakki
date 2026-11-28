@@ -1,5 +1,5 @@
 import { DEFAULT_THEMES, preloadHighlighter } from "@pierre/diffs";
-import { EnvironmentId, ThreadId, type ProjectReadFileResult } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId, type ProjectReadFileResult } from "@hyakki/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { StrictMode, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -18,14 +18,14 @@ const state = vi.hoisted(() => ({
   optimistic: null as ProjectReadFileResult | null,
   writeFile: vi.fn(),
   assetUrl: { _tag: "Loading" } as import("~/assets/assetUrls").AssetUrlState,
-  assetResources: [] as Array<import("@t3tools/contracts").AssetResource>,
+  assetResources: [] as Array<import("@hyakki/contracts").AssetResource>,
   mintUrl: vi.fn<() => Promise<string | null>>(),
   browserAssetMints: 0,
   openedBrowserUrls: [] as string[],
   diffWorkersReady: true,
 }));
 
-vi.mock(import("@t3tools/client-runtime/state/runtime"), async (original) => ({
+vi.mock(import("@hyakki/client-runtime/state/runtime"), async (original) => ({
   ...(await original()),
   runAtomCommand: ((_registry: unknown, _command: unknown, request: unknown) =>
     state.writeFile(request)) as never,
@@ -70,7 +70,7 @@ vi.mock(import("~/assets/assetUrls"), async (original) => ({
   useAssetUrlRefresh: () => state.mintUrl,
   useAssetUrlState: (
     _environmentId: unknown,
-    resource: import("@t3tools/contracts").AssetResource | null,
+    resource: import("@hyakki/contracts").AssetResource | null,
   ) => {
     if (resource) state.assetResources.push(resource);
     return state.assetUrl;
@@ -175,12 +175,12 @@ vi.mock(import("./projectFilesQueryState"), async (original) => ({
 
 import FilePreviewPanel from "./FilePreviewPanel";
 import { ChunkedMarkdown } from "./ChunkedMarkdown";
-import { splitMarkdown } from "@t3tools/shared/markdownChunks";
+import { splitMarkdown } from "@hyakki/shared/markdownChunks";
 
 const environmentId = EnvironmentId.make("markdown-preview-test");
 const threadRef = { environmentId, threadId: ThreadId.make("thread") };
 function setup() {
-  const keys = ["t3code.fileExplorerOpen", "t3code.renderMarkdown"];
+  const keys = ["hyakki.fileExplorerOpen", "hyakki.renderMarkdown"];
   const previous = keys.map((key) => localStorage.getItem(key));
   localStorage.setItem(keys[0]!, "false");
   localStorage.setItem(keys[1]!, "true");
@@ -315,7 +315,7 @@ describe("source file focus", () => {
 
   it("focuses the editor when a file row is clicked or activated with Enter", async () => {
     using _settings = setup();
-    localStorage.setItem("t3code.fileExplorerOpen", "true");
+    localStorage.setItem("hyakki.fileExplorerOpen", "true");
     const style = document.createElement("style");
     style.textContent = appCss;
     document.head.append(style);
@@ -441,7 +441,7 @@ describe("source file scroll", () => {
     await vi.waitFor(lineIsCentered);
   });
 
-  it.each([
+  it.for([
     {
       label: "keeps a downward drag whose anchor stays mounted across a window shift",
       startLine: 65,
@@ -468,15 +468,12 @@ describe("source file scroll", () => {
     },
   ])(
     "$label",
-    async ({
-      startLine,
-      initialScrollLine,
-      direction,
-      targetFirstMounted,
-      expectedIncludedLine,
-    }) => {
+    async (
+      { startLine, initialScrollLine, direction, targetFirstMounted, expectedIncludedLine },
+      { signal },
+    ) => {
       using _settings = setup();
-      localStorage.setItem("t3code.renderMarkdown", "false");
+      localStorage.setItem("hyakki.renderMarkdown", "false");
       const style = document.createElement("style");
       style.textContent = appCss;
       document.head.append(style);
@@ -544,6 +541,10 @@ describe("source file scroll", () => {
           clickCount: 1,
         });
 
+      await using drag = new AsyncDisposableStack();
+      drag.defer(async () => {
+        await mouse("mouseReleased", startRect.left + 80, outsideEdgeY);
+      });
       const startX = direction === "up" ? startRect.left + 140 : startRect.left + 2;
       // The editor records the drag anchor on the press's selectionchange; drag only after it.
       const anchored = new Promise((resolve) =>
@@ -553,15 +554,39 @@ describe("source file scroll", () => {
       await anchored;
       await mouse("mouseMoved", startRect.left + 80, nearEdgeY);
       await mouse("mouseMoved", startRect.left + 80, outsideEdgeY);
-      await vi.waitFor(() => {
-        const firstMounted = Number(rows()[0]?.getAttribute("data-line"));
-        if (direction === "down") {
-          expect(firstMounted).toBeGreaterThanOrEqual(targetFirstMounted);
-        } else {
-          expect(firstMounted).toBeLessThanOrEqual(targetFirstMounted);
-        }
+      // Native drag scrolling advances with rendered frames, which can exceed waitFor's default deadline.
+      await new Promise<void>((resolve, reject) => {
+        const finish = () => {
+          observer.disconnect();
+          signal.removeEventListener("abort", abort);
+        };
+        const abort = () => {
+          finish();
+          reject(signal.reason);
+        };
+        const check = () => {
+          const firstMounted = Number(rows()[0]?.getAttribute("data-line"));
+          const shifted =
+            direction === "down"
+              ? firstMounted >= targetFirstMounted
+              : firstMounted <= targetFirstMounted;
+          if (!shifted) return;
+          finish();
+          resolve();
+        };
+        const observer = new MutationObserver(check);
+        signal.addEventListener("abort", abort, { once: true });
+        observer.observe(shadowRoot()!, { childList: true, subtree: true });
+        if (signal.aborted) abort();
+        else check();
       });
-      await mouse("mouseReleased", startRect.left + 80, outsideEdgeY);
+      const firstMounted = Number(rows()[0]?.getAttribute("data-line"));
+      if (direction === "down") {
+        expect(firstMounted).toBeGreaterThanOrEqual(targetFirstMounted);
+      } else {
+        expect(firstMounted).toBeLessThanOrEqual(targetFirstMounted);
+      }
+      await drag.disposeAsync();
 
       const overlayRanges = shadowRoot()!.querySelectorAll("[data-selection-range]");
       expect(overlayRanges.length).toBeGreaterThan(0);
