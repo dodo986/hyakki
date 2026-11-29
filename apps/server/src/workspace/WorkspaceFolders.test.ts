@@ -381,6 +381,25 @@ it.layer(NodeServices.layer)("WorkspaceFolders", (it) => {
           // A symlink inside the project folder still leads outside it.
           extraRoots: [repository.path, linked.path, shared],
         });
+        assert.deepEqual(
+          yield* workspaceFolders.forThread({
+            projectId,
+            worktreePath: null,
+            allowedFolderPaths: [linked.path, "/untracked"],
+          }),
+          {
+            folders: [{ ...linked, isGitRepository: false }],
+            extraRoots: [linked.path, shared],
+          },
+        );
+        assert.deepEqual(
+          yield* workspaceFolders.forThread({
+            projectId,
+            worktreePath: null,
+            allowedFolderPaths: [],
+          }),
+          { folders: [], extraRoots: [] },
+        );
         assert.deepEqual(yield* workspaceFolders.forThread({ projectId, worktreePath: worktree }), {
           folders: [],
           extraRoots: [],
@@ -498,6 +517,15 @@ it.layer(NodeServices.layer)("WorkspaceFolders", (it) => {
           assert.deepEqual(
             yield* workspaceFolders.forThread({ projectId, worktreePath }),
             expected,
+          );
+          const selected = yield* workspaceFolders.forThread({
+            projectId,
+            worktreePath,
+            allowedFolderPaths: [lib],
+          });
+          assert.deepEqual(
+            selected.folders.map((folder) => folder.repositoryPath),
+            [lib],
           );
         }
         assert.deepEqual(

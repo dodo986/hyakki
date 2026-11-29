@@ -1,4 +1,5 @@
 import { EasDeviceHostConfigs, SimlockDeviceHostConfigs, SshDeviceHostConfigs } from "./device.ts";
+import { VaultCredentialService } from "./localVault.ts";
 import {
   AuthOrchestrationOperateScope,
   AuthAccessWriteScope,
@@ -1412,7 +1413,77 @@ export const CloudSpeechCredentials = Schema.Struct({
   openrouter: CloudSpeechCredential,
 });
 
+export const YokaiBackupModels = Schema.Struct({
+  automatic: Schema.Boolean,
+  order: Schema.Array(ModelSelection).check(Schema.isMaxLength(10)),
+});
+export type YokaiBackupModels = typeof YokaiBackupModels.Type;
+
+export const YokaiProfile = Schema.Struct({
+  id: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
+  name: TrimmedNonEmptyString.check(Schema.isMaxLength(80)),
+  role: TrimmedString.check(Schema.isMaxLength(160)),
+  description: Schema.String.check(Schema.isMaxLength(2000)).pipe(
+    Schema.withDecodingDefault(Effect.succeed("")),
+  ),
+  instructions: Schema.String.check(Schema.isMaxLength(2000)),
+  systemPrompt: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(8000))),
+  memoryEnabled: Schema.optionalKey(Schema.Boolean),
+  browserAccess: Schema.optionalKey(Schema.Boolean),
+  deviceAccess: Schema.optionalKey(Schema.Boolean),
+  computerAccess: Schema.optionalKey(Schema.Boolean),
+  disabledPrivateReadServices: Schema.optionalKey(
+    Schema.Array(VaultCredentialService).check(Schema.isMaxLength(12)),
+  ),
+  chatColor: Schema.optionalKey(
+    Schema.NullOr(Schema.String.check(Schema.isPattern(/^#[0-9a-fA-F]{6}$/))),
+  ),
+  runtimeMode: Schema.optionalKey(RuntimeMode),
+  skills: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        name: TrimmedNonEmptyString.check(Schema.isMaxLength(160)),
+        path: TrimmedNonEmptyString.check(Schema.isMaxLength(2048)),
+        description: Schema.String.check(Schema.isMaxLength(1000)),
+      }),
+    ).check(Schema.isMaxLength(50)),
+  ),
+  workspaceFolderPaths: Schema.optionalKey(
+    Schema.NullOr(Schema.Array(TrimmedNonEmptyString).check(Schema.isMaxLength(128))),
+  ),
+  projectId: ProjectId,
+  threadId: Schema.NullOr(ThreadId),
+  modelSelection: Schema.NullOr(ModelSelection),
+  backupModels: Schema.optionalKey(Schema.NullOr(YokaiBackupModels)),
+});
+export type YokaiProfile = typeof YokaiProfile.Type;
+
+const YokaiProfileEdit = Schema.Struct({
+  id: YokaiProfile.fields.id,
+  name: Schema.optionalKey(YokaiProfile.fields.name),
+  role: Schema.optionalKey(YokaiProfile.fields.role),
+  description: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(2000))),
+  instructions: Schema.optionalKey(YokaiProfile.fields.instructions),
+  systemPrompt: YokaiProfile.fields.systemPrompt,
+  memoryEnabled: YokaiProfile.fields.memoryEnabled,
+  browserAccess: YokaiProfile.fields.browserAccess,
+  deviceAccess: YokaiProfile.fields.deviceAccess,
+  computerAccess: YokaiProfile.fields.computerAccess,
+  disabledPrivateReadServices: YokaiProfile.fields.disabledPrivateReadServices,
+  chatColor: YokaiProfile.fields.chatColor,
+  runtimeMode: YokaiProfile.fields.runtimeMode,
+  skills: YokaiProfile.fields.skills,
+  workspaceFolderPaths: YokaiProfile.fields.workspaceFolderPaths,
+  projectId: Schema.optionalKey(YokaiProfile.fields.projectId),
+  threadId: Schema.optionalKey(YokaiProfile.fields.threadId),
+  modelSelection: Schema.optionalKey(YokaiProfile.fields.modelSelection),
+  backupModels: YokaiProfile.fields.backupModels,
+});
+
 export const ServerSettings = Schema.Struct({
+  yokais: Schema.Array(YokaiProfile)
+    .check(Schema.isMaxLength(100))
+    .pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   // Null means unmigrated; empty is authoritative and must not resurrect cleared preferences.
   favorites: Schema.NullOr(ModelFavorites).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
   providerModelPreferences: Schema.NullOr(ProviderModelPreferences).pipe(
@@ -1866,6 +1937,15 @@ const ModelSelectionPatch = Schema.Struct({
 });
 
 export const ServerSettingsPatch = Schema.Struct({
+  upsertYokai: Schema.optionalKey(YokaiProfile),
+  editYokai: Schema.optionalKey(YokaiProfileEdit),
+  removeYokai: Schema.optionalKey(TrimmedNonEmptyString),
+  bindYokaiConversation: Schema.optionalKey(
+    Schema.Struct({ id: TrimmedNonEmptyString, threadId: ThreadId }),
+  ),
+  unbindYokaiConversation: Schema.optionalKey(
+    Schema.Struct({ id: TrimmedNonEmptyString, threadId: ThreadId }),
+  ),
   setModelFavorites: Schema.optionalKey(
     Schema.Array(Schema.Struct({ ...ModelFavorite.fields, favorite: Schema.Boolean })),
   ),

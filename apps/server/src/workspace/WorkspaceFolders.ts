@@ -57,6 +57,7 @@ export class WorkspaceFolders extends Context.Service<
     readonly forThread: (input: {
       readonly projectId: ProjectId;
       readonly worktreePath: string | null;
+      readonly allowedFolderPaths?: ReadonlyArray<string> | undefined;
     }) => Effect.Effect<ThreadWorkspace, WorkspaceFoldersError>;
     /**
      * Submodules checked out inside the thread's cwd or its folders. Their repository owns how
@@ -528,7 +529,11 @@ const make = Effect.gen(function* () {
 
   // A task folder's worktrees stand in for the tracked folders: the thread is told about, granted
   // and checkpoints only those, never the checkouts they were made from.
-  const forTaskFolder = Effect.fnUntraced(function* (worktreePath: string, taskFolder: TaskFolder) {
+  const forTaskFolder = Effect.fnUntraced(function* (
+    worktreePath: string,
+    taskFolder: TaskFolder,
+    allowedFolderPaths?: ReadonlyArray<string>,
+  ) {
     const cwd = yield* realPath(worktreePath);
     const recorded = taskFolder.repositories.map((repository) => ({
       name: repository.name,
@@ -536,7 +541,10 @@ const make = Effect.gen(function* () {
       isGitRepository: true,
       repositoryPath: repository.repositoryPath,
     }));
-    const folders = [...recorded, ...(yield* checkedOutSince(cwd, taskFolder))];
+    const allowed = allowedFolderPaths === undefined ? null : new Set(allowedFolderPaths);
+    const folders = [...recorded, ...(yield* checkedOutSince(cwd, taskFolder))].filter(
+      (folder) => allowed === null || allowed.has(folder.repositoryPath),
+    );
     const outside = yield* Effect.forEach(
       folders,
       (folder) =>
@@ -561,10 +569,14 @@ const make = Effect.gen(function* () {
         );
       return taskFolder === null
         ? EMPTY_WORKSPACE
-        : yield* forTaskFolder(input.worktreePath, taskFolder);
+        : yield* forTaskFolder(input.worktreePath, taskFolder, input.allowedFolderPaths);
     }
     const project = yield* readProject(input.projectId);
-    const tracked = yield* foldersOf(project);
+    const allTracked = yield* foldersOf(project);
+    const allowed =
+      input.allowedFolderPaths === undefined ? null : new Set(input.allowedFolderPaths);
+    const tracked =
+      allowed === null ? allTracked : allTracked.filter((folder) => allowed.has(folder.path));
     if (tracked.length === 0) return EMPTY_WORKSPACE;
     const folders = (yield* classifyAll(tracked)).flatMap((folder) =>
       folder.state === "missing"

@@ -29,6 +29,7 @@ const decodeClientSettings = Schema.decodeUnknownSync(ClientSettingsSchema);
 const decodeClientSettingsPatch = Schema.decodeUnknownSync(ClientSettingsPatch);
 const encodeClientSettings = Schema.encodeSync(ClientSettingsSchema);
 const decodeServerSettings = Schema.decodeUnknownSync(ServerSettings);
+const encodeServerSettings = Schema.encodeSync(ServerSettings);
 const encodeProviderInstanceEnvironment = Schema.encodeSync(ProviderInstanceEnvironment);
 const decodeProviderInstanceEnvironment = Schema.decodeSync(ProviderInstanceEnvironment);
 // The environment variable shape builds released before secret references decode.
@@ -38,8 +39,89 @@ const decodeStringOnlyEnvironment = Schema.decodeUnknownSync(
   ),
 );
 const decodeServerSettingsPatch = Schema.decodeUnknownSync(ServerSettingsPatch);
+
+it("decodes a partial Yokai edit without filling unrelated fields", () => {
+  expect(decodeServerSettingsPatch({ editYokai: { id: "kappa", role: "Researcher" } })).toEqual({
+    editYokai: { id: "kappa", role: "Researcher" },
+  });
+});
+
+it("validates and resets a Yokai's tracked-folder selection", () => {
+  expect(
+    decodeServerSettingsPatch({ editYokai: { id: "kappa", workspaceFolderPaths: ["/docs"] } })
+      .editYokai?.workspaceFolderPaths,
+  ).toEqual(["/docs"]);
+  expect(
+    decodeServerSettingsPatch({ editYokai: { id: "kappa", workspaceFolderPaths: null } }).editYokai
+      ?.workspaceFolderPaths,
+  ).toBeNull();
+  expect(() =>
+    decodeServerSettingsPatch({
+      editYokai: { id: "kappa", workspaceFolderPaths: Array.from({ length: 129 }, () => "/docs") },
+    }),
+  ).toThrow();
+});
+
+it("validates and clears per-Yokai backup model preferences", () => {
+  const choice = { instanceId: "provider-one", model: "model-one" };
+  const backupModels = { automatic: true, order: [choice] };
+  expect(
+    decodeServerSettingsPatch({ editYokai: { id: "kappa", backupModels } }).editYokai?.backupModels,
+  ).toEqual(backupModels);
+  expect(
+    decodeServerSettingsPatch({ editYokai: { id: "kappa", backupModels: null } }).editYokai
+      ?.backupModels,
+  ).toBeNull();
+  expect(() =>
+    decodeServerSettingsPatch({
+      editYokai: {
+        id: "kappa",
+        backupModels: { automatic: true, order: Array.from({ length: 11 }, () => ({ ...choice })) },
+      },
+    }),
+  ).toThrow();
+});
+
+it("accepts only hex colors for a Yokai's chat", () => {
+  expect(
+    decodeServerSettingsPatch({ editYokai: { id: "kappa", chatColor: "#4699fe" } }).editYokai
+      ?.chatColor,
+  ).toBe("#4699fe");
+  expect(
+    decodeServerSettingsPatch({ editYokai: { id: "kappa", chatColor: null } }).editYokai?.chatColor,
+  ).toBeNull();
+  expect(() =>
+    decodeServerSettingsPatch({ editYokai: { id: "kappa", chatColor: "red; color: red" } }),
+  ).toThrow();
+});
+it("roundtrips every Yokai profile field through persisted settings", () => {
+  const profile = {
+    id: "kappa",
+    name: "Kappa",
+    role: "Research",
+    description: "Description",
+    instructions: "Instructions",
+    systemPrompt: "System",
+    memoryEnabled: true,
+    browserAccess: true,
+    deviceAccess: false,
+    computerAccess: true,
+    disabledPrivateReadServices: [],
+    chatColor: "#123abc",
+    runtimeMode: "approval-required",
+    skills: [{ name: "research", path: "/skill", description: "Research" }],
+    workspaceFolderPaths: ["/workspace"],
+    projectId: "project",
+    threadId: "thread",
+    modelSelection: { instanceId: "provider", model: "model" },
+    backupModels: { automatic: true, order: [{ instanceId: "provider", model: "backup" }] },
+  };
+  const decoded = decodeServerSettings({ yokais: [profile] });
+  const encoded = encodeServerSettings(decoded);
+  expect(decodeServerSettings(JSON.parse(JSON.stringify(encoded))).yokais).toEqual([profile]);
+});
+
 const decodeClientServerSettingsPatch = Schema.decodeUnknownSync(ClientServerSettingsPatch);
-const encodeServerSettings = Schema.encodeSync(ServerSettings);
 const encodeServerSettingsPatch = Schema.encodeSync(ServerSettingsPatch);
 const decodeClaudeSettings = Schema.decodeUnknownSync(ClaudeSettings);
 
