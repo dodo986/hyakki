@@ -14,6 +14,7 @@ func (pythonExtractor) Lang() string { return "python" }
 
 const pythonSCM = `
 (assignment) @value.def
+(named_expression name: (identifier) @named.name) @named.def
 (for_statement left: (_) @loop.pattern) @loop.def
 (with_item value: (as_pattern alias: (as_pattern_target (_) @with.pattern))) @with.def
 (function_definition name: (identifier) @func.name) @func.def
@@ -49,6 +50,11 @@ func (pythonExtractor) Extract(src []byte) (Result, error) {
 		if d, ok := capNode(caps, "value.def"); ok {
 			if n := d.ChildByFieldName("left"); !n.IsNull() {
 				appendPythonValue(&r, n, d, src)
+			}
+		}
+		if d, ok := capNode(caps, "named.def"); ok {
+			if n, ok := capNode(caps, "named.name"); ok {
+				appendPythonNamedValue(&r, n, d, src)
 			}
 		}
 		if _, ok := capNode(caps, "loop.def"); ok {
@@ -135,10 +141,22 @@ func pythonDocstring(def sitter.Node, src []byte) string {
 }
 
 func appendPythonValue(r *Result, node, definition sitter.Node, src []byte) {
+	appendPythonScopedValue(r, node, definition, src, false)
+}
+
+func appendPythonNamedValue(r *Result, node, definition sitter.Node, src []byte) {
+	appendPythonScopedValue(r, node, definition, src, true)
+}
+
+func appendPythonScopedValue(r *Result, node, definition sitter.Node, src []byte, named bool) {
 	for parent := node.Parent(); !parent.IsNull(); parent = parent.Parent() {
 		switch parent.Type() {
-		case "function_definition", "lambda", "list_comprehension", "set_comprehension", "dictionary_comprehension", "generator_expression":
+		case "function_definition", "lambda":
 			return
+		case "list_comprehension", "set_comprehension", "dictionary_comprehension", "generator_expression":
+			if !named {
+				return
+			}
 		case "class_definition":
 			name := parent.ChildByFieldName("name")
 			if name.IsNull() {
