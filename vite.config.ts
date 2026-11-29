@@ -196,6 +196,8 @@ export default defineConfig({
       "apps/mobile/android/**",
       "apps/mobile/ios/**",
       "apps/mobile/uniwind-types.d.ts",
+      // The imported Go module contains pinned assets and upstream fixtures.
+      "packages/prowl-engine/**",
       // Vendored and generated C.
       "apps/mobile/modules/hyakki-highlights/Vendor/**",
       "apps/mobile/modules/hyakki-highlights/cpp/generated/**",
@@ -217,6 +219,9 @@ export default defineConfig({
       ".repos",
       ".repos/**",
       "infra/task-cache/vendor/**",
+      "packages/prowl-engine/testdata/**",
+      "packages/prowl-engine/skills/native/omp/extensions/**",
+      "packages/prowl-engine/internal/gateway/logins/callback/**",
       "dist",
       "dist-electron",
       "node_modules",
