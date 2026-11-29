@@ -7,6 +7,12 @@ import {
 } from "./runtimeInstructions.ts";
 
 describe("buildRuntimeInstructions", () => {
+  it("includes launcher-safe code intelligence instructions", () => {
+    const instructions = buildRuntimeInstructions({ harness: "Codex", pullRequestLinking: false });
+    assert.include(instructions, '"${HYAKKI_CLI_PATH:-hyakki}" code find "symbol"');
+    assert.include(instructions, '& $env:HYAKKI_CLI_PATH code find "symbol"');
+    assert.include(instructions, "code review-plan");
+  });
   it("leaves PR linking to a session that already carries it, and keeps runtime identity", () => {
     const instructions = buildRuntimeInstructions({
       harness: "Antigravity",

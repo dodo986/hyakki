@@ -1,6 +1,9 @@
 import type { AgentFeedbackMode } from "@hyakki/contracts";
 import type { V2TurnStartParams__AdditionalContextEntry } from "effect-codex-app-server/schema";
-import { buildRuntimeInstructions } from "@hyakki/provider-core/server/runtimeInstructions";
+import {
+  buildRuntimeInstructions,
+  CODE_INTELLIGENCE_INSTRUCTIONS,
+} from "@hyakki/provider-core/server/runtimeInstructions";
 
 import {
   HYAKKI_CODE_BROWSER_TOOL_INSTRUCTIONS,
@@ -53,9 +56,10 @@ export function buildCodexAdditionalContext(
         { kind: "application" as const, value: section },
       ]),
     ),
+    hyakki_code: { kind: "application", value: CODE_INTELLIGENCE_INSTRUCTIONS },
     hyakki_runtime: {
       kind: "application",
-      value: buildRuntimeInstructions({ harness: "Codex", ...runtime }),
+      value: buildRuntimeInstructions({ harness: "Codex", ...runtime, codeIntelligence: false }),
     },
     ...(tools ? { hyakki_tools: { kind: "application", value: tools } } : {}),
   };

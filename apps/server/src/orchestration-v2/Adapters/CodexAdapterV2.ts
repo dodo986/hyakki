@@ -1,3 +1,4 @@
+import { CODE_INTELLIGENCE_INSTRUCTIONS } from "@hyakki/provider-core/server/runtimeInstructions";
 import type * as ProviderHost from "@hyakki/provider-core/server/ProviderHost";
 import { withoutProwlCapability } from "../../prowl/ProwlEnvironment.ts";
 import * as ProwlBinary from "../../prowl/ProwlBinary.ts";
@@ -991,7 +992,7 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
               device: input.deviceToolsAvailable ?? false,
             },
           )
-        : undefined;
+        : { hyakki_code: { kind: "application" as const, value: CODE_INTELLIGENCE_INSTRUCTIONS } };
     // Its own entry, so the folder list reaches the model without Hyakki's MCP tools too.
     const workspaceInstructions = buildWorkspaceInstructions(input.runtimePolicy);
     const workspaceContext =

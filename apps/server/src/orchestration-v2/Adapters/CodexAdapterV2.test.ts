@@ -187,7 +187,11 @@ describe("CodexAdapterV2 runtime policy", () => {
             assert.equal(params.effort, reasoningEffort);
             // Some Responses providers reject `detailed`; `auto` is the most detailed a model supports.
             assert.equal(params.summary, "auto");
-            assert.equal(params.additionalContext !== undefined, hasHyakkiMcp === true);
+            assert.isDefined(params.additionalContext);
+            if (hasHyakkiMcp !== true) {
+              assert.include(params.additionalContext?.hyakki_code?.value, "code find");
+              assert.isUndefined(params.additionalContext?.hyakki_orchestration_01);
+            }
           }
         }
       }),
@@ -263,7 +267,10 @@ describe("CodexAdapterV2 runtime policy", () => {
       assert.deepEqual((yield* build("approval-required")).sandboxPolicy, { type: "readOnly" });
       assert.deepEqual((yield* build("full-access")).sandboxPolicy, { type: "dangerFullAccess" });
       // The folder list reaches the model without Hyakki's MCP tools.
-      assert.deepEqual(Object.keys(autoAcceptEdits.additionalContext ?? {}), ["hyakki_workspace"]);
+      assert.deepEqual(Object.keys(autoAcceptEdits.additionalContext ?? {}), [
+        "hyakki_code",
+        "hyakki_workspace",
+      ]);
       assert.include(
         autoAcceptEdits.additionalContext?.["hyakki_workspace"]?.value,
         "- api (Git repository): /work/api",
@@ -311,9 +318,11 @@ describe("CodexAdapterV2 runtime policy", () => {
         modelSelection,
         appContext,
       });
-      assert.deepEqual(alone.additionalContext, {
-        "mcp_app_todos_list_todos_item-1": { kind: "untrusted", value: "Filtered to overdue" },
+      assert.deepEqual(alone.additionalContext?.["mcp_app_todos_list_todos_item-1"], {
+        kind: "untrusted",
+        value: "Filtered to overdue",
       });
+      assert.include(alone.additionalContext?.hyakki_code?.value, "code find");
       const withHyakki = yield* CodexAdapterV2.buildCodexTurnStartParams({
         nativeThreadId: "native-app-context",
         codexInput: [{ type: "text", text: "what's on my list?" }],
