@@ -825,6 +825,7 @@ function UsageOverview({
             daily={merged.daily}
             hours={hours}
             hourly={merged.hourly}
+            prowlSavings={merged.prowlSavings}
             metric={metric}
             referenceTime={shownWindow.untilTime}
             resolution={shownHourly ? "hour" : "day"}
@@ -839,6 +840,13 @@ function UsageOverview({
           <T>Totals</T>
         </h2>
         <dl className="grid grid-cols-2 gap-x-6 gap-y-4 py-1 md:grid-cols-5">
+          {metric === "tokens" && merged.prowlSavings.length > 0 ? (
+            <Metric
+              loading={loadingPartial}
+              label={gt("Estimated Prowl savings")}
+              value={formatTokens(merged.estimatedProwlTokens)}
+            />
+          ) : null}
           <Metric
             loading={loadingPartial}
             label={gt("Processed tokens")}

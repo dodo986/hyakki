@@ -335,6 +335,7 @@ const layerBackground = BackgroundPolicy.layer.pipe(
 );
 
 const layerUsage = UsageService.layer.pipe(
+  Layer.provide(ProwlSavings.layer),
   Layer.provide(
     Layer.mergeAll(
       AntigravityUsage.layer,

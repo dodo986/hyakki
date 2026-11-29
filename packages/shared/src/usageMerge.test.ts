@@ -10,7 +10,12 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 
-import { isModelCostUnknown, mergeUsage, type EnvironmentUsage } from "./usageMerge.ts";
+import {
+  filterProwlSavingsByProvider,
+  isModelCostUnknown,
+  mergeUsage,
+  type EnvironmentUsage,
+} from "./usageMerge.ts";
 
 const decodeSummary = Schema.decodeUnknownSync(UsageSummary);
 
@@ -82,6 +87,106 @@ function environment(id: string, usageSummary: UsageSummary): EnvironmentUsage {
 }
 
 describe("mergeUsage", () => {
+  it("does not present partial provider-filtered savings when provider attribution is unknown", () => {
+    const savings = [
+      { day: "2026-08-07" as UsageDay, estimatedTokens: 10 },
+      { day: "2026-08-07" as UsageDay, estimatedTokens: 20, provider: "pi" as const },
+      { day: "2026-08-07" as UsageDay, estimatedTokens: 30, provider: "codex" as const },
+    ];
+    expect(filterProwlSavingsByProvider(savings, new Set())).toEqual(savings);
+    expect(filterProwlSavingsByProvider(savings, new Set(["codex"]))).toBeUndefined();
+    expect(filterProwlSavingsByProvider(savings, new Set(["pi"]))).toBeUndefined();
+    expect(filterProwlSavingsByProvider(savings.slice(1), new Set(["codex"]))).toEqual([
+      savings[1],
+    ]);
+    const merged = mergeUsage(
+      [
+        environment("one", {
+          ...summary([], []),
+          prowlSavings: filterProwlSavingsByProvider(savings.slice(1), new Set(["codex"]))!,
+        }),
+      ],
+      USAGE_CONTRACT_VERSION,
+    );
+    expect(merged.estimatedProwlTokens).toBe(20);
+  });
+  it("keeps estimated Prowl savings separate from processed tokens", () => {
+    const first = summary([bucket()], [{ provider: "claude", hostId: "one", homePath: "/one" }]);
+    const second = summary([], []);
+    const merged = mergeUsage(
+      [
+        environment("one", {
+          ...first,
+          prowlSavings: [{ day: "2026-08-07" as UsageDay, estimatedTokens: 50 }],
+        }),
+        environment("two", {
+          ...second,
+          prowlSavings: [{ day: "2026-08-07" as UsageDay, estimatedTokens: 20 }],
+        }),
+      ],
+      USAGE_CONTRACT_VERSION,
+    );
+    expect(merged.estimatedProwlTokens).toBe(70);
+    expect(merged.prowlSavings).toEqual([{ day: "2026-08-07", estimatedTokens: 70 }]);
+    expect(merged.totalTokens).toBe(1160);
+  });
+  it("does not present a partial savings total when an environment is unavailable", () => {
+    for (const modelFilter of [undefined, { include: [{ model: "one" }] }]) {
+      const merged = mergeUsage(
+        [
+          environment("one", {
+            ...summary([], []),
+            ...(modelFilter === undefined ? {} : { modelFilter }),
+            prowlSavings: [{ day: "2026-08-07" as UsageDay, estimatedTokens: 50 }],
+          }),
+          environment("two", {
+            ...summary([], []),
+            ...(modelFilter === undefined ? {} : { modelFilter }),
+          }),
+        ],
+        USAGE_CONTRACT_VERSION,
+      );
+      expect(merged.prowlSavings).toEqual([]);
+    }
+  });
+  it("does not present savings from only the environments that answered or matched the contract", () => {
+    const reporting = environment("one", {
+      ...summary([], []),
+      prowlSavings: [{ day: "2026-08-07" as UsageDay, estimatedTokens: 50 }],
+    });
+    const missing = mergeUsage([reporting], USAGE_CONTRACT_VERSION, true);
+    expect(missing.prowlSavings).toEqual([]);
+    expect(missing.estimatedProwlTokens).toBe(0);
+    const incompatible = environment("two", summary([], [], USAGE_CONTRACT_VERSION + 1));
+    const mismatch = mergeUsage([reporting, incompatible], USAGE_CONTRACT_VERSION);
+    expect(mismatch.prowlSavings).toEqual([]);
+    expect(mismatch.estimatedProwlTokens).toBe(0);
+    expect(mismatch.contractMismatches).toHaveLength(1);
+  });
+  it("merges hourly savings across local midnight even from older servers", () => {
+    const merged = mergeUsage(
+      [
+        environment("one", {
+          ...summary([], []),
+          prowlSavings: [
+            {
+              day: "2026-08-07" as UsageDay,
+              hourStart: "2026-08-08T03:30:00.000Z",
+              estimatedTokens: 10,
+            },
+            {
+              day: "2026-08-08" as UsageDay,
+              hourStart: "2026-08-08T03:30:00.000Z",
+              estimatedTokens: 20,
+            },
+          ],
+        }),
+      ],
+      USAGE_CONTRACT_VERSION,
+    );
+    expect(merged.prowlSavings).toHaveLength(1);
+    expect(merged.prowlSavings[0]?.estimatedTokens).toBe(30);
+  });
   it("counts a Cursor account once across servers while retaining each server's other providers", () => {
     const account = {
       provider: "cursor" as const,

@@ -14,7 +14,12 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { msg } from "gt-react";
 import { useState } from "react";
 
-import { mergeUsage, type EnvironmentUsage, type MergedUsage } from "@hyakki/shared/usageMerge";
+import {
+  filterProwlSavingsByProvider,
+  mergeUsage,
+  type EnvironmentUsage,
+  type MergedUsage,
+} from "@hyakki/shared/usageMerge";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentPresentations } from "./presentation";
 import { serverEnvironment } from "./server";
@@ -104,11 +109,15 @@ export function mergeAnsweredUsage(
             summary:
               keepBucket === undefined
                 ? summary
-                : { ...summary, buckets: summary.buckets.filter(keepBucket) },
+                : { ...summary, buckets: summary.buckets.filter(keepBucket), prowlSavings: [] },
           },
         ],
   );
-  return mergeUsage(answered, USAGE_CONTRACT_VERSION);
+  return mergeUsage(
+    answered,
+    USAGE_CONTRACT_VERSION,
+    environments.some((environment) => environment.summary === null),
+  );
 }
 
 const NO_HIDDEN_PROVIDERS: ReadonlySet<UsageProviderKind> = new Set();
@@ -125,6 +134,14 @@ function withoutProviders(
           ...environment,
           summary: {
             ...environment.summary,
+            ...(environment.summary.prowlSavings === undefined
+              ? {}
+              : {
+                  prowlSavings: filterProwlSavingsByProvider(
+                    environment.summary.prowlSavings,
+                    hiddenProviders,
+                  ),
+                }),
             buckets: environment.summary.buckets.filter(
               (bucket) => !hiddenProviders.has(bucket.provider),
             ),

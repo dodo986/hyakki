@@ -6,6 +6,7 @@ import {
   type UsageSource,
   type UsageSourceFingerprint,
   type UsageSummary,
+  type UsageProwlSavingsBucket,
   type UsageTokenTotals,
 } from "@hyakki/contracts";
 
@@ -13,6 +14,15 @@ export interface EnvironmentUsage {
   readonly environmentId: EnvironmentId;
   readonly label: string;
   readonly summary: UsageSummary;
+}
+
+export function filterProwlSavingsByProvider(
+  buckets: readonly UsageProwlSavingsBucket[],
+  hiddenProviders: ReadonlySet<UsageProviderKind>,
+): readonly UsageProwlSavingsBucket[] | undefined {
+  if (hiddenProviders.size === 0) return buckets;
+  if (buckets.some((bucket) => bucket.provider === undefined)) return undefined;
+  return buckets.filter((bucket) => !hiddenProviders.has(bucket.provider!));
 }
 
 export interface ProviderTotals {
@@ -87,6 +97,8 @@ export interface UsageContractMismatch {
 }
 
 export interface MergedUsage {
+  readonly prowlSavings: readonly UsageProwlSavingsBucket[];
+  readonly estimatedProwlTokens: number;
   readonly costUsd: number;
   readonly uncachedInputTokens: number;
   readonly cachedInputTokens: number;
@@ -300,6 +312,8 @@ export function isCompatibleUsageContractVersion(version: number, expected: numb
 }
 
 const EMPTY_MERGED: MergedUsage = {
+  prowlSavings: [],
+  estimatedProwlTokens: 0,
   costUsd: 0,
   uncachedInputTokens: 0,
   cachedInputTokens: 0,
@@ -329,6 +343,7 @@ const EMPTY_MERGED: MergedUsage = {
 export function mergeUsage(
   environments: readonly EnvironmentUsage[],
   expectedContractVersion: number,
+  hasUnreportedEnvironments = false,
 ): MergedUsage {
   if (environments.length === 0) return EMPTY_MERGED;
 
@@ -356,6 +371,23 @@ export function mergeUsage(
       environment.summary.sources.map((source) => source.fingerprint),
     ),
   );
+  const savingsByPeriod = new Map<string, UsageProwlSavingsBucket>();
+  const savingsUnavailable =
+    hasUnreportedEnvironments ||
+    contractMismatches.length > 0 ||
+    current.some((environment) => environment.summary.prowlSavings === undefined);
+  for (const environment of savingsUnavailable ? [] : current) {
+    for (const bucket of environment.summary.prowlSavings ?? []) {
+      const key = bucket.hourStart === undefined ? `day:${bucket.day}` : `hour:${bucket.hourStart}`;
+      const previous = savingsByPeriod.get(key);
+      savingsByPeriod.set(key, {
+        day: bucket.day,
+        ...(bucket.hourStart === undefined ? {} : { hourStart: bucket.hourStart }),
+        estimatedTokens: (previous?.estimatedTokens ?? 0) + bucket.estimatedTokens,
+      });
+    }
+  }
+  const prowlSavings = [...savingsByPeriod.values()];
   const {
     ownerScanByFingerprint,
     supplementalBucketsByEnvironment,
@@ -582,6 +614,8 @@ export function mergeUsage(
   );
 
   return {
+    prowlSavings,
+    estimatedProwlTokens: prowlSavings.reduce((sum, bucket) => sum + bucket.estimatedTokens, 0),
     costUsd,
     uncachedInputTokens,
     cachedInputTokens,
