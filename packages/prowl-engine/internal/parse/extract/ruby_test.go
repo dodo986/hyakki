@@ -2,6 +2,26 @@ package extract
 
 import "testing"
 
+func TestRubySingletonMethodOwners(t *testing.T) {
+	src := "class First\n def self.shared; end\n def Other.foreign; end\nend\nclass Second\n def self.shared; end\nend\n"
+	r := mustExtract(t, "ruby", src)
+	var owners []string
+	for _, symbol := range r.Symbols {
+		if symbol.Name == "shared" {
+			owners = append(owners, symbol.Parent)
+			if symbol.ParentOffset == 0 || symbol.NameOffset == 0 {
+				t.Errorf("missing offsets: %+v", symbol)
+			}
+		}
+		if symbol.Name == "foreign" && symbol.Parent == "First" {
+			t.Errorf("explicit receiver must not be attributed to lexical class: %+v", symbol)
+		}
+	}
+	if len(owners) != 2 || owners[0] != "First" || owners[1] != "Second" {
+		t.Fatalf("owners: %v", owners)
+	}
+}
+
 func TestRubyRequireOnlyLiteralCalls(t *testing.T) {
 	src := "require_relative 'local'\nrequire_relative \"#{dynamic}/partial\"\nother.require_relative 'foreign'\n"
 	r := mustExtract(t, "ruby", src)

@@ -33,7 +33,7 @@ func (rubyExtractor) Extract(src []byte) (Result, error) {
 				end, cx, sig = endLine(d), complexity(d, "ruby"), signatureOf(d, src)
 			}
 			symbol := Symbol{Name: n.Content(src), Kind: "method", Signature: sig, StartLine: line(n), EndLine: end, Complexity: cx, NameOffset: int(n.StartByte()) + 1}
-			if d := n.Parent(); d.Type() == "method" {
+			if d := n.Parent(); d.Type() == "method" || (d.Type() == "singleton_method" && d.NamedChildCount() > 0 && d.NamedChild(0).Type() == "self") {
 				for parent := d.Parent(); !parent.IsNull(); parent = parent.Parent() {
 					switch parent.Type() {
 					case "method", "singleton_method", "lambda", "block":
