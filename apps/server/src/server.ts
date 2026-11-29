@@ -248,6 +248,11 @@ import * as ProjectionStoreV2 from "./orchestration-v2/ProjectionStore.ts";
 import { makePersistedServerRuntimeState } from "./serverRuntimeState.ts";
 import { closeNonPrivateNetworkConnections, loopbackUrlHostForAddress } from "./startupAccess.ts";
 import * as OrchestrationHttp from "./orchestration-v2/http.ts";
+import * as ProwlService from "./prowl/ProwlService.ts";
+import * as ProwlEngine from "./prowl/ProwlEngine.ts";
+import * as ProwlSavings from "./prowl/ProwlSavings.ts";
+import * as ProwlRunCapabilities from "./prowl/ProwlRunCapabilities.ts";
+import * as ProwlHttp from "./prowl/http.ts";
 import * as ProjectHttp from "./project/http.ts";
 import * as NetService from "@hyakki/shared/Net";
 import * as RelayClient from "@hyakki/shared/relayClient";
@@ -907,6 +912,13 @@ const layerMakeRoutes = Layer.mergeAll(
       Layer.provide(PeerClientPairingHttp.layer.pipe(Layer.provide(PeerClientPairing.layerIssuer))),
       Layer.provide(CloudHttp.layer),
       Layer.provide(OrchestrationHttp.layer),
+      Layer.provide(
+        ProwlHttp.layer.pipe(
+          Layer.provide(ProwlService.layer),
+          Layer.provide(ProwlEngine.layerLive),
+          Layer.provide(ProwlSavings.layer),
+        ),
+      ),
       Layer.provide(PullRequestHttp.layer),
       Layer.provide(ProjectHttp.layer),
       Layer.provide(speechHttpApiLayer),
@@ -1441,6 +1453,7 @@ const layerMakeServer = Layer.unwrap(
     return layerServerApplication.pipe(
       Layer.provide(CloudLink.layer.pipe(Layer.provideMerge(ConnectReachability.layer))),
       Layer.provideMerge(layerRuntimeServices),
+      ProwlRunCapabilities.provideShared,
       Layer.provideMerge(
         McpSessionRegistry.layer.pipe(
           Layer.provide(ServerEnvironment.layer.pipe(Layer.provide(ServerSecretStore.layer))),

@@ -16,6 +16,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as DocumentText from "./DocumentText.ts";
 import * as ModelManifest from "./ModelManifest.ts";
 import * as ProviderCredentialStore from "./ProviderCredentialStore.ts";
+import * as ProwlRunCapabilities from "../prowl/ProwlRunCapabilities.ts";
 
 export const layer = Layer.effect(
   ProviderHost.ProviderHost,
@@ -26,6 +27,9 @@ export const layer = Layer.effect(
     const secrets = yield* ServerSecretStore.ServerSecretStore;
     const digest = yield* Digest.Digest;
     const fileSystem = yield* FileSystem.FileSystem;
+    const prowlCapabilities = yield* Effect.serviceOption(
+      ProwlRunCapabilities.ProwlRunCapabilities,
+    );
     // Optional so standalone provider layers in tests probe at once.
     const lifecycleEvents = yield* Effect.serviceOption(
       ServerLifecycleEvents.ServerLifecycleEvents,
@@ -73,6 +77,34 @@ export const layer = Layer.effect(
         },
         Effect.provideService(FileSystem.FileSystem, fileSystem),
       ),
+      ...Option.match(prowlCapabilities, {
+        onNone: () => ({}),
+        onSome: (capabilities) => ({
+          issueProwlRunCapability: Effect.fn("ProviderHost.issueProwlRunCapability")(
+            function* (identity) {
+              const token = yield* capabilities.issue(identity);
+              const path = yield* fileSystem
+                .makeTempFile({ directory: config.stateDir, prefix: "prowl-run-" })
+                .pipe(
+                  Effect.tap((path) =>
+                    fileSystem.chmod(path, 0o600).pipe(
+                      Effect.andThen(fileSystem.writeFileString(path, token, { mode: 0o600 })),
+                      Effect.onError(() => fileSystem.remove(path).pipe(Effect.ignore)),
+                    ),
+                  ),
+                  Effect.catch(() => capabilities.revoke(token).pipe(Effect.as(undefined))),
+                );
+              if (path === undefined) return undefined;
+              return {
+                path,
+                revoke: capabilities
+                  .revoke(token)
+                  .pipe(Effect.andThen(fileSystem.remove(path).pipe(Effect.ignore))),
+              };
+            },
+          ),
+        }),
+      }),
       credentials: Effect.fn("ProviderHost.credentials")(function (namespace, bindingId) {
         return ProviderCredentialStore.make(namespace, bindingId).pipe(
           Effect.map((store) => ({

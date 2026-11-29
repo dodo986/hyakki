@@ -50,6 +50,8 @@ import {
 import {
   DpopFailureReason,
   AuthSessionId,
+  NonNegativeInt,
+  PositiveInt,
   ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
@@ -101,6 +103,11 @@ import {
 const OptionalBearerHeaders = Schema.Struct({
   authorization: Schema.optionalKey(Schema.String),
   dpop: Schema.optionalKey(Schema.String),
+});
+
+const CodeQueryHeaders = Schema.Struct({
+  ...OptionalBearerHeaders.fields,
+  "hyakki-prowl-run-token": Schema.optionalKey(Schema.String),
 });
 
 const OrchestrationProtocolHeaders = Schema.Struct({
@@ -762,6 +769,77 @@ export const EnvironmentOrchestrationThreadHistoryQuery = Schema.Struct({
   compactIds: Schema.optionalKey(Schema.String),
 });
 
+export const CodeOperation = Schema.Literals([
+  "folders",
+  "search",
+  "find",
+  "definition",
+  "references",
+  "outline",
+  "callers",
+  "callees",
+  "impact",
+  "changed",
+  "wip",
+  "doctor",
+  "entrypoints",
+  "tests",
+  "knowledge-list",
+  "knowledge-lint",
+  "knowledge-proposals",
+  "knowledge-proposal-show",
+  "knowledge-show",
+  "context",
+  "review-plan",
+  "review-unit",
+  "overview",
+  "status",
+]);
+export type CodeOperation = typeof CodeOperation.Type;
+
+export const CodeReferenceMaxOffset = Number.MAX_SAFE_INTEGER - 200;
+export const CodeReferenceOffset = NonNegativeInt.check(
+  Schema.isLessThanOrEqualTo(CodeReferenceMaxOffset),
+);
+
+export const CodeCargoPackageFeatures = Schema.Record(
+  Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4096)),
+  Schema.Array(TrimmedNonEmptyString.check(Schema.isMaxLength(128))).check(Schema.isMaxLength(256)),
+).check(Schema.isMaxProperties(256));
+
+export const CodeRustCfg = Schema.Array(
+  TrimmedNonEmptyString.check(Schema.isMaxLength(1024)),
+).check(Schema.isMaxLength(1024));
+
+export const EnvironmentCodeQuery = Schema.Struct({
+  threadId: ThreadId,
+  operation: CodeOperation,
+  reference_cursor: Schema.optional(
+    Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(8192)),
+  ),
+  reference_generation: Schema.optional(Schema.String.check(Schema.isMaxLength(128))),
+  reference_offset: Schema.optional(CodeReferenceOffset),
+  reference_limit: Schema.optional(PositiveInt.check(Schema.isLessThanOrEqualTo(200))),
+  cargo_package_features: Schema.optional(CodeCargoPackageFeatures),
+  rust_cfg: Schema.optional(CodeRustCfg),
+  cargo_features: Schema.optional(
+    Schema.Array(TrimmedNonEmptyString.check(Schema.isMaxLength(128))).check(
+      Schema.isMaxLength(256),
+    ),
+  ),
+  query: Schema.String.check(Schema.isMaxLength(4000)),
+  folder: Schema.optional(TrimmedNonEmptyString),
+  review: Schema.optional(
+    Schema.Struct({
+      commit: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(1000))),
+      base: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(1000))),
+      head: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(1000))),
+    }),
+  ),
+});
+
+export const EnvironmentCodeQueryResult = Schema.Struct({ result: Schema.Json });
+
 const EnvironmentOrchestrationThreadHistoryErrors = [
   EnvironmentRequestInvalidError,
   EnvironmentScopeRequiredError,
@@ -810,6 +888,98 @@ class EnvironmentOrchestrationHttpApi extends HttpApiGroup.make("orchestration")
       query: EnvironmentOrchestrationThreadHistoryQuery,
       success: OrchestrationV2ThreadHistoryPage,
       error: EnvironmentOrchestrationThreadHistoryErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  ) {}
+
+export class EnvironmentCodeReportBodyLimit extends HttpApiMiddleware.Service<EnvironmentCodeReportBodyLimit>()(
+  "EnvironmentCodeReportBodyLimit",
+  { error: EnvironmentRequestInvalidError },
+) {}
+
+export class EnvironmentCodeRequestError extends Schema.TaggedError<EnvironmentCodeRequestError>()(
+  "EnvironmentCodeRequestError",
+  { detail: Schema.String },
+  { httpApiStatus: 400 },
+) {
+  [HttpServerRespondable.symbol]() {
+    return HttpServerResponse.schemaJson(EnvironmentCodeRequestError)(this, { status: 400 });
+  }
+
+  override get message(): string {
+    return this.detail;
+  }
+}
+
+class EnvironmentCodeHttpApi extends HttpApiGroup.make("code")
+  .add(
+    HttpApiEndpoint.post("query", "/api/code/query", {
+      headers: CodeQueryHeaders,
+      payload: EnvironmentCodeQuery,
+      success: EnvironmentCodeQueryResult,
+      error: [
+        EnvironmentRequestInvalidError,
+        EnvironmentCodeRequestError,
+        EnvironmentScopeRequiredError,
+        EnvironmentInternalError,
+      ],
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("reviewCheck", "/api/code/review-check", {
+      headers: OptionalBearerHeaders,
+      payload: Schema.Struct({
+        threadId: ThreadId,
+        reviewId: TrimmedNonEmptyString,
+        report: Schema.Json,
+        folder: Schema.optional(TrimmedNonEmptyString),
+      }),
+      success: EnvironmentCodeQueryResult,
+      error: [
+        EnvironmentRequestInvalidError,
+        EnvironmentCodeRequestError,
+        EnvironmentScopeRequiredError,
+        EnvironmentInternalError,
+      ],
+    })
+      .middleware(EnvironmentCodeReportBodyLimit)
+      .middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("knowledgePropose", "/api/code/knowledge-propose", {
+      headers: OptionalBearerHeaders,
+      payload: Schema.Struct({
+        threadId: ThreadId,
+        folder: Schema.optional(TrimmedNonEmptyString),
+        target: TrimmedNonEmptyString,
+        candidate: Schema.String.check(Schema.isMaxLength(48 * 1024)),
+      }),
+      success: EnvironmentCodeQueryResult,
+      error: [
+        EnvironmentRequestInvalidError,
+        EnvironmentCodeRequestError,
+        EnvironmentScopeRequiredError,
+        EnvironmentInternalError,
+      ],
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("knowledgeDecide", "/api/code/knowledge-decide", {
+      headers: OptionalBearerHeaders,
+      payload: Schema.Struct({
+        threadId: ThreadId,
+        folder: Schema.optional(TrimmedNonEmptyString),
+        id: TrimmedNonEmptyString,
+        action: Schema.Literals(["accept", "reject"]),
+        version: TrimmedNonEmptyString,
+        idempotencyKey: TrimmedNonEmptyString,
+      }),
+      success: EnvironmentCodeQueryResult,
+      error: [
+        EnvironmentRequestInvalidError,
+        EnvironmentCodeRequestError,
+        EnvironmentScopeRequiredError,
+        EnvironmentInternalError,
+      ],
     }).middleware(EnvironmentAuthenticatedAuth),
   ) {}
 
@@ -1104,6 +1274,7 @@ export class EnvironmentHttpApi extends HttpApi.make("environment")
   .add(EnvironmentAuthHttpApi)
   .add(EnvironmentMcpOAuthHttpApi)
   .add(EnvironmentOrchestrationHttpApi)
+  .add(EnvironmentCodeHttpApi)
   .add(EnvironmentPullRequestsHttpApi)
   .add(EnvironmentProjectsHttpApi)
   .add(EnvironmentVoiceHttpApi)

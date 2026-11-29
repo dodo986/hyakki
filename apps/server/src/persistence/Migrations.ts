@@ -256,6 +256,20 @@ const migrationEntries = [
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
 
+const legacyProwlMigrationNames = new Map<number, string>([
+  [121, "ProwlSavings"],
+  [123, "ProwlSavingsAttribution"],
+  [124, "ProwlSavingsProvider"],
+]);
+
+export function reservedProwlMigrationConflicts(
+  manifest: ReadonlyArray<readonly [number, string]>,
+): string[] {
+  return manifest.flatMap(([id, name]) =>
+    legacyProwlMigrationNames.has(id) ? [`${id}_${name}`] : [],
+  );
+}
+
 const makeMigrationLoader = (throughId?: number) =>
   Migrator.fromRecord(
     Object.fromEntries(
@@ -270,10 +284,11 @@ const FIRST_V2_MIGRATION_ID = 55;
 export function skippedV2Migrations(
   recorded: ReadonlyArray<{ readonly id: number; readonly name: string }>,
   throughId?: number,
+  manifest: ReadonlyArray<readonly [number, string]> = migrationManifest,
 ): string[] {
   const latestRecordedId = Math.max(0, ...recorded.map((row) => row.id));
   const recordedNames = new Map(recorded.map((row) => [row.id, row.name]));
-  return migrationManifest.flatMap(([id, name]) => {
+  return manifest.flatMap(([id, name]) => {
     if (
       id < FIRST_V2_MIGRATION_ID ||
       id > latestRecordedId ||
@@ -338,6 +353,13 @@ export interface RunMigrationsOptions {
 export const runMigrations = Effect.fn("runMigrations")(function* ({
   toMigrationInclusive,
 }: RunMigrationsOptions = {}) {
+  const reserved = reservedProwlMigrationConflicts(migrationManifest);
+  if (reserved.length > 0) {
+    return yield* new Migrator.MigrationError({
+      kind: "BadState",
+      message: `Migration IDs 121, 123 and 124 are reserved for legacy Prowl histories: ${reserved.join(", ")}. Allocate new IDs above 124.`,
+    });
+  }
   const progress = yield* Effect.serviceOption(DatabaseMigrationProgress.DatabaseMigrationProgress);
   // The desktop waits past its readiness budget until the finished line follows this one.
   const hasPending = yield* hasPendingMigrations();
@@ -400,6 +422,7 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
   const divergent = recorded.flatMap((row) => {
     const expected = manifestNames.get(row.migration_id);
     if (expected === undefined) {
+      if (legacyProwlMigrationNames.get(row.migration_id) === row.name) return [];
       return [`${row.migration_id}:${row.name} (unknown to this build)`];
     }
     return expected === row.name
