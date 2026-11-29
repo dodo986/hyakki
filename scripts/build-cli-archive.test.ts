@@ -9,7 +9,11 @@ import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-import { awaitCliNotarization, signMacArchiveContents } from "./build-cli-archive.ts";
+import {
+  awaitCliNotarization,
+  checkCliLinuxGlibc,
+  signMacArchiveContents,
+} from "./build-cli-archive.ts";
 import { stageRepositoryNotices } from "./lib/repository-notices.ts";
 
 const signedEnv = {
@@ -74,6 +78,18 @@ const notarySubcommands = (calls: ReadonlyArray<ReadonlyArray<string>>) =>
   calls.filter((argv) => argv[1] === "notarytool").map((argv) => argv.slice(2));
 
 it.layer(NodeServices.layer)("build-cli-archive", (it) => {
+  it.effect("rejects malformed ELF files anywhere in the staged Linux payload", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const content = yield* makeContent();
+      const nested = path.join(content.contentDir, "resource-monitor");
+      yield* fs.makeDirectory(nested);
+      yield* fs.writeFile(path.join(nested, "helper"), new Uint8Array([0x7f, 0x45, 0x4c, 0x46]));
+      const error = yield* Effect.flip(checkCliLinuxGlibc(content.contentDir));
+      assert.include(error.message, "helper");
+    }).pipe(Effect.scoped),
+  );
   it.effect("stages the original license and source notice without rewriting them", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

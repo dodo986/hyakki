@@ -34,6 +34,7 @@ import { stageRepositoryNotices } from "./lib/repository-notices.ts";
 import { signWithJsign } from "./lib/windows-jsign.ts";
 import { windowsSystemTar } from "./lib/windows-tar.ts";
 import { resolveCatalogDependencies } from "./lib/resolve-catalog.ts";
+import { scanGlibcNeeds } from "./linux-glibc.ts";
 
 const BuildPlatform = Schema.Literals(["mac", "linux", "win"]);
 const BuildArch = Schema.Literals(["arm64", "x64"]);
@@ -91,6 +92,22 @@ export class CliArchiveInputMissingError extends Schema.TaggedError<CliArchiveIn
     return `Missing ${this.inputPath}. ${this.hint}`;
   }
 }
+
+export class CliArchiveGlibcError extends Schema.TaggedError<CliArchiveGlibcError>()(
+  "CliArchiveGlibcError",
+  { cause: Schema.Defect() },
+) {
+  override get message(): string {
+    return `Linux archive glibc validation failed: ${String(this.cause)}`;
+  }
+}
+
+export const checkCliLinuxGlibc = Effect.fn("checkCliLinuxGlibc")((contentDir: string) =>
+  Effect.tryPromise({
+    try: () => scanGlibcNeeds(contentDir),
+    catch: (cause) => new CliArchiveGlibcError({ cause }),
+  }),
+);
 
 export function cliArchivePlatformKey(platform: BuildPlatform, arch: BuildArch): string {
   const nodePlatform = platform === "mac" ? "darwin" : platform === "win" ? "win32" : "linux";
@@ -661,6 +678,7 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
   const executablePath = path.join(contentDir, executableName);
   if (input.platform === "linux") {
     yield* bundleLinuxLibatomic({ repoRoot, contentDir, executablePath });
+    yield* checkCliLinuxGlibc(contentDir);
   }
   // TEMPORARY one-time Node fix. Remove when fixed: https://github.com/nodejs/node/issues/67048
   if (input.platform === "linux" && input.arch === "arm64") {
