@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as PlatformError from "effect/PlatformError";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -12,6 +13,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import {
   awaitCliNotarization,
   checkCliLinuxGlibc,
+  checkLinuxArchiveTools,
   signMacArchiveContents,
 } from "./build-cli-archive.ts";
 import { stageRepositoryNotices } from "./lib/repository-notices.ts";
@@ -78,6 +80,50 @@ const notarySubcommands = (calls: ReadonlyArray<ReadonlyArray<string>>) =>
   calls.filter((argv) => argv[1] === "notarytool").map((argv) => argv.slice(2));
 
 it.layer(NodeServices.layer)("build-cli-archive", (it) => {
+  it.effect("reports a missing Linux archive tool before staging", () =>
+    Effect.gen(function* () {
+      const spawner = ChildProcessSpawner.make(() =>
+        Effect.fail(
+          PlatformError.systemError({ _tag: "NotFound", module: "ChildProcess", method: "spawn" }),
+        ),
+      );
+      const error = yield* Effect.flip(
+        checkLinuxArchiveTools().pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        ),
+      );
+      assert.equal(error.inputPath, "dpkg-query");
+      assert.include(error.hint, "Ubuntu 24.04");
+    }),
+  );
+
+  it.effect("rejects a Linux archive tool that exits unsuccessfully", () =>
+    Effect.gen(function* () {
+      const spawner = ChildProcessSpawner.make(() =>
+        Effect.succeed(
+          ChildProcessSpawner.makeHandle({
+            pid: ChildProcessSpawner.ProcessId(1),
+            exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(1)),
+            isRunning: Effect.succeed(false),
+            kill: () => Effect.void,
+            unref: Effect.succeed(Effect.void),
+            stdin: Sink.drain,
+            stdout: Stream.empty,
+            stderr: Stream.empty,
+            all: Stream.empty,
+            getInputFd: () => Sink.drain,
+            getOutputFd: () => Stream.empty,
+          }),
+        ),
+      );
+      const error = yield* Effect.flip(
+        checkLinuxArchiveTools().pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        ),
+      );
+      assert.equal(error.inputPath, "dpkg-query");
+    }),
+  );
   it.effect("rejects malformed ELF files anywhere in the staged Linux payload", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

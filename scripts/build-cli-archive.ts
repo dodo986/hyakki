@@ -280,6 +280,23 @@ const stageWebClient = Effect.fn("stageWebClient")(function* (source: string, ta
   }
 });
 
+export const checkLinuxArchiveTools = Effect.fn("checkLinuxArchiveTools")(function* () {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  for (const command of ["dpkg-query", "patchelf"]) {
+    const available = yield* spawner.spawn(ChildProcess.make(command, ["--version"])).pipe(
+      Effect.flatMap((child) => child.exitCode),
+      Effect.map((exitCode) => Number(exitCode) === 0),
+      Effect.orElseSucceed(() => false),
+    );
+    if (!available) {
+      return yield* new CliArchiveInputMissingError({
+        inputPath: command,
+        hint: "Build Linux release archives in Ubuntu 24.04 with dpkg-query and patchelf installed, so the bundled libatomic has the expected baseline and package source attribution.",
+      });
+    }
+  }
+});
+
 /** Node links libatomic.so.1, which Ubuntu server and container images lack, so hyakki carries its own. */
 const bundleLinuxLibatomic = Effect.fn("bundleLinuxLibatomic")(function* (input: {
   readonly repoRoot: string;
@@ -649,6 +666,8 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
     resourceMonitorDir,
     "Build the resource monitor or pass --resource-monitor-dir.",
   );
+
+  if (input.platform === "linux") yield* checkLinuxArchiveTools();
 
   const stem = cliArchiveStem(input.version, input.platform, input.arch);
   const stageRoot = yield* fs.makeTempDirectoryScoped({ prefix: "hyakki-cli-archive-" });
