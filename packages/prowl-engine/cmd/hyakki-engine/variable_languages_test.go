@@ -11,6 +11,8 @@ import (
 func TestWorkerFindAdditionalLanguageValues(t *testing.T) {
 	for _, tc := range []struct{ lang, file, source, name, kind string }{
 		{"java", "A.java", "class A { static final int GLOBAL_LIMIT=73; }", "GLOBAL_LIMIT", "variable"},
+		{"java record component", "A.java", "record A(int GLOBAL_LIMIT) {}", "GLOBAL_LIMIT", "variable"},
+		{"java record varargs", "A.java", "record A(int... GLOBAL_LIMIT) {}", "GLOBAL_LIMIT", "variable"},
 		{"kotlin", "a.kt", "const val GLOBAL_LIMIT=73", "GLOBAL_LIMIT", "variable"},
 		{"php", "a.php", "<?php const GLOBAL_LIMIT=73;", "GLOBAL_LIMIT", "variable"},
 		{"ruby", "a.rb", "GLOBAL_LIMIT=73", "GLOBAL_LIMIT", "variable"},

@@ -185,3 +185,39 @@ func TestVersionChangeForcesReindex(t *testing.T) {
 		t.Fatalf("version change should force reparse: parsed=%d skipped=%d, want 1/0", sum.Parsed, sum.Skipped)
 	}
 }
+
+func TestWorkerUpgradeIndexesExistingJavaRecordComponents(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "Point.java"), []byte("record Point(int x, int... samples) {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := openStore(t)
+	if _, err := Index(s, dir, nil); err != nil {
+		t.Fatal(err)
+	}
+	fileID, err := s.FileID("Point.java")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Simulate the old extractor's incomplete graph while keeping its file hash.
+	if err := s.ReplaceFileGraph(fileID, nil, nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if sum, err := Index(s, dir, nil); err != nil || sum.Skipped != 1 {
+		t.Fatalf("unchanged worker should skip file: %+v, %v", sum, err)
+	}
+	if hits, err := s.SymbolsByName("x", 10); err != nil || len(hits) != 0 {
+		t.Fatalf("expected old graph without component: %+v, %v", hits, err)
+	}
+	if err := s.SetMeta("index_version", "older-build"); err != nil {
+		t.Fatal(err)
+	}
+	if sum, err := Index(s, dir, nil); err != nil || sum.Parsed != 1 || sum.Skipped != 0 {
+		t.Fatalf("upgraded worker should reparse file: %+v, %v", sum, err)
+	}
+	for _, name := range []string{"x", "samples"} {
+		if hits, err := s.SymbolsByOwnerAndName("Point", name, ".", 10); err != nil || len(hits) != 1 {
+			t.Errorf("component %s after upgrade: %+v, %v", name, hits, err)
+		}
+	}
+}

@@ -16,6 +16,8 @@ const javaSCM = `
 (constructor_declaration name: (identifier) @method.name) @method.def
 (compact_constructor_declaration name: (identifier) @method.name) @method.def
 (field_declaration (variable_declarator name: (identifier) @variable.name)) @variable.def
+(record_declaration parameters: (formal_parameters (formal_parameter name: (identifier) @variable.name) @variable.def))
+(record_declaration parameters: (formal_parameters (spread_parameter (variable_declarator name: (identifier) @variable.name)) @variable.def))
 (import_declaration (scoped_identifier) @import.path)
 `
 

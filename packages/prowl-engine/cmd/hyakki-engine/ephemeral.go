@@ -22,6 +22,7 @@ import (
 	"github.com/neur0map/prowl/internal/index"
 	"github.com/neur0map/prowl/internal/knowledge"
 	"github.com/neur0map/prowl/internal/knowledge/okfv01"
+	"github.com/neur0map/prowl/internal/parse/extract"
 	"github.com/neur0map/prowl/internal/query"
 	"github.com/neur0map/prowl/internal/review"
 	"github.com/neur0map/prowl/internal/store"
@@ -33,7 +34,7 @@ import (
 // caller must already be inside the desired filesystem sandbox.
 func runEphemeral(ctx context.Context, req request) (response, error) {
 	switch req.Operation {
-	case "find", "definition", "references", "search", "context", "outline", "callers", "callees", "impact", "entrypoints", "tests", "overview", "status", "changed", "wip", "knowledge-list", "knowledge-show", "knowledge-propose", "knowledge-proposals", "knowledge-proposal-show", "knowledge-decide", "review-plan", "review-unit", "review-check", "review-cleanup":
+	case "find", "definition", "references", "search", "context", "outline", "callers", "callees", "impact", "entrypoints", "tests", "overview", "status", "changed", "wip", "knowledge-list", "knowledge-show", "knowledge-lint", "knowledge-propose", "knowledge-proposals", "knowledge-proposal-show", "knowledge-decide", "review-plan", "review-unit", "review-check", "review-cleanup":
 	default:
 		return response{}, errors.New("operation requires persistent code intelligence state")
 	}
@@ -61,6 +62,9 @@ func runEphemeral(ctx context.Context, req request) (response, error) {
 			return response{}, err
 		}
 		return response{Result: json.RawMessage(`{"cleared":true}`)}, nil
+	}
+	if req.Operation == "knowledge-lint" {
+		return ephemeralKnowledgeLint(ctx, req, info)
 	}
 	if req.Operation == "knowledge-list" || req.Operation == "knowledge-show" {
 		return ephemeralKnowledge(ctx, req)
@@ -385,4 +389,42 @@ func ephemeralKnowledgeReview(ctx context.Context, req request) (response, error
 	}
 	result, err := json.Marshal(value)
 	return response{Result: result}, err
+}
+
+func ephemeralKnowledgeLint(ctx context.Context, req request, expected os.FileInfo) (response, error) {
+	workspace, err := os.OpenRoot(req.Root)
+	if err != nil {
+		return response{}, err
+	}
+	defer workspace.Close()
+	actual, err := workspace.Stat(".")
+	if err != nil {
+		return response{}, err
+	}
+	if !os.SameFile(actual, expected) {
+		return response{}, index.ErrSourcesChanged
+	}
+	bundle, err := workspace.OpenRoot(filepath.Join(".prowl", "knowledge"))
+	if os.IsNotExist(err) {
+		return response{Result: json.RawMessage(`[]`)}, nil
+	}
+	if err != nil {
+		return response{}, err
+	}
+	defer bundle.Close()
+	findings, err := knowledge.NewPinnedRepository(bundle, okfv01.Codec{}).LintPinned(ctx, workspace, extract.SymbolRange, knowledge.ListLimits{Documents: 1000, Entries: knowledge.MaxListEntries})
+	if err != nil {
+		return response{}, err
+	}
+	type entry struct {
+		Source string `json:"source"`
+		knowledge.Finding
+	}
+	result := make([]entry, 0, len(findings))
+	for _, finding := range findings {
+		finding.Message = strings.ReplaceAll(finding.Message, "run `prowl knowledge lint --repair` to update the anchor", "the anchor can be updated after review")
+		result = append(result, entry{Source: "project-local", Finding: finding})
+	}
+	data, err := json.Marshal(result)
+	return response{Result: data}, err
 }

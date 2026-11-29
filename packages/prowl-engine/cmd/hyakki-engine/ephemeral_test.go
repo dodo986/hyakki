@@ -189,3 +189,22 @@ func TestEphemeralWorkerProcessKeepsIndexInMemory(t *testing.T) {
 		}
 	}
 }
+
+func TestEphemeralKnowledgeLint(t *testing.T) {
+	root := t.TempDir()
+	empty, err := runEphemeral(context.Background(), request{Root: root, Operation: "knowledge-lint"})
+	if err != nil || string(empty.Result) != "[]" {
+		t.Fatalf("empty: %s %v", empty.Result, err)
+	}
+	bundle := filepath.Join(root, ".prowl", "knowledge")
+	if err := os.MkdirAll(bundle, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bundle, "broken.md"), []byte("---\ntitle: [broken\n---\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	result, err := runEphemeral(context.Background(), request{Root: root, Operation: "knowledge-lint"})
+	if err != nil || !bytes.Contains(result.Result, []byte("knowledge.invalid_document")) || !bytes.Contains(result.Result, []byte("project-local")) {
+		t.Fatalf("lint: %s %v", result.Result, err)
+	}
+}
