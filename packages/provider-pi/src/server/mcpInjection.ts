@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
 import type { McpProviderSessionConfig } from "@hyakki/provider-core/server/mcpSession";
+import { isProwlSessionEnvironment } from "@hyakki/provider-core/server/instanceEnvironment";
 import {
   PI_HYAKKI_MCP_EXTENSION_FILENAME,
   PI_HYAKKI_MCP_EXTENSION_SOURCE,
@@ -294,9 +295,24 @@ export function buildPiRpcLaunch(input: {
   }
   const environment = { ...input.environment };
   // MCP credentials belong to this Hyakki session; discard inherited server/parent credentials.
-  delete environment[HYAKKI_MCP_URL_ENV];
-  delete environment[HYAKKI_MCP_BEARER_ENV];
-  delete environment[HYAKKI_PI_MCP_EXTENSION_PATH_ENV];
+  for (const key of Object.keys(environment)) {
+    if (
+      isProwlSessionEnvironment(key) ||
+      [
+        HYAKKI_MCP_URL_ENV,
+        HYAKKI_MCP_BEARER_ENV,
+        HYAKKI_PI_MCP_EXTENSION_PATH_ENV,
+        HYAKKI_PI_RUNTIME_MODE_ENV,
+      ].includes(key.toUpperCase())
+    )
+      delete environment[key];
+    if (
+      key !== key.toUpperCase() &&
+      (key.toUpperCase() === "HYAKKI_THREAD_ID" || key.toUpperCase() === "HYAKKI_HOME") &&
+      environment[key.toUpperCase()] !== undefined
+    )
+      delete environment[key];
+  }
 
   return {
     args,

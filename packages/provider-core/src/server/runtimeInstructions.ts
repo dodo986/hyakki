@@ -31,6 +31,7 @@ export function buildRuntimeInstructions(runtime: {
   readonly model?: string | undefined;
   readonly modelName?: string | undefined;
   readonly reasoningEffort?: string | undefined;
+  readonly codeScope?: { readonly threadId: string; readonly baseDir: string } | undefined;
   /** False when the session's system prompt already carries the linking instructions. */
   readonly pullRequestLinking?: boolean;
   /** Adds the folder list of a multi-folder thread. */
@@ -55,7 +56,15 @@ export function buildRuntimeInstructions(runtime: {
     runtime.pullRequestLinking === false
       ? `${runtimeInfo}${codeIntelligence}`
       : `${runtimeInfo}${codeIntelligence}\n\n${PULL_REQUEST_LINKING_INSTRUCTIONS}`;
-  return [linked + feedback, ...(workspace === "" ? [] : [workspace])].join("\n\n");
+  const codeScope =
+    runtime.codeScope === undefined
+      ? ""
+      : `For each hyakki code command, pass --thread with ${JSON.stringify(runtime.codeScope.threadId)} and --base-dir with ${JSON.stringify(runtime.codeScope.baseDir)}. Quote these values for your shell.`;
+  return [
+    linked + feedback,
+    ...(codeScope === "" ? [] : [codeScope]),
+    ...(workspace === "" ? [] : [workspace]),
+  ].join("\n\n");
 }
 
 function toSingleLine(value: string): string {

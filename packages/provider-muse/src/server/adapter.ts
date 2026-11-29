@@ -42,6 +42,7 @@ import * as Stream from "effect/Stream";
 import * as ProviderHost from "@hyakki/provider-core/server/ProviderHost";
 import * as McpProviderSession from "@hyakki/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@hyakki/provider-core/server/McpProviderSessions";
+import { isProwlSessionEnvironment } from "@hyakki/provider-core/server/instanceEnvironment";
 import { buildRuntimeInstructions } from "@hyakki/provider-core/server/runtimeInstructions";
 import { HYAKKI_CREDENTIAL_INSTRUCTIONS } from "@hyakki/provider-core/server/orchestrationInstructions";
 import { museModelCapabilities, resolveMuseReasoningEffort } from "./modelCatalog.ts";
@@ -321,6 +322,16 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
       if (input.runtimePolicy.interactionMode === "plan")
         return yield* protocolError("Muse Code does not support dedicated Plan mode");
       const scope = yield* Effect.scope;
+      const prowlCapability = yield* Effect.gen(function* () {
+        if (providerHost.issueProwlRunCapability === undefined) return undefined;
+        const capability = yield* providerHost.issueProwlRunCapability({
+          threadId: input.threadId,
+          providerInstanceId: options.instanceId,
+          providerKind: "muse",
+        });
+        if (capability !== undefined) yield* Scope.addFinalizer(scope, capability.revoke);
+        return capability;
+      }).pipe(Effect.uninterruptible);
       // Native realpath also corrects filesystem case, which Muse validates.
       const requestedCwd = input.runtimePolicy.cwd ?? providerHost.paths.cwd;
       const cwd = yield* museCanonicalPath(requestedCwd);
@@ -1795,7 +1806,20 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
         const epoch = ++hostEpoch;
         const mcpSession = yield* mcpSessions.read(input.threadId);
         const environment = McpProviderSession.withAgentDeviceEnvironment(
-          options.environment,
+          {
+            ...Object.fromEntries(
+              Object.entries(options.environment).filter(
+                ([key]) =>
+                  !isProwlSessionEnvironment(key) &&
+                  !["HYAKKI_THREAD_ID", "HYAKKI_HOME"].includes(key.toUpperCase()),
+              ),
+            ),
+            HYAKKI_THREAD_ID: input.threadId,
+            HYAKKI_HOME: providerHost.paths.baseDir,
+            ...(prowlCapability === undefined
+              ? {}
+              : { HYAKKI_PROWL_RUN_CAPABILITY_FILE: prowlCapability.path }),
+          },
           mcpSession,
         );
         const launch = yield* agentScope.wrap({
@@ -1917,6 +1941,8 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
       const register = Effect.fnUntraced(function* (
         args: ProviderAdapter.ProviderAdapterV2EnsureThreadInput,
       ) {
+        if (args.threadId !== input.threadId)
+          return yield* protocolError("Muse host belongs to a different Hyakki thread");
         if (closed || (broken && !relaunchable))
           return yield* protocolError("Muse host is unavailable; reopen the session");
         if (broken) {
@@ -1931,6 +1957,8 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
         if (active)
           return yield* protocolError("Cannot change Muse sessions during an active turn");
         const existing = args.existingProviderThread;
+        if (existing?.appThreadId != null && existing.appThreadId !== args.threadId)
+          return yield* protocolError("Muse provider thread belongs to a different Hyakki thread");
         if (
           existing &&
           (existing.driver !== MUSE_PROVIDER || existing.providerInstanceId !== options.instanceId)
@@ -2098,7 +2126,12 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
         turnInput: ProviderAdapter.ProviderAdapterV2TurnInput,
         compact = false,
       ) {
-        if (!validateThread(turnInput.providerThread) || broken || closed)
+        if (
+          turnInput.threadId !== input.threadId ||
+          !validateThread(turnInput.providerThread) ||
+          broken ||
+          closed
+        )
           return yield* protocolError("Muse thread is not attached to this host");
         if (active)
           return yield* new ProviderAdapter.ProviderAdapterProtocolError({
@@ -2216,6 +2249,10 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
                         agentFeedback: hasHyakkiMcp ? (turnInput.agentFeedback ?? "off") : "off",
                         harness: "Muse Code",
                         model: session.model ?? undefined,
+                        codeScope: {
+                          threadId: turnInput.threadId,
+                          baseDir: providerHost.paths.baseDir,
+                        },
                         reasoningEffort: effort,
                         runtimePolicy: turnInput.runtimePolicy,
                       }) + `\n\n${HYAKKI_CREDENTIAL_INSTRUCTIONS}`,

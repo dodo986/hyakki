@@ -1,6 +1,9 @@
 // No Hyakki imports inside the string; resolve Pi and typebox from the user's Pi install.
 import { HYAKKI_CODE_ORCHESTRATION_INSTRUCTIONS } from "@hyakki/provider-core/server/orchestrationInstructions";
-import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@hyakki/provider-core/server/runtimeInstructions";
+import {
+  CODE_INTELLIGENCE_INSTRUCTIONS,
+  PULL_REQUEST_LINKING_INSTRUCTIONS,
+} from "@hyakki/provider-core/server/runtimeInstructions";
 
 export const PI_HYAKKI_MCP_EXTENSION_FILENAME = "pi-hyakki-mcp-extension.ts";
 
@@ -9,6 +12,7 @@ export const HYAKKI_MCP_BEARER_ENV = "HYAKKI_MCP_BEARER_TOKEN";
 export const HYAKKI_PI_RUNTIME_MODE_ENV = "HYAKKI_PI_RUNTIME_MODE";
 export const HYAKKI_PI_MCP_EXTENSION_PATH_ENV = "HYAKKI_PI_MCP_EXTENSION_PATH";
 export const PI_HYAKKI_SERVICE_TIER_COMMAND = "hyakki-service-tier";
+export const PI_HYAKKI_PROWL_RUN_COMMAND = "hyakki-prowl-run";
 
 // These tools trigger file-change approvals, bypassed by Auto-accept edits.
 export const PI_FILE_CHANGE_TOOLS = ["edit", "write"] as const;
@@ -26,7 +30,9 @@ const RUNTIME_MODE_ENV = ${JSON.stringify(HYAKKI_PI_RUNTIME_MODE_ENV)};
 const EXTENSION_PATH_ENV = ${JSON.stringify(HYAKKI_PI_MCP_EXTENSION_PATH_ENV)};
 const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(HYAKKI_CODE_ORCHESTRATION_INSTRUCTIONS.trim())};
 const PULL_REQUEST_LINKING_INSTRUCTIONS = ${JSON.stringify(PULL_REQUEST_LINKING_INSTRUCTIONS)};
+const CODE_INTELLIGENCE_INSTRUCTIONS = ${JSON.stringify(CODE_INTELLIGENCE_INSTRUCTIONS)};
 const SERVICE_TIER_COMMAND = ${JSON.stringify(PI_HYAKKI_SERVICE_TIER_COMMAND)};
+const PROWL_RUN_COMMAND = ${JSON.stringify(PI_HYAKKI_PROWL_RUN_COMMAND)};
 const PROTOCOL = "2025-06-18";
 const READ_ONLY_TOOLS = new Set(["read", "grep", "find", "ls"]);
 const FILE_CHANGE_TOOLS = new Set(${JSON.stringify(PI_FILE_CHANGE_TOOLS)});
@@ -302,6 +308,16 @@ export default async function hyakkiMcpExtension(pi: ExtensionAPI) {
   // Pi has no service tier setting, so Hyakki sets one through this command before each turn.
   // Only a tier the active model advertises is sent; Standard sends none.
   let serviceTier: string | undefined;
+  pi.registerCommand(PROWL_RUN_COMMAND, {
+    description: "Configure the current code-search capability",
+    handler: async (args) => {
+      for (const key of Object.keys(process.env)) {
+        if (key.toUpperCase() === "HYAKKI_PROWL_RUN_CAPABILITY_FILE") delete process.env[key];
+      }
+      const path = Buffer.from(args.trim(), "base64").toString("utf8");
+      if (path) process.env.HYAKKI_PROWL_RUN_CAPABILITY_FILE = path;
+    },
+  });
   pi.registerCommand(SERVICE_TIER_COMMAND, {
     description: "Set the service tier Hyakki sends with provider requests",
     handler: async (args) => {
@@ -384,6 +400,14 @@ export default async function hyakkiMcpExtension(pi: ExtensionAPI) {
   const endpoint = env(URL_ENV);
   const token = env(TOKEN_ENV);
   if (endpoint === undefined || token === undefined) {
+    pi.on("before_agent_start", (event) => {
+      const sections = event.systemPromptOptions?.sections;
+      if (sections && typeof sections === "object" && event.systemPromptOptions?.forceSystemPrompt === undefined) {
+        sections.hyakki_code = CODE_INTELLIGENCE_INSTRUCTIONS;
+        return undefined;
+      }
+      return { systemPrompt: event.systemPrompt + "\\n\\n" + CODE_INTELLIGENCE_INSTRUCTIONS };
+    });
     pi.on("session_start", async (_event, ctx) => {
       ctx.ui.notify(
         "hyakki MCP unavailable: HYAKKI_MCP_URL or HYAKKI_MCP_BEARER_TOKEN is missing.",
@@ -494,7 +518,7 @@ export default async function hyakkiMcpExtension(pi: ExtensionAPI) {
   // Keep guidance in the system prompt so leading slash commands still expand.
   pi.on("before_agent_start", (event, ctx) => {
     reconcileDiscovery(ctx);
-    const instructions = ORCHESTRATION_INSTRUCTIONS + "\\n\\n" + PULL_REQUEST_LINKING_INSTRUCTIONS;
+    const instructions = ORCHESTRATION_INSTRUCTIONS + "\\n\\n" + CODE_INTELLIGENCE_INSTRUCTIONS + "\\n\\n" + PULL_REQUEST_LINKING_INSTRUCTIONS;
     const sections = event.systemPromptOptions?.sections;
     if (sections && typeof sections === "object" && event.systemPromptOptions?.forceSystemPrompt === undefined) {
       // A full prompt override bypasses Pi's later section rendering.

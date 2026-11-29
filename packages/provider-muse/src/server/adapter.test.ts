@@ -1,5 +1,7 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Mock native realpath to exercise macOS case correction on every platform.
 import * as NodeFSP from "node:fs/promises";
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Verify the actual environment inherited by a launched child.
+import * as NodeChildProcess from "node:child_process";
 import { vi } from "vite-plus/test";
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -42,6 +44,7 @@ import type { MuseItem, MuseSubscriptionUsage } from "./protocol.ts";
 import type { MuseSdkHost, MuseSdkHostOptions } from "./sdk.ts";
 import * as IdAllocator from "@hyakki/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@hyakki/provider-core/server/ProviderAdapter";
+import * as ProviderHost from "@hyakki/provider-core/server/ProviderHost";
 import type { ProviderUsageLimitsReport } from "@hyakki/provider-core/server/snapshot";
 import type * as ProviderContinuationRequests from "@hyakki/provider-core/server/ProviderContinuationRequests";
 import { makeMuseAdapterV2, type MuseAdapterV2Options } from "./adapter.ts";
@@ -207,9 +210,16 @@ const makeHarness = Effect.fnUntraced(function* (
   replacement?: Effect.Success<ReturnType<typeof makeFakeMuse>>,
   existingProviderThread?: OrchestrationV2ProviderThread,
   policy = runtimePolicy,
-  overrides: Pick<
-    MuseAdapterV2Options,
-    "createHost" | "nativeEventLogger" | "modelCatalog" | "continuationRequests" | "onUsageLimits"
+  overrides: Partial<
+    Pick<
+      MuseAdapterV2Options,
+      | "createHost"
+      | "nativeEventLogger"
+      | "modelCatalog"
+      | "continuationRequests"
+      | "onUsageLimits"
+      | "environment"
+    >
   > = {},
 ) {
   let hostCount = 0;
@@ -386,6 +396,120 @@ const approval = (turnId: string) => ({
 vi.mock("node:fs/promises", { spy: true });
 
 describe("MuseAdapterV2", () => {
+  it.effect("passes the thread and server home to a real child process", () =>
+    Effect.gen(function* () {
+      const host = yield* ProviderHost.ProviderHost;
+      const fake = yield* makeFakeMuse();
+      let output = "";
+      yield* makeHarness(fake, INSTANCE_ID, undefined, undefined, undefined, runtimePolicy, {
+        environment: { PATH: "/fake/bin", hyakki_thread_id: "wrong", hyakki_home: "/wrong" },
+        createHost: async (options) => {
+          const child = NodeChildProcess.spawnSync(
+            process.execPath,
+            [
+              "-e",
+              "process.stdout.write(JSON.stringify([process.env.HYAKKI_THREAD_ID, process.env.HYAKKI_HOME]))",
+            ],
+            { env: options.environment, encoding: "utf8" },
+          );
+          if (child.status !== 0) throw new Error(`environment probe exited ${child.status}`);
+          output = child.stdout;
+          return fake.host;
+        },
+      });
+      assert.deepEqual(JSON.parse(output), [THREAD_ID, host.paths.baseDir]);
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+  it.effect("does not pass an inherited Prowl capability if issuance is unavailable", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakeMuse();
+      let environment: NodeJS.ProcessEnv | undefined;
+      yield* makeHarness(fake, INSTANCE_ID, undefined, undefined, undefined, runtimePolicy, {
+        environment: {
+          PATH: "/fake/bin",
+          hyakki_prowl_run_capability_file: "/private/stale",
+          HYAKKI_PROWL_SANDBOX_REQUIRED: "1",
+          hyakki_prowl_sandbox_worker: "/stale/worker",
+          HYAKKI_PROWL_SANDBOX_WORKSPACE_FILE: "/stale/workspace",
+          hyakki_thread_id: "wrong-thread",
+          hyakki_home: "/wrong-home",
+        },
+        createHost: async (options) => {
+          environment = options.environment;
+          return fake.host;
+        },
+      });
+      assert.isUndefined(environment?.HYAKKI_PROWL_RUN_CAPABILITY_FILE);
+      assert.isUndefined(environment?.hyakki_prowl_run_capability_file);
+      assert.isUndefined(environment?.HYAKKI_PROWL_SANDBOX_REQUIRED);
+      assert.isUndefined(environment?.hyakki_prowl_sandbox_worker);
+      assert.isUndefined(environment?.HYAKKI_PROWL_SANDBOX_WORKSPACE_FILE);
+      assert.isUndefined(environment?.hyakki_thread_id);
+      assert.isUndefined(environment?.hyakki_home);
+      assert.equal(environment?.HYAKKI_THREAD_ID, THREAD_ID);
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+  it.effect("passes a thread-bound Prowl capability to Muse and revokes it on close", () =>
+    Effect.gen(function* () {
+      const host = yield* ProviderHost.ProviderHost;
+      const issued: unknown[] = [];
+      const environments: Array<NodeJS.ProcessEnv | undefined> = [];
+      let revoked = 0;
+      yield* Effect.gen(function* () {
+        const fake = yield* makeFakeMuse();
+        const recovery = yield* makeFakeMuse("recovery");
+        const harness = yield* makeHarness(
+          fake,
+          INSTANCE_ID,
+          undefined,
+          recovery,
+          undefined,
+          runtimePolicy,
+          {
+            createHost: async (options) => {
+              environments.push(options.environment);
+              return environments.length === 1 ? fake.host : recovery.host;
+            },
+          },
+        ).pipe(
+          Effect.provideService(ProviderHost.ProviderHost, {
+            ...host,
+            issueProwlRunCapability: (identity) =>
+              Effect.sync(() => {
+                issued.push(identity);
+                return {
+                  path: "/private/muse-capability",
+                  revoke: Effect.sync(() => {
+                    revoked++;
+                  }),
+                };
+              }),
+          }),
+        );
+        assert.deepEqual(issued, [
+          { threadId: THREAD_ID, providerInstanceId: INSTANCE_ID, providerKind: "muse" },
+        ]);
+        assert.equal(environments[0]?.HYAKKI_PROWL_RUN_CAPABILITY_FILE, "/private/muse-capability");
+        assert.equal(environments[0]?.HYAKKI_THREAD_ID, THREAD_ID);
+        assert.equal(environments[0]?.HYAKKI_HOME, host.paths.baseDir);
+        yield* fake.disconnect();
+        yield* harness.takeEvent(
+          "provider_session.updated",
+          (event) => event.providerSession.status === "error",
+        );
+        yield* harness.runtime.ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: modelSelection(),
+          runtimePolicy,
+          existingProviderThread: harness.providerThread,
+        });
+        assert.equal(environments[1]?.HYAKKI_PROWL_RUN_CAPABILITY_FILE, "/private/muse-capability");
+        assert.lengthOf(issued, 1);
+        assert.equal(revoked, 0);
+      }).pipe(Effect.scoped);
+      assert.equal(revoked, 1);
+    }).pipe(Effect.provide(testLayer)),
+  );
   it.effect("connects the thread's MCP credential on native start and resume", () =>
     Effect.gen(function* () {
       const sessions = yield* McpProviderSessions.McpProviderSessions;
@@ -546,6 +670,78 @@ describe("MuseAdapterV2", () => {
       assert.strictEqual(rejected._tag, "Failure");
       assert.strictEqual(fake.closeCount(), 0);
       yield* startConversation(harness, fake);
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.effect("rejects a different thread before the host is registered", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakeMuse();
+      const adapter = yield* makeMuseAdapterV2({
+        instanceId: INSTANCE_ID,
+        settings: museSettings,
+        environment: { PATH: "/fake/bin" },
+        createHost: async () => fake.host,
+      });
+      const runtime = yield* adapter.openSession({
+        threadId: THREAD_ID,
+        providerSessionId: ProviderSessionId.make("cross-thread"),
+        modelSelection: modelSelection(),
+        runtimePolicy,
+      });
+      const rejected = yield* runtime
+        .ensureThread({
+          threadId: ThreadId.make("thread:other"),
+          modelSelection: modelSelection(),
+          runtimePolicy,
+        })
+        .pipe(Effect.exit);
+      assert.strictEqual(rejected._tag, "Failure");
+      assert.isFalse(fake.calls.some((call) => call.method === "session/start"));
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.effect("rejects a provider thread belonging to another Hyakki thread", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakeMuse();
+      const allocated = yield* preallocatedProviderThread();
+      const adapter = yield* makeMuseAdapterV2({
+        instanceId: INSTANCE_ID,
+        settings: museSettings,
+        environment: { PATH: "/fake/bin" },
+        createHost: async () => fake.host,
+      });
+      const runtime = yield* adapter.openSession({
+        threadId: THREAD_ID,
+        providerSessionId: ProviderSessionId.make("cross-provider-thread"),
+        modelSelection: modelSelection(),
+        runtimePolicy,
+      });
+      const rejected = yield* runtime
+        .ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: modelSelection(),
+          runtimePolicy,
+          existingProviderThread: { ...allocated, appThreadId: ThreadId.make("thread:other") },
+        })
+        .pipe(Effect.exit);
+      assert.strictEqual(rejected._tag, "Failure");
+      assert.isFalse(fake.calls.some((call) => call.method === "session/start"));
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.effect("rejects a turn for another Hyakki thread on an attached host", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakeMuse();
+      const harness = yield* makeHarness(fake);
+      const input = yield* turnInput(harness.providerThread);
+      const rejected = yield* harness.runtime
+        .startTurn({
+          ...input,
+          threadId: ThreadId.make("thread:other"),
+        })
+        .pipe(Effect.exit);
+      assert.strictEqual(rejected._tag, "Failure");
+      assert.isFalse(fake.calls.some((call) => call.method === "turn/start"));
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 

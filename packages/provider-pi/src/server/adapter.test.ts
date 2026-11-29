@@ -57,7 +57,10 @@ import {
 } from "./adapter.ts";
 import { makePiRpcConnection, type PiRpcRecord } from "./rpc.ts";
 import { loadMcpBridge } from "./mcpBridge.testkit.ts";
-import { PI_HYAKKI_SERVICE_TIER_COMMAND } from "./mcpExtensionSource.ts";
+import {
+  PI_HYAKKI_SERVICE_TIER_COMMAND,
+  PI_HYAKKI_PROWL_RUN_COMMAND,
+} from "./mcpExtensionSource.ts";
 import { turnItemOutputText } from "../../../client-runtime/src/work-log/itemDetail.ts";
 
 const layerTest = Layer.mergeAll(
@@ -658,6 +661,7 @@ const startTurn = Effect.fnUntraced(function* (
   runOrdinal = 1,
   threadId = THREAD_ID,
   continuation = false,
+  appContext?: ProviderAdapter.ProviderAdapterV2TurnInput["appContext"],
 ) {
   const appThread = yield* makeAppThread(model, threadId);
   const runId = RunId.make(`run:${threadId}:${runOrdinal}`);
@@ -679,10 +683,192 @@ const startTurn = Effect.fnUntraced(function* (
     },
     modelSelection: selection ?? modelSelection(model),
     runtimePolicy,
+    ...(appContext === undefined ? {} : { appContext }),
   });
 });
 
 describe("PiAdapterV2", () => {
+  it.effect("rotates code capabilities across completed and cancelled turns", () =>
+    Effect.gen(function* () {
+      const host = yield* ProviderHost.ProviderHost;
+      const active = new Map<
+        string,
+        { runId: string | undefined; attemptId: string | undefined }
+      >();
+      const revoked: string[] = [];
+      const fake = yield* makeFakePiWithResponses((request, response) =>
+        Effect.succeed(
+          request.type === "get_commands"
+            ? {
+                ...response,
+                data: { commands: [{ name: PI_HYAKKI_PROWL_RUN_COMMAND, source: "extension" }] },
+              }
+            : request.type === "prompt" &&
+                String(request.message).startsWith(`/${PI_HYAKKI_PROWL_RUN_COMMAND} `)
+              ? { ...response, data: { disposition: "handled" } }
+              : response,
+        ),
+      );
+      const { runtime, takeEvent } = yield* openRuntime(fake).pipe(
+        Effect.provideService(ProviderHost.ProviderHost, {
+          ...host,
+          issueProwlRunCapability: (identity) =>
+            Effect.sync(() => {
+              const path = `/private/run-${active.size + revoked.length + 1}`;
+              active.set(path, { runId: identity.runId, attemptId: identity.attemptId });
+              return {
+                path,
+                revoke: Effect.sync(() => {
+                  active.delete(path);
+                  revoked.push(path);
+                }),
+              };
+            }),
+        }),
+      );
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      yield* startTurn(runtime, providerThread);
+      yield* takeEvent((event) => event.type === "provider_turn.updated");
+      assert.deepEqual(active.get("/private/run-1"), {
+        runId: `run:${THREAD_ID}:1`,
+        attemptId: `run-attempt:run:${THREAD_ID}:1:1`,
+      });
+      yield* fake.emit({ type: "agent_start" });
+      yield* fake.emit({ type: "agent_end", messages: [], willRetry: false });
+      yield* fake.emit({ type: "agent_settled" });
+      yield* takeEvent((event) => event.type === "turn.terminal");
+      assert.deepEqual(revoked, ["/private/run-1"]);
+      assert.isFalse(active.has("/private/run-1"));
+
+      yield* startTurn(runtime, providerThread, "default", [], "Retry", undefined, 2);
+      assert.deepEqual(active.get("/private/run-2"), {
+        runId: `run:${THREAD_ID}:2`,
+        attemptId: `run-attempt:run:${THREAD_ID}:2:1`,
+      });
+      const started = yield* takeEvent((event) => event.type === "provider_turn.updated");
+      if (started.type !== "provider_turn.updated") return;
+      yield* runtime.interruptTurn({ providerThread, providerTurnId: started.providerTurn.id });
+      yield* fake.emit({ type: "agent_settled", aborted: true });
+      yield* takeEvent((event) => event.type === "turn.terminal");
+      assert.deepEqual(revoked, ["/private/run-1", "/private/run-2"]);
+      assert.equal(active.size, 0);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("revokes only the failed Pi attempt's code capability", () =>
+    Effect.gen(function* () {
+      const host = yield* ProviderHost.ProviderHost;
+      const revoked: string[] = [];
+      const issuedKinds: Array<string | undefined> = [];
+      const fake = yield* makeFakePiWithResponses((request, response) =>
+        Effect.succeed(
+          request.type === "get_commands"
+            ? {
+                ...response,
+                data: { commands: [{ name: PI_HYAKKI_PROWL_RUN_COMMAND, source: "extension" }] },
+              }
+            : request.type === "prompt" &&
+                String(request.message).startsWith(`/${PI_HYAKKI_PROWL_RUN_COMMAND} `)
+              ? { ...response, data: { disposition: "handled" } }
+              : response,
+        ),
+      );
+      const { runtime } = yield* openRuntime(fake).pipe(
+        Effect.provideService(ProviderHost.ProviderHost, {
+          ...host,
+          issueProwlRunCapability: (identity) => {
+            issuedKinds.push(identity.providerKind);
+            return Effect.succeed({
+              path: "/private/run",
+              revoke: Effect.sync(() => {
+                revoked.push(identity.attemptId ?? "");
+              }),
+            });
+          },
+        }),
+      );
+      const thread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      fake.failNextThinking();
+      const failed = yield* startTurn(runtime, thread, "default", [], "Hello", {
+        instanceId: PI_INSTANCE_ID,
+        model: "anthropic/model-a",
+        options: [{ id: "thinking", value: "high" }],
+      }).pipe(Effect.exit);
+      assert.equal(failed._tag, "Failure");
+      assert.deepEqual(issuedKinds, ["pi"]);
+      assert.deepEqual(revoked, [`run-attempt:run:${THREAD_ID}:1:1`]);
+      yield* startTurn(runtime, thread, "default", [], "Hello", undefined, 2);
+      const overlap = yield* startTurn(
+        runtime,
+        thread,
+        "default",
+        [],
+        "Another",
+        undefined,
+        3,
+      ).pipe(Effect.exit);
+      assert.equal(overlap._tag, "Failure");
+      assert.deepEqual(revoked, [`run-attempt:run:${THREAD_ID}:1:1`]);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("revokes a Pi code capability when startup is interrupted", () =>
+    Effect.gen(function* () {
+      const host = yield* ProviderHost.ProviderHost;
+      const started = yield* Deferred.make<void>();
+      const revoked: string[] = [];
+      const fake = yield* makeFakePiWithResponses((request, response) => {
+        if (request.type === "set_thinking_level") {
+          return Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never));
+        }
+        return Effect.succeed(
+          request.type === "get_commands"
+            ? {
+                ...response,
+                data: { commands: [{ name: PI_HYAKKI_PROWL_RUN_COMMAND, source: "extension" }] },
+              }
+            : request.type === "prompt" &&
+                String(request.message).startsWith(`/${PI_HYAKKI_PROWL_RUN_COMMAND} `)
+              ? { ...response, data: { disposition: "handled" } }
+              : response,
+        );
+      });
+      const { runtime } = yield* openRuntime(fake).pipe(
+        Effect.provideService(ProviderHost.ProviderHost, {
+          ...host,
+          issueProwlRunCapability: (identity) =>
+            Effect.succeed({
+              path: "/private/run",
+              revoke: Effect.sync(() => {
+                revoked.push(identity.attemptId ?? "");
+              }),
+            }),
+        }),
+      );
+      const thread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      const starting = yield* startTurn(runtime, thread, "default", [], "Hello", {
+        instanceId: PI_INSTANCE_ID,
+        model: "anthropic/model-a",
+        options: [{ id: "thinking", value: "high" }],
+      }).pipe(Effect.forkChild);
+      yield* Deferred.await(started);
+      yield* Fiber.interrupt(starting);
+      assert.deepEqual(revoked, [`run-attempt:run:${THREAD_ID}:1:1`]);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
   it.effect(
     "replaces keyed extension statuses while idle without producing conversation items",
     () =>
@@ -2241,6 +2427,7 @@ describe("PiAdapterV2", () => {
       assert.equal(spawn.env.HYAKKI_MCP_BEARER_TOKEN, "secret-pi-token");
       assert.equal(spawn.env.HYAKKI_PI_RUNTIME_MODE, "full-access");
       assert.equal(spawn.env.HYAKKI_THREAD_ID, THREAD_ID);
+      assert.equal(spawn.env.HYAKKI_HOME, (yield* ProviderHost.ProviderHost).paths.baseDir);
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
@@ -4308,6 +4495,7 @@ describe("PiAdapterV2", () => {
           role: "assistant",
           provider: "anthropic",
           model: "model-b",
+          responseModel: "model-c",
           content: [{ type: "text", text: "done" }],
           stopReason: "stop",
         },
@@ -4319,7 +4507,7 @@ describe("PiAdapterV2", () => {
       );
       assert.equal(
         turn.type === "provider_turn.updated" ? turn.providerTurn.model : null,
-        "anthropic/model-b",
+        "anthropic/model-c",
       );
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );

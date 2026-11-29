@@ -1,4 +1,7 @@
 import * as DocumentText from "../../provider/DocumentText.ts";
+import { withoutProwlCapability } from "../../prowl/ProwlEnvironment.ts";
+import type * as ProviderHost from "@hyakki/provider-core/server/ProviderHost";
+import * as Scope from "effect/Scope";
 import {
   compactDynamicToolOutput,
   mcpToolResultOutput,
@@ -1733,7 +1736,7 @@ export const layerQueryRunner: Layer.Layer<
         ...sdkOptions,
         ...(resumeSessionAt === undefined ? {} : { resumeSessionAt }),
         env: {
-          ...(sdkOptions.env ?? hostEnvironment),
+          ...claudeThreadEnvironment(sdkOptions.env ?? hostEnvironment, input.threadId),
           // The CLI would re-run a failed request by itself, then run the resume prompt as a second turn.
           ...(input.resume && !endsOnFailedRequest
             ? {
@@ -2387,6 +2390,24 @@ function claudeLiveSelectionFlagSettings(
 // TTL. When the user sets Claude's subagentPromptCacheTtl, the child follows it like a native
 // subagent would. A resumed session's first request otherwise goes out before its MCP servers
 // connect, and Claude Code tells the agent they disconnected. Explicit instance values still win.
+export function claudeThreadEnvironment(
+  environment: NodeJS.ProcessEnv,
+  threadId: string,
+): NodeJS.ProcessEnv {
+  return {
+    ...Object.fromEntries(
+      Object.entries(environment).filter(([key]) => {
+        const upper = key.toUpperCase();
+        return (
+          upper !== PortScanner.AGENT_THREAD_ENV &&
+          !(upper === "HYAKKI_HOME" && key !== upper && environment.HYAKKI_HOME !== undefined)
+        );
+      }),
+    ),
+    [PortScanner.AGENT_THREAD_ENV]: threadId,
+  };
+}
+
 export function claudeQueryEnvironment(
   environment: NodeJS.ProcessEnv,
   appThread: Pick<OrchestrationV2AppThread, "lineage">,
@@ -6132,6 +6153,7 @@ export interface ClaudeAdapterV2Options {
   readonly random: SecureRandom.SecureRandom["Service"];
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
   readonly queryRunner: ClaudeAgentSdkQueryRunnerShape;
+  readonly issueProwlRunCapability?: ProviderHost.ProviderHost["Service"]["issueProwlRunCapability"];
   readonly scopedLimitNames?: Ref.Ref<ClaudeScopedLimitNames>;
   readonly onUsageLimits?: ManagedServerProvider["applyUsageLimits"];
   /**
@@ -6389,6 +6411,28 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
       function* (input: ProviderAdapter.ProviderAdapterV2OpenSessionInput) {
         const promptSuggestionsEnabled = input.promptSuggestions ?? Effect.succeed(false);
         const sessionScope = yield* Effect.scope;
+        const capabilityPermit = yield* Semaphore.make(1);
+        const threadCapabilities = new Map<
+          ThreadId,
+          { readonly path: string; readonly revoke: Effect.Effect<void> }
+        >();
+        const prowlCapabilityPath = (threadId: ThreadId) =>
+          capabilityPermit.withPermit(
+            Effect.gen(function* () {
+              if (adapterOptions.issueProwlRunCapability === undefined) return undefined;
+              const existing = threadCapabilities.get(threadId);
+              if (existing !== undefined) return existing.path;
+              const capability = yield* adapterOptions.issueProwlRunCapability({
+                threadId,
+                providerInstanceId: adapterOptions.instanceId,
+                providerKind: "claude",
+              });
+              if (capability === undefined) return undefined;
+              threadCapabilities.set(threadId, capability);
+              yield* Scope.addFinalizer(sessionScope, capability.revoke);
+              return capability.path;
+            }).pipe(Effect.uninterruptible),
+          );
         const now = yield* DateTime.now;
         const session = providerSession({
           providerSessionId: input.providerSessionId,
@@ -14179,6 +14223,17 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             turnInput.nativeThreadHasTurns ?? turnInput.providerTurnOrdinal > 1;
           const shouldResume =
             resumeSessionAt !== undefined || openedWithResume || hasPersistedProviderTurn;
+          const capabilityPath = yield* prowlCapabilityPath(turnInput.threadId);
+          const queryEnvironment = withoutProwlCapability(
+            claudeQueryEnvironment(
+              adapterOptions.environment,
+              turnInput.appThread,
+              turnInput.appThread.lineage.relationshipToParent === "subagent"
+                ? yield* resolveSubagentPromptCacheTtl(turnInput.runtimePolicy.cwd)
+                : undefined,
+              shouldResume,
+            ),
+          );
           const queryOptions = makeClaudeQueryOptions({
             agentFeedback: turnInput.agentFeedback ?? "off",
             modelSelection: turnInput.modelSelection,
@@ -14199,14 +14254,12 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             ...(launchArgSettings === undefined
               ? {}
               : { sdkSettings: claudeSdkLaunchArgSettings(launchArgSettings) }),
-            environment: claudeQueryEnvironment(
-              adapterOptions.environment,
-              turnInput.appThread,
-              turnInput.appThread.lineage.relationshipToParent === "subagent"
-                ? yield* resolveSubagentPromptCacheTtl(turnInput.runtimePolicy.cwd)
-                : undefined,
-              shouldResume,
-            ),
+            environment: {
+              ...queryEnvironment,
+              ...(capabilityPath === undefined
+                ? {}
+                : { HYAKKI_PROWL_RUN_CAPABILITY_FILE: capabilityPath }),
+            },
             tools: queryPolicy.tools ?? CLAUDE_CODE_PRESET_TOOLS,
             ...(mcpOverrides.allowedTools === undefined
               ? {}
@@ -16073,7 +16126,12 @@ export const createClaudeAdapterV2 = Effect.fn("ClaudeAdapterV2Driver.create")(
     input: ProviderAdapterDriverCreateInput<ClaudeSettings>,
     hooks: Pick<
       ClaudeAdapterV2Options,
-      "scopedLimitNames" | "onUsageLimits" | "onSessionInit" | "modelCatalog" | "routeModelCatalog"
+      | "scopedLimitNames"
+      | "onUsageLimits"
+      | "onSessionInit"
+      | "modelCatalog"
+      | "routeModelCatalog"
+      | "issueProwlRunCapability"
     > = {},
   ) {
     const { instanceId, environment, enabled, config } = input;
@@ -16099,7 +16157,7 @@ export const createClaudeAdapterV2 = Effect.fn("ClaudeAdapterV2Driver.create")(
     return yield* makeClaudeAdapterV2({
       instanceId,
       settings: { ...config, enabled, binaryPath },
-      environment: claudeEnvironment,
+      environment: { ...claudeEnvironment, HYAKKI_HOME: serverConfig.baseDir },
       attachmentsDir: serverConfig.attachmentsDir,
       fileSystem,
       path,

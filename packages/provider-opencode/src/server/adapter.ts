@@ -3524,6 +3524,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
               buildRuntimeInstructions({
                 harness: "OpenCode",
                 model: turn.modelSelection.model,
+                codeScope: { threadId: turn.threadId, baseDir: host.paths.baseDir },
                 agentFeedback: hasHyakkiMcp ? turn.agentFeedback : "off",
                 runtimePolicy: turn.runtimePolicy,
               }),

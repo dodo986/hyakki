@@ -33,6 +33,73 @@ const mcpSession = {
 };
 
 describe("pi Hyakki MCP injection", () => {
+  it("keeps authoritative thread and home when inherited names use different casing", () => {
+    const launch = buildPiRpcLaunch({
+      launchArgs: [],
+      environment: {
+        hyakki_thread_id: "wrong",
+        hyakki_home: "/wrong",
+        HYAKKI_THREAD_ID: "correct",
+        HYAKKI_HOME: "/correct",
+      },
+      mcpSession: undefined,
+      extensionPath: undefined,
+    });
+    assert.equal(launch.env.HYAKKI_THREAD_ID, "correct");
+    assert.equal(launch.env.HYAKKI_HOME, "/correct");
+    assert.isUndefined(launch.env.hyakki_thread_id);
+    assert.isUndefined(launch.env.hyakki_home);
+  });
+  it("replaces all case variants of inherited session credentials and mode", () => {
+    const environment = {
+      hyakki_mcp_url: "http://127.0.0.1:1/stale",
+      Hyakki_Mcp_Bearer_Token: "stale-token",
+      hyakki_pi_mcp_extension_path: "/stale-extension",
+      hyakki_pi_runtime_mode: "full-access",
+      PATH: "/bin",
+    };
+    for (const session of [mcpSession, undefined]) {
+      const launch = buildPiRpcLaunch({
+        launchArgs: [],
+        environment,
+        mcpSession: session,
+        extensionPath: "/tmp/cache/pi-hyakki-mcp-extension.ts",
+        runtimeMode: "approval-required",
+      });
+      assert.isUndefined(launch.env.hyakki_mcp_url);
+      assert.isUndefined(launch.env.Hyakki_Mcp_Bearer_Token);
+      assert.isUndefined(launch.env.hyakki_pi_mcp_extension_path);
+      assert.isUndefined(launch.env.hyakki_pi_runtime_mode);
+      assert.equal(launch.env.HYAKKI_PI_RUNTIME_MODE, "approval-required");
+      assert.equal(launch.env.HYAKKI_MCP_URL, session?.endpoint);
+      assert.equal(launch.env.HYAKKI_MCP_BEARER_TOKEN, session ? "secret-pi-token" : undefined);
+    }
+  });
+  it("does not inherit a Prowl capability from the parent environment", () => {
+    for (const extensionPath of ["/tmp/cache/pi-hyakki-mcp-extension.ts", undefined]) {
+      const launch = buildPiRpcLaunch({
+        launchArgs: [],
+        environment: {
+          HYAKKI_PROWL_RUN_CAPABILITY_FILE: "/parent/capability",
+          hyakki_prowl_run_capability_file: "/parent/lowercase",
+          Hyakki_Prowl_Run_Capability_File: "/parent/mixed",
+          HYAKKI_PROWL_SANDBOX_REQUIRED: "1",
+          hyakki_prowl_sandbox_worker: "/parent/worker",
+          HYAKKI_PROWL_SANDBOX_WORKSPACE_FILE: "/parent/workspace",
+          PATH: "/bin",
+        },
+        mcpSession: undefined,
+        extensionPath,
+      });
+      assert.isUndefined(launch.env.HYAKKI_PROWL_RUN_CAPABILITY_FILE);
+      assert.isUndefined(launch.env.hyakki_prowl_run_capability_file);
+      assert.isUndefined(launch.env.Hyakki_Prowl_Run_Capability_File);
+      assert.isUndefined(launch.env.HYAKKI_PROWL_SANDBOX_REQUIRED);
+      assert.isUndefined(launch.env.hyakki_prowl_sandbox_worker);
+      assert.isUndefined(launch.env.HYAKKI_PROWL_SANDBOX_WORKSPACE_FILE);
+      assert.equal(launch.env.PATH, "/bin");
+    }
+  });
   it("always adds the permission bridge and configures MCP when available", () => {
     const resolvedArgs = resolvePiLaunchArgs(
       "--extension=/home/user/.pi/agent/extensions/demo.ts --session-dir=/tmp/pi-sessions --provider=anthropic --model=claude-sonnet --tools='' --name=-review --extension-flag=kept",

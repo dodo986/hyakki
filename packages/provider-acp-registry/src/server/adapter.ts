@@ -164,13 +164,17 @@ function makeAcpRegistryRuntime(
       const context = yield* Layer.build(
         AcpSessionRuntime.layer({
           ...runtimeInput,
-          spawn:
-            processEnvironment === undefined
-              ? resolved.spawn
+          spawn: {
+            ...resolved.spawn,
+            ...(resolved.spawn.env === undefined && processEnvironment === undefined
+              ? {}
               : {
-                  ...resolved.spawn,
-                  env: { ...resolved.spawn.env, ...processEnvironment },
-                },
+                  env: AcpSessionRuntime.mergeAcpSessionEnvironment(
+                    resolved.spawn.env,
+                    processEnvironment,
+                  ),
+                }),
+          },
           ...(options.settings.authMethodId ? { authMethodId: options.settings.authMethodId } : {}),
           customModels: readCustomModelEntries(options.settings.customModels).map(
             (entry) => entry.slug,
