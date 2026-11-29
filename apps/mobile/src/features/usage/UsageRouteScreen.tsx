@@ -512,28 +512,35 @@ function ChartCard(props: {
         chart
       )}
 
-      {savingsPeak === 0 ? null : (
+      {metric !== "tokens" ? null : (
         <View className="gap-1">
-          <View
-            className="flex-row items-end gap-px"
-            style={{ height: 36 }}
-            accessible
-            accessibilityRole="image"
-            accessibilityLabel={`${gt("Estimated Prowl savings")}: ${formatTokens(merged.estimatedProwlTokens)}`}
-          >
-            {savingsValues.map((value, index) => (
-              <View
-                key={props.days[index]}
-                className="flex-1 rounded-t-sm"
-                style={{ height: (value / savingsPeak) * 36, backgroundColor: "#e6a45d" }}
-              />
-            ))}
-          </View>
+          {savingsPeak === 0 ? null : (
+            <View
+              className="flex-row items-end gap-px"
+              style={{ height: 36 }}
+              accessible
+              accessibilityRole="image"
+              accessibilityLabel={`${gt("Estimated Prowl savings")}: ${formatTokens(merged.estimatedProwlTokens)}`}
+            >
+              {savingsValues.map((value, index) => (
+                <View
+                  key={props.days[index]}
+                  className="flex-1 rounded-t-sm"
+                  style={{ height: (value / savingsPeak) * 36, backgroundColor: "#e6a45d" }}
+                />
+              ))}
+            </View>
+          )}
           <Text className="text-xs text-foreground-muted">
-            <T>Estimated Prowl savings</T>: {formatTokens(merged.estimatedProwlTokens)}
+            <T>Estimated Prowl savings</T>:{" "}
+            {merged.prowlSavingsAvailable
+              ? formatTokens(merged.estimatedProwlTokens)
+              : gt("Unavailable")}
           </Text>
           <Text className="text-xs text-foreground-tertiary">
-            <T>Estimated by comparing returned results with the full files they cite.</T>
+            <T>
+              Partial estimate for measured eligible queries. Sandboxed Codex calls are excluded.
+            </T>
           </Text>
         </View>
       )}

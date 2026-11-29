@@ -840,11 +840,15 @@ function UsageOverview({
           <T>Totals</T>
         </h2>
         <dl className="grid grid-cols-2 gap-x-6 gap-y-4 py-1 md:grid-cols-5">
-          {metric === "tokens" && merged.prowlSavings.length > 0 ? (
+          {metric === "tokens" ? (
             <Metric
               loading={loadingPartial}
               label={gt("Estimated Prowl savings")}
-              value={formatTokens(merged.estimatedProwlTokens)}
+              value={
+                merged.prowlSavingsAvailable
+                  ? formatTokens(merged.estimatedProwlTokens)
+                  : gt("Unavailable")
+              }
             />
           ) : null}
           <Metric
@@ -873,6 +877,13 @@ function UsageOverview({
             value={formatUsd(merged.costQuality.cacheSavingsUsd, locale)}
           />
         </dl>
+        {metric === "tokens" ? (
+          <p className="text-xs text-muted-foreground">
+            <T>
+              Partial estimate for measured eligible queries. Sandboxed Codex calls are excluded.
+            </T>
+          </p>
+        ) : null}
       </section>
 
       {merged.totalTokens > 0 ? (

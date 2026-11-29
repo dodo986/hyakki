@@ -109,7 +109,11 @@ export function mergeAnsweredUsage(
             summary:
               keepBucket === undefined
                 ? summary
-                : { ...summary, buckets: summary.buckets.filter(keepBucket), prowlSavings: [] },
+                : {
+                    ...summary,
+                    buckets: summary.buckets.filter(keepBucket),
+                    prowlSavings: undefined,
+                  },
           },
         ],
   );

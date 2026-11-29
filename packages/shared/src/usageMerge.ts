@@ -98,6 +98,7 @@ export interface UsageContractMismatch {
 
 export interface MergedUsage {
   readonly prowlSavings: readonly UsageProwlSavingsBucket[];
+  readonly prowlSavingsAvailable: boolean;
   readonly estimatedProwlTokens: number;
   readonly costUsd: number;
   readonly uncachedInputTokens: number;
@@ -313,6 +314,7 @@ export function isCompatibleUsageContractVersion(version: number, expected: numb
 
 const EMPTY_MERGED: MergedUsage = {
   prowlSavings: [],
+  prowlSavingsAvailable: false,
   estimatedProwlTokens: 0,
   costUsd: 0,
   uncachedInputTokens: 0,
@@ -615,6 +617,7 @@ export function mergeUsage(
 
   return {
     prowlSavings,
+    prowlSavingsAvailable: !savingsUnavailable,
     estimatedProwlTokens: prowlSavings.reduce((sum, bucket) => sum + bucket.estimatedTokens, 0),
     costUsd,
     uncachedInputTokens,

@@ -110,6 +110,16 @@ describe("mergeUsage", () => {
     );
     expect(merged.estimatedProwlTokens).toBe(20);
   });
+  it("distinguishes available empty savings from unavailable environments", () => {
+    const empty = environment("one", { ...summary([], []), prowlSavings: [] });
+    expect(mergeUsage([empty], USAGE_CONTRACT_VERSION).prowlSavingsAvailable).toBe(true);
+    expect(mergeUsage([], USAGE_CONTRACT_VERSION, true).prowlSavingsAvailable).toBe(false);
+    expect(mergeUsage([empty], USAGE_CONTRACT_VERSION, true).prowlSavingsAvailable).toBe(false);
+    expect(
+      mergeUsage([empty, environment("two", summary([], []))], USAGE_CONTRACT_VERSION)
+        .prowlSavingsAvailable,
+    ).toBe(false);
+  });
   it("keeps estimated Prowl savings separate from processed tokens", () => {
     const first = summary([bucket()], [{ provider: "claude", hostId: "one", homePath: "/one" }]);
     const second = summary([], []);

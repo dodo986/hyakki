@@ -36,6 +36,18 @@ describe("selected environment Prowl savings", () => {
       [],
     );
   });
+  it("distinguishes empty measured savings from unavailable savings", () => {
+    expect(
+      mergeAnsweredUsage([status("one", { ...summary, prowlSavings: [] })]).prowlSavingsAvailable,
+    ).toBe(true);
+    expect(mergeAnsweredUsage([status("one", null)]).prowlSavingsAvailable).toBe(false);
+    expect(
+      mergeAnsweredUsage([
+        status("one", summary),
+        status("two", { ...summary, prowlSavings: undefined }),
+      ]).prowlSavingsAvailable,
+    ).toBe(false);
+  });
   it("keeps the total when the missing environment was not selected", () => {
     expect(mergeAnsweredUsage([status("one", summary)]).estimatedProwlTokens).toBe(50);
   });
