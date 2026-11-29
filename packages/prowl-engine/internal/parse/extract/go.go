@@ -22,6 +22,7 @@ const goSCM = `
 (method_declaration name: (field_identifier) @method.name) @method.def
 (method_elem name: (field_identifier) @interface.method.name) @interface.method.def
 (field_declaration name: (field_identifier) @field.name) @field.def
+(field_declaration !name type: (_) @embedded.type) @embedded.def
 (type_spec name: (type_identifier) @type.name) @type.def
 (type_alias name: (type_identifier) @type.name) @type.def
 (source_file (const_declaration (const_spec) @const.def))
@@ -72,6 +73,27 @@ func (goExtractor) Extract(src []byte) (Result, error) {
 				}
 			}
 			r.Symbols = append(r.Symbols, symbol)
+		}
+		if n, ok := capNode(caps, "embedded.type"); ok {
+			d, _ := capNode(caps, "embedded.def")
+			if n.Type() == "generic_type" {
+				n = n.ChildByFieldName("type")
+			}
+			if n.Type() == "qualified_type" {
+				n = n.ChildByFieldName("name")
+			}
+			if n.Type() == "type_identifier" {
+				symbol := Symbol{Name: n.Content(src), Kind: "field", Signature: signatureOf(d, src), StartLine: line(n), EndLine: endLine(d), NameOffset: int(n.StartByte()) + 1}
+				parent := d.Parent().Parent().Parent()
+				if parent.Type() == "type_spec" || parent.Type() == "type_alias" {
+					owner := parent.ChildByFieldName("name")
+					if !owner.IsNull() {
+						symbol.Parent = owner.Content(src)
+						symbol.ParentOffset = int(owner.StartByte()) + 1
+					}
+				}
+				r.Symbols = append(r.Symbols, symbol)
+			}
 		}
 		if n, ok := capNode(caps, "type.name"); ok {
 			end, sig := line(n), ""
