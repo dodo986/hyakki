@@ -433,7 +433,8 @@ export const signMacArchiveContents = Effect.fn("signMacArchiveContents")(functi
         entry.endsWith(".node") ||
         entry.endsWith(".dylib") ||
         entry.endsWith("spawn-helper") ||
-        entry.endsWith("hyakki-resource-monitor"),
+        entry.endsWith("hyakki-resource-monitor") ||
+        entry.endsWith("hyakki-prowl-engine"),
     )
     .map((entry) => path.join(input.contentDir, entry));
 
@@ -461,9 +462,9 @@ export const signMacArchiveContents = Effect.fn("signMacArchiveContents")(functi
     return;
   }
   // notarytool requires an archive; bare executables rely on online tickets because they cannot be stapled.
-  const notarizeZip = path.join(path.dirname(input.executablePath), ".notarize-hyakki.zip");
+  const notarizeZip = path.join(path.dirname(input.contentDir), ".notarize-hyakki.zip");
   yield* runCommand(
-    ChildProcess.make("ditto", ["-c", "-k", "--keepParent", input.executablePath, notarizeZip]),
+    ChildProcess.make("ditto", ["-c", "-k", "--keepParent", input.contentDir, notarizeZip]),
     "ditto (notarization zip)",
   );
   const submission = yield* notarytool(

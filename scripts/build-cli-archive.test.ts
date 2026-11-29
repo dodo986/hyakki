@@ -127,6 +127,35 @@ it.layer(NodeServices.layer)("build-cli-archive", (it) => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("submits the complete staged CLI including the Prowl worker for notarization", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const content = yield* makeContent();
+      const engineDir = path.join(content.contentDir, "prowl-engine");
+      yield* fs.makeDirectory(engineDir);
+      const engine = path.join(engineDir, "hyakki-prowl-engine");
+      yield* fs.writeFileString(engine, "engine");
+      const stub = stubSpawner(() => ({
+        exitCode: 0,
+        stdout: '{"id":"new-id","status":"Accepted"}',
+      }));
+      yield* withStubs(
+        signMacArchiveContents({
+          repoRoot: content.root,
+          contentDir: content.contentDir,
+          executablePath: content.executablePath,
+          notarySubmissionFile: Option.none(),
+        }),
+        stub,
+      );
+      assert.isTrue(stub.calls.some((call) => call[0] === "codesign" && call.at(-1) === engine));
+      const ditto = stub.calls.find((call) => call[0] === "ditto");
+      assert.equal(ditto?.at(-2), content.contentDir);
+      assert.equal(path.dirname(ditto!.at(-1)!), content.root);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("fails the gate unless Apple accepted the submission", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
