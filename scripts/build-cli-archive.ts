@@ -26,6 +26,7 @@ import {
   createStageWorkspaceConfig,
   resolveFffNativeDependencies,
   STAGE_INSTALL_ARGS,
+  stageProwlEngine,
 } from "./build-desktop-artifact.ts";
 import { assertLinuxArm64PageCompatibility } from "./lib/linux-arm64-sea.ts";
 import { selectCliRuntimeExternalDependencies } from "./lib/cli-external-packages.ts";
@@ -642,6 +643,13 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
   yield* fs.copyFile(builtExecutable, path.join(contentDir, executableName));
   yield* stageWebClient(webClient, path.join(contentDir, "client"));
   yield* fs.copy(resourceMonitorDir, path.join(contentDir, "resource-monitor"));
+  yield* stageProwlEngine({
+    repoRoot,
+    stageResourcesDir: contentDir,
+    platform: input.platform,
+    arch: input.arch,
+    verbose: false,
+  });
   yield* stageRuntimeExternals({
     repoRoot,
     stageDir: contentDir,
@@ -671,6 +679,7 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
     });
   } else if (input.platform === "win") {
     yield* signWindowsExecutable(executablePath);
+    yield* signWindowsExecutable(path.join(contentDir, "prowl-engine", "hyakki-prowl-engine.exe"));
   }
   if (input.platform !== "win") {
     yield* fs.chmod(executablePath, 0o755);

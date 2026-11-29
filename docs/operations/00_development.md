@@ -82,22 +82,24 @@ Run `vp run dist:desktop:artifact --help` for `--arch`, `--signed`, and `--keep-
 
 ### Linux AppImage prerequisites
 
-Build on Linux (the browser-secret helper links against `libsecret`). Install Rust stable (`rustup`), C/C++ build tools, `libsecret` dev headers, `pkg-config`, ImageMagick, and Electron runtime libs (`gtk3`, `nss`, `alsa`, `gbm`):
+Build on Linux (the browser-secret helper links against `libsecret`). Install Go 1.26.4 or newer, Rust stable (`rustup`), C/C++ build tools, SQLite and `libsecret` dev headers, `pkg-config`, ImageMagick, and Electron runtime libs (`gtk3`, `nss`, `alsa`, `gbm`):
 
 ```sh
 # Ubuntu 24.04 / Debian 13 (on 22.04/Debian 12 use libgtk-3-0 and libasound2)
-sudo apt-get install build-essential libsecret-1-dev pkg-config imagemagick libgtk-3-0t64 libnss3 libasound2t64 libgbm1
+sudo apt-get install build-essential musl-tools libsqlite3-dev libsecret-1-dev pkg-config imagemagick libgtk-3-0t64 libnss3 libasound2t64 libgbm1
 
 # Fedora
-sudo dnf install gcc gcc-c++ make libsecret-devel pkgconf-pkg-config ImageMagick gtk3 nss alsa-lib mesa-libgbm
+sudo dnf install gcc gcc-c++ make sqlite-devel libsecret-devel pkgconf-pkg-config ImageMagick gtk3 nss alsa-lib mesa-libgbm
 
 # Arch
-sudo pacman -S base-devel libsecret pkgconf imagemagick gtk3 nss alsa-lib mesa
+sudo pacman -S base-devel sqlite libsecret pkgconf imagemagick gtk3 nss alsa-lib mesa
 ```
+
+Linux desktop and CLI releases require a musl C compiler to produce a statically linked Prowl engine. Install `musl-gcc` for native builds. Cross-architecture builds require `aarch64-linux-musl-gcc` for ARM64 or `x86_64-linux-musl-gcc` for x64; set `CC` if your target musl compiler has another name. The build uses the SQLite header matching Prowl's bundled SQLite library and rejects glibc compilers.
 
 ### macOS DMG prerequisites
 
-Install Xcode Command Line Tools (`xcode-select --install`) and Rust. For cross-arch/universal builds:
+Install Go 1.26.4 or newer, Xcode Command Line Tools (`xcode-select --install`), and Rust. Prowl's C compiler targets each architecture separately for universal builds; if you set `CC`, it must support the target architecture. For cross-arch/universal builds:
 
 ```sh
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
@@ -105,7 +107,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin
 
 ### Windows installer prerequisites
 
-Install Rust, Python 3, and Visual Studio Build Tools (**Desktop development with C++**, Windows SDK, MSVC build tools, Spectre-mitigated libraries), then add the Rust target:
+Install Go 1.26.4 or newer, a GCC-compatible C compiler and SQLite development headers for Go's cgo build, Rust, Python 3, and Visual Studio Build Tools (**Desktop development with C++**, Windows SDK, MSVC build tools, Spectre-mitigated libraries), then add the Rust target. Set `CC` and, if needed, `CGO_CFLAGS` to the target compiler and SQLite header directory:
 
 ```powershell
 rustup target add x86_64-pc-windows-msvc   # or aarch64-pc-windows-msvc
