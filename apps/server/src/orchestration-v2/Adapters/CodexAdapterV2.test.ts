@@ -3157,6 +3157,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             mcp_optional_startup_grace_ms: 10_000,
             "features.concurrent_reasoning_summaries": true,
             "shell_environment_policy.set.HYAKKI_THREAD_ID": `thread-${scenario}`,
+            "shell_environment_policy.set.HYAKKI_PROWL_SANDBOX_REQUIRED": "1",
             "mcp_servers.envprobe.env.HYAKKI_THREAD_ID": `thread-${scenario}`,
             "mcp_servers.hyakki": {
               url: "http://127.0.0.1:43123/mcp",

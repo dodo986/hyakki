@@ -62,6 +62,7 @@ import {
   makeTurnInput,
 } from "./AcpAdapterV2.testkit.ts";
 import * as ProviderAdapter from "@hyakki/provider-core/server/ProviderAdapter";
+import * as ProviderHost from "@hyakki/provider-core/server/ProviderHost";
 import { AcpRegistryAdapterV2Driver } from "@hyakki/provider-acp-registry/server";
 import {
   ACP_REGISTRY_PROVIDER,
@@ -1609,14 +1610,14 @@ describe("AcpRegistryAdapterV2", () => {
       ];
 
       assert.deepEqual(
-        yield* sessionMcpServers({ agentId: "github-copilot-cli" }, { HYAKKI_ACP_MCP_HTTP: "1" }),
+        yield* sessionMcpServers({ agentId: "github-copilot-cli" }, { HYAKKI_TEST_MCP_HTTP: "1" }),
         { new: http("Bearer opened-token"), load: http("Bearer rotated-token") },
       );
       const acp = [{ type: "acp", name: "hyakki", serverId: "hyakki" }];
       assert.deepEqual(
         yield* sessionMcpServers(
           { agentId: "github-copilot-cli" },
-          { HYAKKI_ACP_MCP_HTTP: "1", HYAKKI_ACP_MCP_ACP: "1" },
+          { HYAKKI_TEST_MCP_HTTP: "1", HYAKKI_TEST_MCP_ACP: "1" },
         ),
         { new: acp, load: acp },
       );
@@ -1625,7 +1626,7 @@ describe("AcpRegistryAdapterV2", () => {
         load: stdio("Bearer rotated-token"),
       });
       assert.deepEqual(
-        yield* sessionMcpServers({ agentId: "gemini" }, { HYAKKI_ACP_MCP_HTTP: "1" }),
+        yield* sessionMcpServers({ agentId: "gemini" }, { HYAKKI_TEST_MCP_HTTP: "1" }),
         {
           new: stdio("Bearer opened-token"),
           load: stdio("Bearer rotated-token"),
@@ -1639,7 +1640,7 @@ describe("AcpRegistryAdapterV2", () => {
         commandArgs: ["acp"],
       };
       // Command Code is not Copilot: no deferred tool-exposure header.
-      assert.deepEqual(yield* sessionMcpServers(commandCode, { HYAKKI_ACP_MCP_HTTP: "1" }), {
+      assert.deepEqual(yield* sessionMcpServers(commandCode, { HYAKKI_TEST_MCP_HTTP: "1" }), {
         new: plainHttp("Bearer opened-token"),
         load: plainHttp("Bearer rotated-token"),
       });
@@ -1651,7 +1652,7 @@ describe("AcpRegistryAdapterV2", () => {
       assert.deepEqual(
         yield* sessionMcpServers(
           { source: "local", commandPath: "C:\\tools\\node.exe", commandArgs: ["agent.mjs"] },
-          { HYAKKI_ACP_MCP_HTTP: "1" },
+          { HYAKKI_TEST_MCP_HTTP: "1" },
         ),
         { new: stdio("Bearer opened-token"), load: stdio("Bearer rotated-token") },
       );
@@ -1841,9 +1842,14 @@ describe("AcpRegistryAdapterV2", () => {
     "reconciles a full prompt echo %s acknowledgment",
     (ordering) =>
       Effect.gen(function* () {
+        const host = yield* ProviderHost.ProviderHost;
+        const target = { harness: "acpRegistry", model: "default" };
         const runtimeInstructions = {
           type: "text",
-          text: buildRuntimeInstructions({ harness: "acpRegistry", model: "default" }),
+          text: buildRuntimeInstructions({
+            ...target,
+            codeScope: { threadId: "thread-claude-lifecycle", baseDir: host.paths.baseDir },
+          }),
         };
         const promptBlocks = (ordinal: number) => [
           {

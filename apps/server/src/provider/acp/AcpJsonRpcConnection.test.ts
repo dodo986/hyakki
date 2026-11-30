@@ -682,7 +682,7 @@ describe("AcpSessionRuntime", () => {
           spawn: {
             command: mockAgentCommand,
             args: mockAgentArgs,
-            env: { HYAKKI_ACP_MCP_ACP: "1" },
+            env: { HYAKKI_TEST_MCP_ACP: "1" },
           },
           cwd: process.cwd(),
           clientInfo: { name: "hyakki-test", version: "0.0.0" },
