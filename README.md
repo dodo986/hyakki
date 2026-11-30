@@ -23,15 +23,17 @@ It works with Claude Code, Codex, Cursor, OpenCode, Grok Build, Antigravity, Kir
 
 ## Install on Linux
 
-Once a Linux release is published, install the CLI with:
+Install the CLI on x64 Linux (built on Ubuntu 24.04; distributions with an equal or newer glibc work):
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Ryoku-dev/hyakki/main/scripts/install.sh | sh
 ```
 
-Run `hyakki` to start the server and open the web app. Linux desktop AppImages will also be available from [GitHub Releases](https://github.com/Ryoku-dev/hyakki/releases). Download an AppImage, make it executable with `chmod +x Hyakki-*.AppImage`, and run it.
+Run `hyakki` to start the server and open the web app. To pin a version, set `HYAKKI_VERSION=0.1.0` before `sh`.
 
-Releases are built by the **Build Linux release artifacts** workflow (`.github/workflows/linux-release.yml`), which maintainers run from the Actions tab with a version number. Until the first release is published, the installer requires a configured release mirror. For now, use the [development runbook](./docs/operations/00_development.md#first-checkout) to build from source.
+For the desktop app, download the AppImage from [GitHub Releases](https://github.com/Ryoku-dev/hyakki/releases), make it executable with `chmod +x Hyakki-*.AppImage`, and run it.
+
+Maintainers publish a release by pushing a version tag (`git tag v0.1.0 && git push origin v0.1.0`); the **Build Linux release artifacts** workflow builds, verifies, and publishes it. macOS and Windows builds are not published yet; build from source with the [development runbook](./docs/operations/00_development.md#first-checkout).
 
 Hyakki needs one agent that is installed and signed in. For example, install [Claude Code](https://claude.com/product/claude-code) and run `claude auth login`, or install [Codex CLI](https://developers.openai.com/codex/cli) and run `codex login`. [Provider setup](./docs/user/install.md#providers) has the steps for each agent.
 
