@@ -28,8 +28,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          persist-credentials: false
-          # .repos holds read-only references with unregistered submodules that a full checkout trips on.
+          # .repos holds references with unregistered submodules; persist-credentials: false would make
+          # checkout walk them and fail, so the default is kept and .repos is left out.
           sparse-checkout: |
             /*
             !/.repos/
@@ -119,8 +119,8 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: 0
-          persist-credentials: false
-          # .repos holds read-only references with unregistered submodules that a full checkout trips on.
+          # .repos holds references with unregistered submodules; persist-credentials: false would make
+          # checkout walk them and fail, so the default is kept and .repos is left out.
           sparse-checkout: |
             /*
             !/.repos/
