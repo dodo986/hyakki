@@ -2197,6 +2197,16 @@ it.effect("a watcher is sent the runs again when one changes", () =>
           version: 1,
           triggers: ["webhook push"],
         });
+        // A schedule is listed as one, for a calendar to place its runs.
+        assert.deepStrictEqual(
+          first.workflows
+            .find((workflow) => workflow.name === "morning")
+            ?.schedules?.map((item) => item.schedule),
+          [{ type: "fixed_time", timeOfDay: "09:00", weekdays: [1, 2, 3, 4, 5] }],
+        );
+        assert.isUndefined(
+          first.workflows.find((workflow) => workflow.name === "inbound")?.schedules,
+        );
         const { runId } = yield* workflows.start(
           "review",
           { change: "c9", timeout: "1 hour" },

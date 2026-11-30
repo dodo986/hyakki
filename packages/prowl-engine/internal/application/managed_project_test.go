@@ -9,6 +9,7 @@ import (
 
 	contextpacket "github.com/neur0map/prowl/internal/context"
 	"github.com/neur0map/prowl/internal/embed"
+	"github.com/neur0map/prowl/internal/index"
 )
 
 func TestManagedProjectIndexesOutsideWorkspace(t *testing.T) {
@@ -87,5 +88,39 @@ func TestManagedProjectReadsExistingKnowledgeWithoutChangingIt(t *testing.T) {
 	contents, err := os.ReadFile(file)
 	if err != nil || string(contents) != string(original) {
 		t.Fatalf("existing knowledge changed: %v", err)
+	}
+}
+
+func TestManagedProjectAnswersBeforeDrainingVectors(t *testing.T) {
+	previous := managedVectorBudget
+	managedVectorBudget = index.VectorBudget{MaxChunks: 1}
+	t.Cleanup(func() { managedVectorBudget = previous })
+	root, state := t.TempDir(), t.TempDir()
+	for _, name := range []string{"alpha", "beta", "gamma"} {
+		source := "package sample\nfunc " + strings.ToUpper(name[:1]) + name[1:] + "Lantern() int { return 42 }\n"
+		if err := os.WriteFile(filepath.Join(root, name+".go"), []byte(source), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	project, err := OpenManagedProject(context.Background(), root, state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer project.Close()
+	if results, err := project.Query.FindSymbol("BetaLantern"); err != nil || len(results) != 1 {
+		t.Fatalf("find symbol: %#v, %v", results, err)
+	}
+	remaining, err := project.Store.CountChunksWithoutVectors()
+	if err != nil || remaining == 0 {
+		t.Fatalf("opening a managed project drained the embedding backlog: remaining = %d, %v", remaining, err)
+	}
+	if _, err := project.BuildSemanticIndex(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if remaining, err := project.Store.CountChunksWithoutVectors(); err != nil || remaining != 0 {
+		t.Fatalf("background drain left %d chunks, %v", remaining, err)
+	}
+	if !project.Store.VectorsComplete() {
+		t.Fatal("drained backlog is not marked complete")
 	}
 }

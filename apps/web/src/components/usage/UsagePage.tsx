@@ -10,7 +10,13 @@ import {
   type UsageProviderKind,
   type UsageSummaryInput,
 } from "@hyakki/contracts";
-import { CircleAlertIcon, ChevronDownIcon, InfoIcon, SlidersHorizontalIcon } from "lucide-react";
+import {
+  CircleAlertIcon,
+  ChevronDownIcon,
+  InfoIcon,
+  ScanSearchIcon,
+  SlidersHorizontalIcon,
+} from "lucide-react";
 import { T, useGT, useLocale, useMessages, Var } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { settlePromise } from "@hyakki/client-runtime/state/runtime";
@@ -729,6 +735,17 @@ function UsageOverview({
             </p>
           </div>
 
+          {metric === "tokens" ? (
+            <ProwlSavingsTile
+              loading={loadingPartial}
+              value={
+                merged.prowlSavingsAvailable
+                  ? formatTokens(merged.estimatedProwlTokens)
+                  : gt("Unavailable")
+              }
+            />
+          ) : null}
+
           {showChatGptSharing ? (
             <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
               <span>
@@ -840,17 +857,6 @@ function UsageOverview({
           <T>Totals</T>
         </h2>
         <dl className="grid grid-cols-2 gap-x-6 gap-y-4 py-1 md:grid-cols-5">
-          {metric === "tokens" ? (
-            <Metric
-              loading={loadingPartial}
-              label={gt("Estimated Prowl savings")}
-              value={
-                merged.prowlSavingsAvailable
-                  ? formatTokens(merged.estimatedProwlTokens)
-                  : gt("Unavailable")
-              }
-            />
-          ) : null}
           <Metric
             loading={loadingPartial}
             label={gt("Processed tokens")}
@@ -877,13 +883,6 @@ function UsageOverview({
             value={formatUsd(merged.costQuality.cacheSavingsUsd, locale)}
           />
         </dl>
-        {metric === "tokens" ? (
-          <p className="text-xs text-muted-foreground">
-            <T>
-              Partial estimate for measured eligible queries. Sandboxed Codex calls are excluded.
-            </T>
-          </p>
-        ) : null}
       </section>
 
       {merged.totalTokens > 0 ? (
@@ -1152,6 +1151,33 @@ function Metric({
       >
         {value}
       </dd>
+    </div>
+  );
+}
+
+function ProwlSavingsTile({
+  value,
+  loading,
+}: {
+  readonly value: string;
+  readonly loading: boolean;
+}) {
+  return (
+    <div className="flex items-start gap-3 rounded-lg border border-success/30 bg-success/8 px-3 py-2.5 dark:bg-success/16">
+      <ScanSearchIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-success" />
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <span className="text-xs text-muted-foreground">
+          <T>Estimated Prowl savings</T>
+        </span>
+        <span
+          className={cn("text-xl font-semibold text-foreground tabular-nums", figureClass(loading))}
+        >
+          {value}
+        </span>
+        <span className="text-2xs text-muted-foreground">
+          <T>Partial estimate for measured eligible queries. Sandboxed Codex calls are excluded.</T>
+        </span>
+      </div>
     </div>
   );
 }

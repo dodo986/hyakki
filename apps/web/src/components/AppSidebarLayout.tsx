@@ -451,7 +451,7 @@ export function AppSidebarLayout({
     isAppModalPage(pathname) ? (getAppModalReturnPathname() ?? pathname) : pathname,
     yokaiWorkspace.isYokaiWorkspace,
   );
-  // Workflows, Schedule and Marketplace fill the window, so only the rail stays beside them.
+  // Full pages such as Dashboard and Workflows fill the window, so only the rail stays beside them.
   const fullPage = FULL_PAGE_SECTIONS.has(section);
   const sidebarMinimumWidth = resolveThreadSidebarMinimumWidth(brandWidth) + NAV_RAIL_WIDTH;
   const sidebarMaximumWidth = resolveThreadSidebarMaximumWidth(viewportWidth, sidebarMinimumWidth);

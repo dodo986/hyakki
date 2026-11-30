@@ -140,6 +140,7 @@ import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { permitsYokaiPrivateRead } from "../yokai/YokaiPrivateReadPolicy.ts";
+import { assertNotIsolated, reaches, yokaiTeammateIds } from "./threadIsolation.ts";
 import {
   clientModeCeiling,
   type McpInvocationScope,
@@ -2498,6 +2499,15 @@ const make = Effect.gen(function* () {
     return task;
   });
 
+  /** An isolated caller schedules only runs that continue its own thread. */
+  const assertIsolatedSchedule = (
+    scope: McpInvocationScope,
+    task: Pick<ScheduledTaskUpsertInput, "threadId" | "threadMode">,
+  ) =>
+    task.threadId === scope.thread?.threadId && task.threadMode === "continue"
+      ? Effect.void
+      : assertNotIsolated(scope, "schedule runs anywhere but its own thread");
+
   const loadCardCaller = Effect.fn("OrchestratorMcpService.loadCardCaller")(function* (
     scope: McpInvocationScope,
     tool: "request_secret" | "gmail_list_recent" | "list_connected_items",
@@ -2939,9 +2949,10 @@ const make = Effect.gen(function* () {
     scope: McpInvocationScope,
   ) {
     const { settings, self } = yield* callingYokai(scope);
+    const teammates = yokaiTeammateIds(settings, self.id);
     return {
       teammates: settings.yokais
-        .filter((profile) => profile.id !== self.id)
+        .filter((profile) => teammates.has(profile.id))
         .map((profile) => ({
           id: profile.id,
           name: profile.name,
@@ -3033,12 +3044,12 @@ const make = Effect.gen(function* () {
   ) {
     const { parent } = yield* loadThreadCaller(scope, "Yokai teammates");
     const { settings, self } = yield* callingYokai(scope);
-    const byId = settings.yokais.filter((profile) => profile.id === input.teammate);
+    const teammateIds = yokaiTeammateIds(settings, self.id);
+    const teammates = settings.yokais.filter((profile) => teammateIds.has(profile.id));
+    const byId = teammates.filter((profile) => profile.id === input.teammate);
     const wanted = input.teammate.toLowerCase();
     const matches =
-      byId.length > 0
-        ? byId
-        : settings.yokais.filter((profile) => profile.name.toLowerCase() === wanted);
+      byId.length > 0 ? byId : teammates.filter((profile) => profile.name.toLowerCase() === wanted);
     if (matches.length > 1)
       return yield* failure(
         "invalid_request",
@@ -3048,10 +3059,10 @@ const make = Effect.gen(function* () {
     if (teammate === undefined)
       return yield* failure(
         "invalid_request",
-        `No Yokai is named ${input.teammate}. Find teammates with yokai_list_teammates.`,
+        input.teammate === self.id || input.teammate.toLowerCase() === self.name.toLowerCase()
+          ? "That is you. Message another Yokai."
+          : `No teammate is named ${input.teammate}. Your teammates are the Yokais in your teams; find them with yokai_list_teammates.`,
       );
-    if (teammate.id === self.id)
-      return yield* failure("invalid_request", "That is you. Message another Yokai.");
     const threadId =
       teammate.threadId ?? (yield* startYokaiConversation(scope, teammate.id, parent));
     const header =
@@ -3131,6 +3142,7 @@ const make = Effect.gen(function* () {
         creationSource: "mcp",
         ...(commandId === undefined ? {} : { commandId }),
       };
+      yield* assertIsolatedSchedule(scope, upsertInput);
       // A replayed key rewrites the task it created, which its user may since have raised or
       // rebound: that is an edit of the task as it now stands.
       if (commandId !== undefined) {
@@ -3170,7 +3182,8 @@ const make = Effect.gen(function* () {
             .filter(
               (task) =>
                 (projectId === undefined || task.projectId === projectId) &&
-                (input.scheduledTaskId === undefined || task.id === input.scheduledTaskId),
+                (input.scheduledTaskId === undefined || task.id === input.scheduledTaskId) &&
+                (scope.isolation === undefined || task.threadId === scope.thread?.threadId),
             )
             .map((task) => scheduledTaskSummary(task, false)),
         };
@@ -3181,6 +3194,10 @@ const make = Effect.gen(function* () {
         const { parent, limits } = yield* loadCaller(scope, ["runs"]);
         const existing = yield* loadScheduledTask(input.scheduledTaskId, limits);
         yield* assertLiveCallerForOtherProject(scope, parent, existing.projectId);
+        yield* assertIsolatedSchedule(scope, {
+          threadId: existing.threadId,
+          threadMode: scheduledTaskThreadMode(existing),
+        });
         if (
           input.bindToCurrentThread === true &&
           (parent === undefined || parent.thread.projectId !== existing.projectId)
@@ -3243,6 +3260,7 @@ const make = Effect.gen(function* () {
           createdBy: existing.createdBy,
           creationSource: existing.creationSource,
         };
+        yield* assertIsolatedSchedule(scope, upsertInput);
         const { task } = yield* scheduledTasks
           .upsert(upsertInput)
           .pipe(
@@ -3258,6 +3276,10 @@ const make = Effect.gen(function* () {
         const { parent, limits } = yield* loadCaller(scope, ["runs"]);
         const existing = yield* loadScheduledTask(input.scheduledTaskId, limits);
         yield* assertLiveCallerForOtherProject(scope, parent, existing.projectId);
+        yield* assertIsolatedSchedule(scope, {
+          threadId: existing.threadId,
+          threadMode: scheduledTaskThreadMode(existing),
+        });
         yield* scheduledTasks
           .delete({ id: existing.id })
           .pipe(
@@ -3847,6 +3869,7 @@ const make = Effect.gen(function* () {
     }),
     createThreads: Effect.fn("OrchestratorMcpService.createThreads")(
       function* (callerScope, input) {
+        yield* assertNotIsolated(callerScope, "start threads outside it");
         const { scope, parent } = yield* loadThreadCaller(callerScope, "create_threads");
         const parentRun = ThreadManagementService.latestActiveRun(parent);
         if (
@@ -4098,6 +4121,7 @@ const make = Effect.gen(function* () {
             )
           : null;
       const candidates = projectThreads
+        .filter((thread) => reaches(scope.isolation, thread))
         .filter((thread) => mayBeLiveIds === null || mayBeLiveIds.has(thread.id))
         .filter(
           (thread) =>

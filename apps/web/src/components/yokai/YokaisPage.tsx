@@ -29,6 +29,7 @@ import { useOpenYokaiConversation } from "./useOpenYokaiConversation";
 import { OniTeamMessages } from "./OniTeamMessages";
 import { requestCloseYokaiSettings, useYokaiSettingsPanel } from "./YokaiSettingsPanel";
 import { YokaiAvatar } from "./YokaiAvatar";
+import { YokaiTeams } from "./YokaiTeams";
 
 export interface YokaisSearch {
   readonly view?: "teams";
@@ -72,14 +73,14 @@ export function YokaisPage() {
           <div className="flex flex-wrap items-start justify-between gap-6">
             <div className="max-w-xl">
               <h2 className="text-2xl font-semibold tracking-tight">
-                {teams ? <T>Oni teams</T> : <T>Your Yokais</T>}
+                {teams ? <T>Teams</T> : <T>Your Yokais</T>}
               </h2>
               <p className="mt-2 text-sm text-muted-foreground">
                 {teams ? (
                   <T>
-                    A team is a group of Yokais with a lead and a chain of command, run by Oni. Hand
-                    a team a goal and its members split the work, message each other and report
-                    back. Follow their conversation here.
+                    A Yokai team shares a room where its members talk, plan together and answer you,
+                    plus a folder of shared documents. Team members can reach each other's
+                    conversations, and no other chats.
                   </T>
                 ) : (
                   <T>
@@ -132,7 +133,10 @@ export function YokaisPage() {
               <T>Connect an environment to see your Yokais.</T>
             </p>
           ) : teams ? (
-            <OniTeams environmentId={environmentId} connected={ids.includes(environmentId)} />
+            <>
+              <YokaiTeams environmentId={environmentId} connected={ids.includes(environmentId)} />
+              <OniTeams environmentId={environmentId} connected={ids.includes(environmentId)} />
+            </>
           ) : (
             <YokaiEnvironment
               key={environmentId}
@@ -478,23 +482,36 @@ function OniTeams({
 }) {
   const configs = useServerConfigs();
   const canEdit = useAtomValue(serverEnvironment.updateSettings.permissionAtom(environmentId));
-  if (connected && configs.get(environmentId)?.environment.capabilities.yokaiOniMessages !== true)
-    return (
-      <div className="mt-9 rounded-xl border border-dashed p-6 text-sm text-muted-foreground">
-        <UsersIcon className="mb-3 size-5" />
+  const available = configs.get(environmentId)?.environment.capabilities.yokaiOniMessages === true;
+  return (
+    <section className="mt-12" aria-labelledby="oni-teams-title">
+      <h3 id="oni-teams-title" className="border-b border-border pb-3 text-sm font-medium">
+        <T>Oni teams</T>
+      </h3>
+      <p className="mt-3 text-sm text-muted-foreground">
         <T>
-          Teams come from Oni. Install Oni and its message helper on this environment, create a team
-          there, then come back to connect to its messages.
+          Oni is a separate app that runs its own teams of Yokais, with a lead and a chain of
+          command. Connect to an Oni team to follow its messages here. For a team chat with your own
+          Yokais, use Yokai teams above.
         </T>
-      </div>
-    );
-  if (!connected || !canEdit)
-    return (
-      <p className="mt-9 text-sm text-muted-foreground">
-        <T>Connect this environment with edit access to read team messages.</T>
       </p>
-    );
-  return <OniTeamMessages environmentId={environmentId} defaultOpen />;
+      {connected && !available ? (
+        <div className="mt-4 rounded-xl border border-dashed p-6 text-sm text-muted-foreground">
+          <UsersIcon className="mb-3 size-5" />
+          <T>
+            Install Oni and its message helper on this environment, create a team there, then come
+            back to connect to its messages.
+          </T>
+        </div>
+      ) : !connected || !canEdit ? (
+        <p className="mt-4 text-sm text-muted-foreground">
+          <T>Connect this environment with edit access to read Oni team messages.</T>
+        </p>
+      ) : (
+        <OniTeamMessages environmentId={environmentId} />
+      )}
+    </section>
+  );
 }
 
 function YokaiSummary({

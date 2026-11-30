@@ -18,12 +18,14 @@ import {
   type ServerProviderWorkspaceSnapshot,
   ServerSelfUpdateError,
   applyWorkflowRunsUpdate,
+  applyYokaiTeamRoomEvent,
   type ServerSelfUpdateProgressEvent,
   type ServerSelfUpdateResult,
   shouldRecommendDatabaseCompaction,
   type UsageSummary,
   type WorkflowRunsSnapshot,
   WS_METHODS,
+  type YokaiTeamRoomSnapshot,
 } from "@hyakki/contracts";
 import * as Cause from "effect/Cause";
 import * as Duration from "effect/Duration";
@@ -1934,6 +1936,23 @@ export function createServerEnvironmentAtoms<R, E>(
     removeYokaiTable: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:yokai:remove-table",
       tag: WS_METHODS.yokaiRemoveTable,
+    }),
+    postYokaiTeamRoom: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:yokai:team-room-post",
+      tag: WS_METHODS.yokaiTeamRoomPost,
+    }),
+    yokaiTeamRoom: createEnvironmentSubscriptionAtomFamily(runtime, {
+      label: "environment-data:yokai:team-room",
+      subscribe: (input: EnvironmentRpcInput<typeof WS_METHODS.yokaiTeamRoomSubscribe>) =>
+        subscribe(WS_METHODS.yokaiTeamRoomSubscribe, input).pipe(
+          Stream.mapAccum(
+            (): YokaiTeamRoomSnapshot | undefined => undefined,
+            (room, event) => {
+              const next = applyYokaiTeamRoomEvent(room, event);
+              return [next, next === undefined ? [] : [next]] as const;
+            },
+          ),
+        ),
     }),
     mutateProviderInstance: updateSettings,
     prepareAcpRegistryAgent: createEnvironmentRpcCommand(runtime, {

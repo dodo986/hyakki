@@ -13,6 +13,7 @@ import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
 import * as ThreadMetadataMcpService from "../../ThreadMetadataMcpService.ts";
 import * as YokaiMemoryService from "../../../yokai/YokaiMemoryService.ts";
 import * as YokaiTablesService from "../../../yokai/YokaiTablesService.ts";
+import * as YokaiTeamRoom from "../../../yokai/YokaiTeamRoom.ts";
 
 const yokaiTables = Effect.gen(function* () {
   const scope = yield* McpInvocationContext.McpInvocationContext;
@@ -42,6 +43,12 @@ const yokaiMemory = Effect.gen(function* () {
     ),
   );
   return { service, yokaiId, threadId: caller.thread.threadId };
+});
+
+const yokaiTeamRoom = Effect.gen(function* () {
+  const scope = yield* McpInvocationContext.McpInvocationContext;
+  const caller = yield* McpInvocationContext.requireThreadScope(scope, "Yokai team rooms");
+  return { room: yield* YokaiTeamRoom.YokaiTeamRoom, threadId: caller.thread.threadId };
 });
 
 const memoryFailure = (error: { readonly message: string }) =>
@@ -120,6 +127,22 @@ const handlers = {
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const service = yield* OrchestratorMcpService.OrchestratorMcpService;
       return yield* service.messageYokaiTeammate(scope, input);
+    }),
+  ),
+  yokai_team_read: McpToolAccess.readsAsCaller(({ team, limit }) =>
+    Effect.gen(function* () {
+      const { room, threadId } = yield* yokaiTeamRoom;
+      return yield* room
+        .readAsYokai({ threadId, team, limit })
+        .pipe(Effect.mapError(memoryFailure));
+    }),
+  ),
+  yokai_team_post: McpToolAccess.actsAsCaller(({ team, message }) =>
+    Effect.gen(function* () {
+      const { room, threadId } = yield* yokaiTeamRoom;
+      return yield* room
+        .postAsYokai({ threadId, team, text: message })
+        .pipe(Effect.mapError(memoryFailure));
     }),
   ),
   orchestrator_capabilities: McpToolAccess.reads((input) =>
@@ -216,6 +239,8 @@ const handlers = {
         }),
       // A scheduled run starts long after its caller, with nothing to carry the link.
       { refused: "schedule tasks in this environment" },
+      // The service keeps an isolated caller's tasks on its own thread.
+      { isolatedCallers: "allowed" },
     ),
     McpToolAccess.writes(
       ({ scheduledTaskId, prompt, title, schedule, enabled, freshSession, bindToCurrentThread }) =>
@@ -284,12 +309,14 @@ const handlers = {
       return yield* service.listThreads(scope, input);
     }),
   ),
-  hyakki_thread_read: McpToolAccess.reads((input) =>
-    Effect.gen(function* () {
-      const scope = yield* McpInvocationContext.McpInvocationContext;
-      const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-      return yield* service.readThread(scope, input);
-    }),
+  hyakki_thread_read: McpToolAccess.readsThreads(
+    (input) => [input.threadId],
+    (input) =>
+      Effect.gen(function* () {
+        const scope = yield* McpInvocationContext.McpInvocationContext;
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        return yield* service.readThread(scope, input);
+      }),
   ),
   hyakki_thread_update: McpToolAccess.writesThreads(
     (input) => [input.threadId],
@@ -318,12 +345,14 @@ const handlers = {
         return yield* remote.followUp(scope, environmentId, input, sent);
       }),
   ),
-  hyakki_thread_wait: McpToolAccess.reads((input) =>
-    Effect.gen(function* () {
-      const scope = yield* McpInvocationContext.McpInvocationContext;
-      const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-      return yield* service.waitForThread(scope, input);
-    }),
+  hyakki_thread_wait: McpToolAccess.readsThreads(
+    (input) => [input.threadId],
+    (input) =>
+      Effect.gen(function* () {
+        const scope = yield* McpInvocationContext.McpInvocationContext;
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        return yield* service.waitForThread(scope, input);
+      }),
   ),
   hyakki_environment_links: McpToolAccess.reads(() =>
     Effect.gen(function* () {

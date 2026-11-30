@@ -7,6 +7,7 @@ describe("appSectionForPath", () => {
     expect(appSectionForPath("/")).toBe("code");
     expect(appSectionForPath("/env/thread")).toBe("code");
     expect(appSectionForPath("/pull-requests")).toBe("code");
+    expect(appSectionForPath("/dashboard")).toBe("dashboard");
     expect(appSectionForPath("/yokais")).toBe("yokais");
     expect(appSectionForPath("/workflows")).toBe("workflows");
     expect(appSectionForPath("/schedule")).toBe("schedule");
@@ -22,5 +23,6 @@ describe("appSectionForPath", () => {
     expect(FULL_PAGE_SECTIONS.has("code")).toBe(false);
     expect(FULL_PAGE_SECTIONS.has("yokais")).toBe(false);
     expect(FULL_PAGE_SECTIONS.has("schedule")).toBe(true);
+    expect(FULL_PAGE_SECTIONS.has("dashboard")).toBe(true);
   });
 });

@@ -13,6 +13,7 @@ import { topOfPinnedRunOrderKey } from "@hyakki/shared/pinOrderKey";
 
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
+import { assertNotIsolated, reaches } from "../../threadIsolation.ts";
 import {
   dispatchFailure,
   newCommandId,
@@ -115,11 +116,15 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
     Effect.gen(function* () {
       const scheduler = yield* ScheduledTasks.ScheduledTaskService;
       const { tasks } = yield* scheduler.list().pipe(Effect.mapError(unavailable));
-      if (!tasks.some((task) => task.id === input.taskId))
+      const scheduled = tasks.find((task) => task.id === input.taskId);
+      if (scheduled === undefined)
         return yield* new OrchestratorMcpFailure({
           code: "invalid_request",
           message: "The scheduled task was not found.",
         });
+      const caller = yield* McpInvocationContext.McpInvocationContext;
+      if (scheduled.threadId !== caller.thread?.threadId)
+        yield* assertNotIsolated(caller, "run scheduled tasks for other threads");
       const { task, threadId } = yield* scheduler
         .runNow({ id: input.taskId })
         .pipe(
@@ -146,12 +151,21 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
   ),
   hyakki_thread_search: McpToolAccess.reads((input) =>
     Effect.gen(function* () {
-      const { caller } = yield* readCaller();
+      const { caller, threads } = yield* readCaller();
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const threadSearch = yield* ThreadSearch.ThreadSearch;
-      const { matches } = yield* threadSearch
+      const { matches: found } = yield* threadSearch
         .searchThreads({ ...input, projectId: input.projectId ?? caller?.projectId })
         .pipe(Effect.mapError(unavailable));
+      const matches =
+        scope.isolation === undefined
+          ? found
+          : yield* Effect.filter(found, (match) =>
+              threads.getThreadShell(match.threadId).pipe(
+                Effect.map((shell) => shell !== null && reaches(scope.isolation, shell)),
+                Effect.mapError(unavailable),
+              ),
+            );
       return {
         currentThreadId: scope.thread?.threadId ?? null,
         matches: matches.map((match) => ({

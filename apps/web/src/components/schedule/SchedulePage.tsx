@@ -3,7 +3,7 @@ import type { EnvironmentId, ScheduledTask, YokaiProfile } from "@hyakki/contrac
 import { Link, useNavigate } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
 import { T, useGT, Var, useLocale, useMessages } from "gt-react";
-import { ChevronLeftIcon, ChevronRightIcon, PlusIcon } from "lucide-react";
+import { ChevronLeftIcon, ChevronRightIcon, PlusIcon, WorkflowIcon } from "lucide-react";
 import { useState } from "react";
 
 import { isElectron } from "~/env";
@@ -20,22 +20,34 @@ import { Button } from "../ui/button";
 import { SidebarInset } from "../ui/sidebar";
 import { ToggleGroup, Toggle } from "../ui/toggle-group";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
+import { readCanvas } from "../workflows/workflowCanvas.logic";
 import { YokaiAvatar } from "../yokai/YokaiAvatar";
-import { expandOccurrences, startOfLocalDay } from "./scheduleOccurrences";
+import { expandOccurrences, startOfLocalDay, workflowScheduleTimes } from "./scheduleOccurrences";
 
 type View = "day" | "week" | "month";
 
 interface Run {
   readonly key: string;
+  /** The same for every run of one schedule. */
+  readonly series: string;
   readonly at: number;
   readonly everyMs: number | undefined;
   readonly environmentId: EnvironmentId;
-  readonly task: ScheduledTask;
+  readonly title: string;
+  readonly schedule: ScheduledTask["schedule"];
   readonly yokai: YokaiProfile | undefined;
+  /** The scheduled task that runs, or the name of the workflow it starts. */
+  readonly source: { readonly taskId: ScheduledTask["id"] } | { readonly workflow: string };
 }
 
 const tasksAtom = environmentAtomList("web-schedule-page-tasks", (environmentId) =>
   serverEnvironment.scheduledTasksLive({ environmentId, input: {} }),
+);
+const workflowsAtom = environmentAtomList("web-schedule-page-workflows", (environmentId) =>
+  serverEnvironment.workflowsLive({ environmentId, input: {} }),
+);
+const workflowFilesAtom = environmentAtomList("web-schedule-page-workflow-files", (environmentId) =>
+  serverEnvironment.workflowDefinition({ environmentId, input: {} }),
 );
 
 const localTimeZone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -72,6 +84,8 @@ export function SchedulePage() {
   const connectedIds = useConnectedEnvironmentIds();
   const configs = useServerConfigs();
   const queries = useAtomValue(tasksAtom(environmentIdsKey(connectedIds)));
+  const workflowQueries = useAtomValue(workflowsAtom(environmentIdsKey(connectedIds)));
+  const workflowFiles = useAtomValue(workflowFilesAtom(environmentIdsKey(connectedIds)));
   const [view, setView] = useState<View>("month");
   const [anchor, setAnchor] = useState(() => startOfLocalDay(Date.now()));
   const now = Date.parse(useNowMinute());
@@ -79,27 +93,43 @@ export function SchedulePage() {
 
   const entries = connectedIds.flatMap((environmentId, index) => {
     const data = AsyncResult.getOrElse(queries[index]!, () => null);
+    const timeZone = data?.timeZone ?? localTimeZone;
     const profiles = configs.get(environmentId)?.settings.yokais ?? [];
-    return (data?.tasks ?? []).map((task) => ({
+    const tasks = (data?.tasks ?? []).map((task) => ({
       environmentId,
-      task,
-      timeZone: data?.timeZone ?? localTimeZone,
+      series: `task:${task.id}`,
+      title: task.title,
+      times: task,
+      timeZone,
       yokai:
         task.threadId === null
           ? undefined
           : profiles.find((profile) => profile.threadId === task.threadId),
+      source: { taskId: task.id },
     }));
+    const workflows = AsyncResult.getOrElse(workflowQueries[index]!, () => undefined);
+    const scheduled = (workflows?.workflows ?? []).flatMap((workflow) =>
+      (workflow.schedules ?? []).map((schedule, order) => ({
+        environmentId,
+        series: `workflow:${order}:${workflow.name}`,
+        title: workflow.name,
+        times: workflowScheduleTimes(schedule, now),
+        timeZone,
+        yokai: undefined,
+        source: { workflow: workflow.name },
+      })),
+    );
+    return [...tasks, ...scheduled];
   });
   const runsIn = (start: number, end: number) =>
     entries
-      .flatMap(({ environmentId, task, yokai, timeZone }) =>
-        expandOccurrences(task, start, end, timeZone).map(({ at, everyMs }): Run => ({
-          key: `${environmentId}:${task.id}:${at}`,
+      .flatMap(({ times, timeZone, ...entry }) =>
+        expandOccurrences(times, start, end, timeZone).map(({ at, everyMs }): Run => ({
+          ...entry,
+          key: `${entry.environmentId}:${entry.series}:${at}`,
           at,
           everyMs,
-          environmentId,
-          task,
-          yokai,
+          schedule: times.schedule,
         })),
       )
       .toSorted((a, b) => a.at - b.at);
@@ -114,29 +144,49 @@ export function SchedulePage() {
   const upcoming = runsIn(now, now + 14 * DAY_MS)
     .filter((run) => {
       if (run.everyMs === undefined) return true;
-      if (seenCollapsed.has(run.key.split(":", 2).join(":"))) return false;
-      seenCollapsed.add(run.key.split(":", 2).join(":"));
+      const series = `${run.environmentId}:${run.series}`;
+      if (seenCollapsed.has(series)) return false;
+      seenCollapsed.add(series);
       return true;
     })
     .slice(0, 8);
   const webhookCount = entries.filter(
-    ({ task }) => task.enabled && task.schedule.type === "webhook",
+    ({ times }) => times.enabled && times.schedule.type === "webhook",
   ).length;
 
   const timeOf = (run: Run) => {
     if (run.everyMs !== undefined)
-      return scheduleLabel(run.task.schedule, timestampFormat, undefined, null, messages, locale);
+      return scheduleLabel(run.schedule, timestampFormat, undefined, null, messages, locale);
     const date = new Date(run.at);
     return formatTimeOfDay(
       `${date.getHours()}:${String(date.getMinutes()).padStart(2, "0")}`,
       timestampFormat,
     );
   };
-  const openTask = (run: Run) =>
+  const openRun = (run: Run) => {
+    if ("taskId" in run.source) {
+      void navigate({
+        to: "/settings/scheduled-tasks",
+        search: { environmentId: run.environmentId, taskId: run.source.taskId },
+      });
+      return;
+    }
+    const name = run.source.workflow;
+    const loaded = workflowFiles[connectedIds.indexOf(run.environmentId)];
+    const files = loaded ? AsyncResult.getOrElse(loaded, () => undefined)?.files : undefined;
+    const file = files?.find((item) => item.workflows.some((id) => id.startsWith(`${name}@`)));
     void navigate({
-      to: "/settings/scheduled-tasks",
-      search: { environmentId: run.environmentId, taskId: run.task.id },
+      to: "/workflows",
+      search: {
+        env: run.environmentId,
+        ...(file === undefined
+          ? {}
+          : readCanvas(file.source)
+            ? { builder: true, file: file.name }
+            : { definitions: true, file: file.name }),
+      },
     });
+  };
   const dayFormat = (options: Intl.DateTimeFormatOptions, ms: number) =>
     new Intl.DateTimeFormat(locale, options).format(ms);
   const label =
@@ -154,7 +204,7 @@ export function SchedulePage() {
     <button
       key={run.key}
       type="button"
-      onClick={() => openTask(run)}
+      onClick={() => openRun(run)}
       className={cn(
         "flex w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-sm text-left hover:bg-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
         compact ? "px-1 py-0.5 text-xs" : "rounded-lg border px-3 py-2 text-sm",
@@ -163,16 +213,20 @@ export function SchedulePage() {
       {!compact && run.yokai ? (
         <YokaiAvatar color={run.yokai.chatColor ?? null} size="list" />
       ) : null}
-      <span
-        className="size-1.5 shrink-0 rounded-full bg-primary"
-        style={run.yokai?.chatColor ? { backgroundColor: run.yokai.chatColor } : undefined}
-      />
+      {"workflow" in run.source ? (
+        <WorkflowIcon aria-label={gt("Workflow")} className="size-3 shrink-0 text-info" />
+      ) : (
+        <span
+          className="size-1.5 shrink-0 rounded-full bg-primary"
+          style={run.yokai?.chatColor ? { backgroundColor: run.yokai.chatColor } : undefined}
+        />
+      )}
       <span className="shrink-0 text-muted-foreground tabular-nums">{timeOf(run)}</span>
-      <span className="min-w-0 flex-1 truncate">{run.task.title}</span>
+      <span className="min-w-0 flex-1 truncate">{run.title}</span>
       {!compact ? (
         <span className="shrink-0 text-xs text-muted-foreground">
           {run.yokai?.name ??
-            scheduleLabel(run.task.schedule, timestampFormat, undefined, null, messages, locale)}
+            scheduleLabel(run.schedule, timestampFormat, undefined, null, messages, locale)}
         </span>
       ) : null}
     </button>
@@ -333,12 +387,21 @@ export function SchedulePage() {
               <button
                 key={run.key}
                 type="button"
-                onClick={() => openTask(run)}
+                onClick={() => openRun(run)}
                 className="flex cursor-pointer items-center gap-2 rounded-lg p-1 text-left hover:bg-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
               >
-                {run.yokai ? <YokaiAvatar color={run.yokai.chatColor ?? null} /> : null}
+                {run.yokai ? (
+                  <YokaiAvatar color={run.yokai.chatColor ?? null} />
+                ) : "workflow" in run.source ? (
+                  <span
+                    aria-hidden="true"
+                    className="flex size-9 shrink-0 items-center justify-center rounded-full bg-info/12 text-info"
+                  >
+                    <WorkflowIcon className="size-4" />
+                  </span>
+                ) : null}
                 <span className="flex min-w-0 flex-col">
-                  <span className="truncate text-sm">{run.task.title}</span>
+                  <span className="truncate text-sm">{run.title}</span>
                   <span className="truncate text-xs text-muted-foreground">
                     {formatUpcomingTimestamp(
                       new Date(run.at).toISOString(),
@@ -349,7 +412,7 @@ export function SchedulePage() {
                     )}{" "}
                     ·{" "}
                     {scheduleLabel(
-                      run.task.schedule,
+                      run.schedule,
                       timestampFormat,
                       undefined,
                       null,

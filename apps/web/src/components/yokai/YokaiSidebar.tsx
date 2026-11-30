@@ -2,7 +2,7 @@ import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useState, type ReactNode } from "react";
 import * as DateTime from "effect/DateTime";
 import { T, useGT } from "gt-react";
-import { PlusIcon, SettingsIcon, UsersIcon } from "lucide-react";
+import { MessagesSquareIcon, PlusIcon, SettingsIcon, UsersIcon } from "lucide-react";
 import type { EnvironmentId, YokaiProfile } from "@hyakki/contracts";
 import { scopeThreadRef, scopedThreadKey } from "@hyakki/client-runtime/environment";
 import { threadSearchMatchKey } from "@hyakki/client-runtime/state/thread-search";
@@ -67,7 +67,12 @@ export function useYokaiWorkspace() {
         )
       : [];
   const active = matches.length === 1 ? matches[0] : undefined;
-  return { profiles, active, isYokaiWorkspace: pathname === "/yokais" || matches.length > 0 };
+  return {
+    profiles,
+    active,
+    isYokaiWorkspace:
+      pathname === "/yokais" || pathname.startsWith("/yokais/") || matches.length > 0,
+  };
 }
 
 export function WorkspaceSidebar({
@@ -93,6 +98,10 @@ function YokaiWorkspaceSidebar({
   const navigate = useNavigate();
   const gt = useGT();
   const { isMobile, setOpenMobile } = useSidebar();
+  const pathname = useLocation({ select: (location) => location.pathname });
+  const teams = [...configs].flatMap(([environmentId, config]) =>
+    config.settings.yokaiTeams.map((team) => ({ environmentId, team })),
+  );
   const openSettings = useYokaiSettingsPanel((state) => state.open);
   const conversation = useOpenYokaiConversation();
   const [search, setSearch] = useState("");
@@ -359,6 +368,41 @@ function YokaiWorkspaceSidebar({
               <p className="px-2 pb-1 text-xs font-medium text-sidebar-muted-foreground">
                 <T>Teams</T>
               </p>
+              {teams.map(({ environmentId, team }) => {
+                const selected = pathname === `/yokais/teams/${team.id}`;
+                return (
+                  <button
+                    key={JSON.stringify([environmentId, team.id])}
+                    type="button"
+                    aria-current={selected ? "page" : undefined}
+                    onClick={() =>
+                      void requestCloseYokaiSettings().then((allowed) => {
+                        if (!allowed) return;
+                        closeMobile();
+                        void navigate({
+                          to: "/yokais/teams/$teamId",
+                          params: { teamId: team.id },
+                          search: { environmentId },
+                        });
+                      })
+                    }
+                    className={`flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left text-sm ${selected ? "bg-sidebar-row-selected shadow-xs" : "hover:bg-sidebar-row-hover"}`}
+                  >
+                    <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-sidebar-row-selected">
+                      <MessagesSquareIcon className="size-4" />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block truncate font-medium">{team.name}</span>
+                      <span className="block truncate text-xs text-sidebar-muted-foreground">
+                        {team.purpose ||
+                          gt("{count, plural, one {{count} member} other {{count} members}}", {
+                            count: team.memberIds.length,
+                          })}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
               <button
                 type="button"
                 onClick={() => goToYokais({ view: "teams" })}
@@ -369,10 +413,10 @@ function YokaiWorkspaceSidebar({
                 </span>
                 <span className="min-w-0">
                   <span className="block truncate font-medium">
-                    <T>Oni teams</T>
+                    <T>Manage teams</T>
                   </span>
                   <span className="block truncate text-xs text-sidebar-muted-foreground">
-                    <T>Groups of Yokais that work together</T>
+                    <T>Yokai teams and Oni teams</T>
                   </span>
                 </span>
               </button>

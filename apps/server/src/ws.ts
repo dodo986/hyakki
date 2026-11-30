@@ -219,7 +219,8 @@ import * as YokaiComputerService from "./yokai/YokaiComputerService.ts";
 import { YokaiComputerRpcError } from "@hyakki/contracts";
 import * as YokaiUsageService from "./yokai/YokaiUsageService.ts";
 import * as YokaiTablesService from "./yokai/YokaiTablesService.ts";
-import { YokaiTablesError } from "@hyakki/contracts";
+import * as YokaiTeamRoom from "./yokai/YokaiTeamRoom.ts";
+import { YokaiTablesError, YokaiTeamRoomError } from "@hyakki/contracts";
 import { YokaiFilesError } from "@hyakki/contracts";
 import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
 import { invalidateSettingsSecrets } from "./sourceControl/sourceControlHostSecrets.ts";
@@ -1611,6 +1612,7 @@ export const layerWsRpc = (
       const yokaiComputer = yield* Effect.serviceOption(YokaiComputerService.YokaiComputerService);
       const yokaiUsage = yield* Effect.serviceOption(YokaiUsageService.YokaiUsageService);
       const yokaiTables = yield* Effect.serviceOption(YokaiTablesService.YokaiTablesService);
+      const yokaiTeamRoom = yield* Effect.serviceOption(YokaiTeamRoom.YokaiTeamRoom);
       const secretStore = yield* Effect.serviceOption(ServerSecretStore.ServerSecretStore);
       const gmailFlows = yield* Effect.serviceOption(GmailOAuth);
       const vaultStore = Option.getOrUndefined(secretStore);
@@ -2983,6 +2985,16 @@ export const layerWsRpc = (
               ),
             onSome: (service) => service.remove(yokaiId, table),
           }),
+        [WS_METHODS.yokaiTeamRoomSubscribe]: ({ teamId }) =>
+          Option.match(yokaiTeamRoom, {
+            onNone: () => Stream.fail(new YokaiTeamRoomError({ reason: "storage" })),
+            onSome: (room) => room.changes(teamId),
+          }),
+        [WS_METHODS.yokaiTeamRoomPost]: ({ teamId, text }) =>
+          Option.match(yokaiTeamRoom, {
+            onNone: () => Effect.fail(new YokaiTeamRoomError({ reason: "storage" })),
+            onSome: (room) => room.post({ teamId, text, yokaiId: null }),
+          }),
         [WS_METHODS.yokaiPutMemory]: (input) =>
           Option.match(yokaiMemories, {
             onNone: () => Effect.fail(new YokaiMemoryError({ reason: "storage" })),
@@ -3965,6 +3977,7 @@ export const layer = Layer.unwrap(
     const yokaiComputer = yield* YokaiComputerService.YokaiComputerService;
     const yokaiUsage = yield* YokaiUsageService.YokaiUsageService;
     const yokaiTables = yield* YokaiTablesService.YokaiTablesService;
+    const yokaiTeamRoom = yield* YokaiTeamRoom.YokaiTeamRoom;
     const sql = yield* SqlClient.SqlClient;
     return HttpRouter.add(
       "GET",
@@ -4061,6 +4074,7 @@ export const layer = Layer.unwrap(
                   Layer.succeed(YokaiComputerService.YokaiComputerService, yokaiComputer),
                   Layer.succeed(YokaiUsageService.YokaiUsageService, yokaiUsage),
                   Layer.succeed(YokaiTablesService.YokaiTablesService, yokaiTables),
+                  Layer.succeed(YokaiTeamRoom.YokaiTeamRoom, yokaiTeamRoom),
                 ),
               ),
               Layer.provide(Layer.succeed(ServerSelfUpdate.ServerSelfUpdate, serverSelfUpdate)),

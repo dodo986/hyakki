@@ -1,5 +1,6 @@
 import * as YokaiMemoryService from "../../yokai/YokaiMemoryService.ts";
 import * as YokaiTablesService from "../../yokai/YokaiTablesService.ts";
+import * as YokaiTeamRoom from "../../yokai/YokaiTeamRoom.ts";
 import * as AssetSigner from "../../assets/AssetSigner.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -80,6 +81,7 @@ import { OrchestratorToolkit } from "./orchestrator/tools.ts";
 const layerOrchestratorToolkit = McpHttpServer.layerOrchestratorToolkit.pipe(
   Layer.provide(Layer.mock(YokaiMemoryService.YokaiMemoryService)({})),
   Layer.provide(Layer.mock(YokaiTablesService.YokaiTablesService)({})),
+  Layer.provide(Layer.mock(YokaiTeamRoom.YokaiTeamRoom)({})),
   Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
   Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)({})),
 );
@@ -190,6 +192,7 @@ it.effect("a Yokai creates shared data through MCP and its settings service prev
         Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "hyakki-yokai-mcp-" })),
         Layer.provide(NodeServices.layer),
         Layer.provide(Layer.mock(YokaiMemoryService.YokaiMemoryService)({})),
+        Layer.provide(Layer.mock(YokaiTeamRoom.YokaiTeamRoom)({})),
         Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
         Layer.provide(Layer.mock(OrchestratorMcpService.OrchestratorMcpService)({})),
         Layer.provide(Layer.mock(ThreadMetadataMcpService.ThreadMetadataMcpService)({})),
@@ -248,6 +251,7 @@ it.effect("Yokai table tools use the caller's conversation and distinguish reads
           }),
         ),
         Layer.provide(Layer.mock(YokaiMemoryService.YokaiMemoryService)({})),
+        Layer.provide(Layer.mock(YokaiTeamRoom.YokaiTeamRoom)({})),
         Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
         Layer.provide(Layer.mock(OrchestratorMcpService.OrchestratorMcpService)({})),
         Layer.provide(Layer.mock(ThreadMetadataMcpService.ThreadMetadataMcpService)({})),
@@ -312,6 +316,7 @@ it.effect("Yokai memory tools derive their owner from the authenticated thread",
       McpHttpServer.toolkitRegistration(OrchestratorToolkit, OrchestratorHandlers.layer).pipe(
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provide(Layer.mock(YokaiTablesService.YokaiTablesService)({})),
+        Layer.provide(Layer.mock(YokaiTeamRoom.YokaiTeamRoom)({})),
         Layer.provide(
           Layer.mock(YokaiMemoryService.YokaiMemoryService)({
             ownerForThread: (id) =>
@@ -428,6 +433,7 @@ it.effect(
             }),
           ),
           Layer.provide(Layer.mock(YokaiTablesService.YokaiTablesService)({})),
+          Layer.provide(Layer.mock(YokaiTeamRoom.YokaiTeamRoom)({})),
           Layer.provide(Layer.mock(YokaiMemoryService.YokaiMemoryService)({})),
           Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
           Layer.provide(Layer.mock(ThreadMetadataMcpService.ThreadMetadataMcpService)({})),

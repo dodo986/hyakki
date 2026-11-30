@@ -27,9 +27,10 @@ Threads don't require a project. Pick **No project** (or press `mod+alt+n` on we
 
 On web and desktop, the narrow column at the left edge switches between areas:
 
+- **Dashboard**: what is running or waiting on you across threads, Yokais, and workflows, what is scheduled next, and tokens used and saved by Prowl over the last week.
 - **Code**: coding threads, one per task.
 - **Yokais**: always-on agents. Each Yokai has a role, instructions, memory, skills, tools, its own computer and browser, routines on a schedule, and one ongoing conversation with you.
-- **Workflows**, **Schedule**, and **Marketplace** fill the window; the rail stays beside them. **Schedule** shows every scheduled task's upcoming runs on a calendar; **Marketplace** connects apps your agents can read, adds ready-made Yokais, and lists the skills your providers have installed.
+- **Dashboard**, **Workflows**, **Schedule**, and **Marketplace** fill the window; the rail stays beside them. **Schedule** shows the upcoming runs of every scheduled task and scheduled workflow on a calendar; **Marketplace** connects apps your agents can read, adds ready-made Yokais, and lists the skills your providers have installed.
 - Pull requests, issues, usage, and settings sit at the bottom of the rail.
 
 Clicking an area returns to where you left it; clicking the current area again goes to its start page.

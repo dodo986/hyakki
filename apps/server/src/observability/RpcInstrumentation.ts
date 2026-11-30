@@ -290,6 +290,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.yokaiRemoveTable]: "yokai",
   [WS_METHODS.yokaiPutMemory]: "yokai",
   [WS_METHODS.yokaiRemoveMemory]: "yokai",
+  [WS_METHODS.yokaiTeamRoomSubscribe]: "yokai",
+  [WS_METHODS.yokaiTeamRoomPost]: "yokai",
 } as const satisfies Readonly<Record<WsRpcMethod, string>>;
 
 const RPC_SPAN_PREFIX = "ws.rpc";

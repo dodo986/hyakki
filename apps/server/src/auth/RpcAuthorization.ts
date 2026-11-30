@@ -109,6 +109,9 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.yokaiOniDisconnect]: AuthSettingsWriteScope,
   [WS_METHODS.yokaiPutMemory]: AuthSettingsWriteScope,
   [WS_METHODS.yokaiRemoveMemory]: AuthSettingsWriteScope,
+  [WS_METHODS.yokaiTeamRoomSubscribe]: AuthOrchestrationReadScope,
+  // A post wakes the team's Yokais, as sending them a message does.
+  [WS_METHODS.yokaiTeamRoomPost]: AuthOrchestrationOperateScope,
   [WS_METHODS.serverListLocalVault]: AuthSettingsWriteScope,
   [WS_METHODS.peerLinksList]: AuthAccessReadScope,
   // Names only, so a client that reads threads can open a linked environment's.

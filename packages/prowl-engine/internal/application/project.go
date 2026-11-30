@@ -40,6 +40,7 @@ type Options struct {
 	// upgrade re-chunks the repository and so invalidates every vector; rebuilding
 	// them is fast but not instant, and a transport that can report it should.
 	VectorProgress func(index.VectorPass)
+	VectorBudget   index.VectorBudget
 }
 
 // inferencerEmbeds reports whether an inferencer can produce embeddings. A
@@ -96,6 +97,7 @@ type Project struct {
 
 	refreshGate    chan struct{}
 	vectorProgress func(index.VectorPass)
+	vectorBudget   index.VectorBudget
 	closeOnce      sync.Once
 	closeErr       error
 	closed         atomic.Bool
@@ -237,6 +239,7 @@ func assembleProject(
 		ReadGuard:      readGuard,
 		refreshGate:    make(chan struct{}, 1),
 		vectorProgress: opts.VectorProgress,
+		vectorBudget:   opts.VectorBudget,
 	}
 	project.Review = review.NewService(review.ServiceOptions{
 		Root:            state.Root,
@@ -325,7 +328,7 @@ func (p *Project) refreshWithProgress(ctx context.Context, report index.Progress
 	err := p.withRefreshLock(ctx, func() error {
 		var err error
 		for range 2 {
-			result, err = p.refresh(ctx, reporter, index.VectorBudget{})
+			result, err = p.refresh(ctx, reporter, p.vectorBudget)
 			if !errors.Is(err, errSourcesChanged) {
 				break
 			}
@@ -494,7 +497,7 @@ func (p *Project) ensureFresh(ctx context.Context) (RefreshResult, error) {
 	indexState, _ := p.Store.GetMeta("index_state")
 	if sigErr == nil && indexState == "complete" && oldVersion == index.Version() && oldSig == strconv.FormatUint(sig, 16) {
 		p.setRootIdentity(snapshot.RootIdentity)
-		return p.refreshVectors(ctx, index.VectorBudget{})
+		return p.refreshVectors(ctx, p.vectorBudget)
 	}
 	return p.Refresh(ctx)
 }

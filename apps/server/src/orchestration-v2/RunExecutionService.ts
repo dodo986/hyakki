@@ -655,9 +655,7 @@ export function yokaiInstructionsForThread(settings: ServerSettingsValue, thread
         yokai.systemPrompt?.trim() ?? "",
         yokai.instructions.trim(),
         yokai.skills?.length ? formatYokaiSkills(yokai.skills) : "",
-        settings.yokais.length > 1
-          ? "Other Yokais on this server are your teammates. Find who does what with yokai_list_teammates, and hand them work with yokai_message_teammate; their answer arrives later as a new message here."
-          : "",
+        formatYokaiTeams(settings, yokai.id),
         yokai.computerAccess === true
           ? `You have your own computer display: start it with yokai_computer_open${yokai.browserAccess === false ? "" : " (or yokai_computer_open_browser for a web browser)"}, then use yokai_computer_screenshot and yokai_computer_action.`
           : "",
@@ -665,6 +663,23 @@ export function yokaiInstructionsForThread(settings: ServerSettingsValue, thread
         .filter(Boolean)
         .join("\n\n")
     : undefined;
+}
+
+function formatYokaiTeams(settings: ServerSettingsValue, yokaiId: string) {
+  const teams = settings.yokaiTeams.filter((team) => team.memberIds.includes(yokaiId));
+  if (teams.length === 0) return "";
+  const names = new Map(settings.yokais.map((profile) => [profile.id, profile.name]));
+  return [
+    "You work in these Yokai teams:",
+    ...teams.map(
+      (team) =>
+        `- ${team.name}${team.purpose ? `: ${team.purpose}` : ""} (with ${team.memberIds
+          .filter((id) => id !== yokaiId)
+          .flatMap((id) => names.get(id) ?? [])
+          .join(", ")})`,
+    ),
+    "A team talks in its room: read it with yokai_team_read and post with yokai_team_post. Room messages wake you here; answer the team in the room, since your replies here are not seen there. Plan together, agree who does what, and report results. Each team's shared folder is among your workspace folders. Your teammates are the members of your teams: find who does what with yokai_list_teammates, and hand one of them work with yokai_message_teammate. Hyakki's thread tools reach only your own conversation, the work you delegate, and your teammates' conversations.",
+  ].join("\n");
 }
 
 function formatYokaiSkills(skills: NonNullable<ServerSettingsValue["yokais"][number]["skills"]>) {

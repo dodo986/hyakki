@@ -57,6 +57,15 @@ model.
   picks its own modes, so only a caller at the broadest mode a thread may run in here (full access,
   or an administrator's ceiling below it) can start or change runs, change what workflows store, or
   read webhook paths. Narrower callers can still read runs.
+- **Yokai and workflow threads work in isolation.** A Yokai's conversation, a workflow run's
+  agent threads, and the threads they delegate reach through Hyakki's thread tools only their own
+  thread family and, for a Yokai, the conversations of Yokais it shares a team with. `/mcp`
+  derives this per request ([`threadIsolation.ts`](../../apps/server/src/mcp/threadIsolation.ts));
+  tools that name a thread declare it with `readsThreads` or `writesThreads` so
+  [`McpToolAccess`](../../apps/server/src/mcp/McpToolAccess.ts) refuses the rest, and listings
+  filter instead of refusing. Isolated callers cannot start other threads, schedule runs outside
+  their own thread, or reach linked environments. Like a link's fence it routes Hyakki's tools; it
+  is not a sandbox for an agent whose mode already gives it a shell.
 - **A project's worktree layout commands run only as a person approved them.** The commands come
   from the project folder's `hyakki.json` and run as the server's OS user, so each runs only after a
   client session holding `terminal:operate` approved its exact text for that project.

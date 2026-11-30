@@ -11,6 +11,13 @@ import { YokaiFileCursor, YokaiFilesError, YokaiFilesPage } from "./yokaiFiles.t
 import { YokaiUsageError, YokaiUsageSummary } from "./yokaiUsage.ts";
 import { YokaiTableInfo, YokaiTableQueryResult, YokaiTablesError } from "./yokaiTables.ts";
 import { YokaiComputerControl, YokaiComputerRpcError } from "./yokaiComputer.ts";
+import {
+  YokaiTeamId,
+  YokaiTeamRoomError,
+  YokaiTeamRoomEvent,
+  YokaiTeamRoomMessage,
+  YokaiTeamRoomPostInput,
+} from "./yokaiTeam.ts";
 import { ThreadId as YokaiFilesThreadId } from "./baseSchemas.ts";
 import {
   OrchestrationV2SearchThreadError,
@@ -650,6 +657,8 @@ export const WS_METHODS = {
   yokaiRemoveTable: "yokai.removeTable",
   yokaiPutMemory: "yokai.putMemory",
   yokaiRemoveMemory: "yokai.removeMemory",
+  yokaiTeamRoomSubscribe: "yokai.teamRoomSubscribe",
+  yokaiTeamRoomPost: "yokai.teamRoomPost",
   serverDiscoverSourceControl: "server.discoverSourceControl",
   serverCheckSecretSource: "server.checkSecretSource",
   serverManageLocalVault: "server.manageLocalVault",
@@ -1168,6 +1177,17 @@ const WsYokaiRemoveMemoryRpc = Rpc.make(WS_METHODS.yokaiRemoveMemory, {
   payload: Schema.Struct({ yokaiId: YokaiMemoryId, id: YokaiMemoryId }),
   success: Schema.Array(YokaiMemory),
   error: Schema.Union([YokaiMemoryError, EnvironmentAuthorizationError]),
+});
+const WsYokaiTeamRoomSubscribeRpc = Rpc.make(WS_METHODS.yokaiTeamRoomSubscribe, {
+  payload: Schema.Struct({ teamId: YokaiTeamId }),
+  success: YokaiTeamRoomEvent,
+  error: Schema.Union([YokaiTeamRoomError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+const WsYokaiTeamRoomPostRpc = Rpc.make(WS_METHODS.yokaiTeamRoomPost, {
+  payload: YokaiTeamRoomPostInput,
+  success: YokaiTeamRoomMessage,
+  error: Schema.Union([YokaiTeamRoomError, EnvironmentAuthorizationError]),
 });
 
 const WsServerDiscoverSourceControlRpc = Rpc.make(WS_METHODS.serverDiscoverSourceControl, {
@@ -2701,6 +2721,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsYokaiRemoveTableRpc,
   WsYokaiPutMemoryRpc,
   WsYokaiRemoveMemoryRpc,
+  WsYokaiTeamRoomSubscribeRpc,
+  WsYokaiTeamRoomPostRpc,
   WsPeerLinksListRpc,
   WsPeerLinksNamesRpc,
   WsPeerLinksLinkRpc,

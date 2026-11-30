@@ -24,6 +24,7 @@ import {
   TrimmedString,
 } from "./baseSchemas.ts";
 import { UsageLimitSourceId } from "./usageLimitSourceId.ts";
+import { YokaiTeam, YokaiTeamId } from "./yokaiTeam.ts";
 import { UsageModelFilter } from "./usage.ts";
 import { SecretProviderId, SecretProviderSlug } from "./secretReference.ts";
 import { containsSecretReference, SettingsSecretValue } from "./settingsSecretValue.ts";
@@ -1484,6 +1485,9 @@ export const ServerSettings = Schema.Struct({
   yokais: Schema.Array(YokaiProfile)
     .check(Schema.isMaxLength(100))
     .pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  yokaiTeams: Schema.Array(YokaiTeam)
+    .check(Schema.isMaxLength(50))
+    .pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   // Null means unmigrated; empty is authoritative and must not resurrect cleared preferences.
   favorites: Schema.NullOr(ModelFavorites).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
   providerModelPreferences: Schema.NullOr(ProviderModelPreferences).pipe(
@@ -1946,6 +1950,8 @@ export const ServerSettingsPatch = Schema.Struct({
   unbindYokaiConversation: Schema.optionalKey(
     Schema.Struct({ id: TrimmedNonEmptyString, threadId: ThreadId }),
   ),
+  upsertYokaiTeam: Schema.optionalKey(YokaiTeam),
+  removeYokaiTeam: Schema.optionalKey(YokaiTeamId),
   setModelFavorites: Schema.optionalKey(
     Schema.Array(Schema.Struct({ ...ModelFavorite.fields, favorite: Schema.Boolean })),
   ),

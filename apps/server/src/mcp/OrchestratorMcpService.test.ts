@@ -5888,6 +5888,23 @@ describe("OrchestratorMcpService thread list", () => {
     }).pipe(Effect.provide(service)),
   );
 
+  it.effect("lists only the threads an isolated caller reaches, rather than refusing", () =>
+    Effect.gen(function* () {
+      const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
+      const listed = yield* mcp.listThreads(
+        {
+          ...client,
+          isolation: { owner: "the Yokai Kappa", homes: [ThreadId.make("thread:a-awake")] },
+        },
+        { allProjects: true },
+      );
+      assert.deepStrictEqual(
+        [listed.threads.map((thread) => thread.threadId), listed.total],
+        [["thread:a-awake"], 1],
+      );
+    }).pipe(Effect.provide(service)),
+  );
+
   it.effect("points a caller outside any thread at allProjects when it omits projectId", () =>
     Effect.gen(function* () {
       const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
@@ -6168,6 +6185,7 @@ describe("OrchestratorMcpService Yokai teammates", () => {
     launch: ThreadLaunchService.ThreadLaunchService["Service"]["launch"] = () =>
       Effect.die("A teammate with a conversation must not start another"),
     caller = kappaThread,
+    memberIds: ReadonlyArray<string> = yokais.map((yokai) => yokai.id),
   ) => {
     const sends: Array<ThreadManagementService.ThreadManagementSendInput> = [];
     const shells = [caller, tenguThread, startedThread];
@@ -6191,7 +6209,10 @@ describe("OrchestratorMcpService Yokai teammates", () => {
               } as never);
             },
           }),
-          ServerSettings.layerTest({ yokais: yokais as never }),
+          ServerSettings.layerTest({
+            yokais: yokais as never,
+            yokaiTeams: [{ id: "crew", name: "Crew", purpose: "", memberIds: [...memberIds] }],
+          }),
           Layer.mock(ThreadLaunchService.ThreadLaunchService)({ launch }),
           Layer.mock(GitVcsDriver.GitVcsDriver)({}),
           Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
@@ -6283,8 +6304,27 @@ describe("OrchestratorMcpService Yokai teammates", () => {
             Effect.map((error) => error.message),
           );
         assert.equal(yield* message("Kappa"), "That is you. Message another Yokai.");
-        assert.include(yield* message("Nue"), "No Yokai is named Nue.");
+        assert.include(yield* message("Nue"), "No teammate is named Nue.");
         assert.include(yield* message("Tengu"), "Several Yokais are named Tengu.");
+      }).pipe(Effect.provide(layer));
+      assert.equal(sends.length, 0);
+    }),
+  );
+
+  it.effect("treats only the Yokais in a shared team as teammates", () =>
+    Effect.gen(function* () {
+      const { sends, layer } = harness(team, undefined, kappaThread, ["kappa", "tengu"]);
+      yield* Effect.gen(function* () {
+        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
+        const { teammates } = yield* mcp.listYokaiTeammates(kappaScope);
+        assert.deepStrictEqual(
+          teammates.map(({ id }) => id),
+          ["tengu"],
+        );
+        const outside = yield* mcp
+          .messageYokaiTeammate(kappaScope, { teammate: "Oni", message: "hi" })
+          .pipe(Effect.flip);
+        assert.include(outside.message, "No teammate is named Oni.");
       }).pipe(Effect.provide(layer));
       assert.equal(sends.length, 0);
     }),

@@ -114,16 +114,25 @@ it("points a Yokai at its teammates and its own computer when it has them", () =
   );
   assert.notInclude(alone, "yokai_list_teammates");
   assert.notInclude(alone, "yokai_computer_open");
+  const yokais = [
+    { ...kappa, computerAccess: true, browserAccess: false },
+    { ...kappa, id: "tengu", name: "Tengu", threadId: null },
+  ];
+  const untamed = RunExecutionService.yokaiInstructionsForThread(
+    { ...DEFAULT_SERVER_SETTINGS, yokais },
+    threadId,
+  );
+  assert.notInclude(untamed, "yokai_list_teammates");
   const teamed = RunExecutionService.yokaiInstructionsForThread(
     {
       ...DEFAULT_SERVER_SETTINGS,
-      yokais: [
-        { ...kappa, computerAccess: true, browserAccess: false },
-        { ...kappa, id: "tengu", name: "Tengu", threadId: null },
-      ],
+      yokais,
+      yokaiTeams: [{ id: "night", name: "Night", purpose: "Ship", memberIds: ["kappa", "tengu"] }],
     },
     threadId,
   );
+  assert.include(teamed, "- Night: Ship (with Tengu)");
+  assert.include(teamed, "yokai_team_post");
   assert.include(teamed, "yokai_list_teammates");
   assert.include(teamed, "yokai_message_teammate");
   assert.include(teamed, "yokai_computer_open,");

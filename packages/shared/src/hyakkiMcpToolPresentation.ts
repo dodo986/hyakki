@@ -130,6 +130,8 @@ const HYAKKI_MCP_TOOLS: Readonly<Record<string, HyakkiMcpToolDefinition>> = {
     ["Message", "Messaging", "Messaged", "a Yokai teammate"],
     "thread-send",
   ),
+  yokai_team_read: tool(["Read", "Reading", "Read", "the team room"], "thread-list"),
+  yokai_team_post: tool(["Post", "Posting", "Posted", "in the team room"], "thread-send"),
   link_pull_request: tool(
     ["Link", "Linking", "Linked", "a pull request"],
     "link-pr",

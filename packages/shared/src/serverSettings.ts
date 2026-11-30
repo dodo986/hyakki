@@ -395,6 +395,8 @@ export function applyServerSettingsPatch(
     removeYokai,
     bindYokaiConversation,
     unbindYokaiConversation,
+    upsertYokaiTeam,
+    removeYokaiTeam,
     migrateModelPreferences,
     setModelFavorites,
     setModelsHidden,
@@ -514,43 +516,57 @@ export function applyServerSettingsPatch(
       upsertYokai.id !== removeYokai &&
       !current.yokais.some((yokai) => yokai.id === upsertYokai.id) &&
       upsertYokai.threadId === threadId);
+  const yokais = [
+    ...current.yokais
+      .filter((yokai) => yokai.id !== removeYokai)
+      .map((yokai) => {
+        const change = editYokai?.id === yokai.id ? editYokai : upsertYokai;
+        const edited =
+          yokai.id === change?.id
+            ? {
+                ...yokai,
+                ...change,
+                threadId: yokai.threadId,
+                projectId: yokai.threadId ? yokai.projectId : (change.projectId ?? yokai.projectId),
+              }
+            : yokai;
+        if (
+          edited.id === unbindYokaiConversation?.id &&
+          edited.threadId === unbindYokaiConversation.threadId
+        )
+          return { ...edited, threadId: null };
+        return edited.id === bindYokaiConversation?.id &&
+          edited.threadId === null &&
+          !threadClaimedByAnother(bindYokaiConversation.threadId, edited.id)
+          ? { ...edited, threadId: bindYokaiConversation.threadId }
+          : edited;
+      }),
+    ...(upsertYokai &&
+    upsertYokai.id !== removeYokai &&
+    (upsertYokai.threadId === null ||
+      !threadClaimedByAnother(upsertYokai.threadId, upsertYokai.id)) &&
+    !current.yokais.some((yokai) => yokai.id === upsertYokai.id)
+      ? [upsertYokai]
+      : []),
+  ];
+  const yokaiIds = new Set(yokais.map((yokai) => yokai.id));
+  const yokaiTeams = [
+    ...current.yokaiTeams
+      .filter((team) => team.id !== removeYokaiTeam)
+      .map((team) => (team.id === upsertYokaiTeam?.id ? upsertYokaiTeam : team)),
+    ...(upsertYokaiTeam !== undefined &&
+    upsertYokaiTeam.id !== removeYokaiTeam &&
+    !current.yokaiTeams.some((team) => team.id === upsertYokaiTeam.id)
+      ? [upsertYokaiTeam]
+      : []),
+  ].map((team) => ({
+    ...team,
+    memberIds: [...new Set(team.memberIds)].filter((id) => yokaiIds.has(id)),
+  }));
   const nextWithReplacementsBase = {
     ...next,
-    yokais: [
-      ...current.yokais
-        .filter((yokai) => yokai.id !== removeYokai)
-        .map((yokai) => {
-          const change = editYokai?.id === yokai.id ? editYokai : upsertYokai;
-          const edited =
-            yokai.id === change?.id
-              ? {
-                  ...yokai,
-                  ...change,
-                  threadId: yokai.threadId,
-                  projectId: yokai.threadId
-                    ? yokai.projectId
-                    : (change.projectId ?? yokai.projectId),
-                }
-              : yokai;
-          if (
-            edited.id === unbindYokaiConversation?.id &&
-            edited.threadId === unbindYokaiConversation.threadId
-          )
-            return { ...edited, threadId: null };
-          return edited.id === bindYokaiConversation?.id &&
-            edited.threadId === null &&
-            !threadClaimedByAnother(bindYokaiConversation.threadId, edited.id)
-            ? { ...edited, threadId: bindYokaiConversation.threadId }
-            : edited;
-        }),
-      ...(upsertYokai &&
-      upsertYokai.id !== removeYokai &&
-      (upsertYokai.threadId === null ||
-        !threadClaimedByAnother(upsertYokai.threadId, upsertYokai.id)) &&
-      !current.yokais.some((yokai) => yokai.id === upsertYokai.id)
-        ? [upsertYokai]
-        : []),
-    ],
+    yokais,
+    yokaiTeams,
     favorites,
     providerModelPreferences: nextModelPreferences,
     ...(worktreeCleanupPatch === undefined

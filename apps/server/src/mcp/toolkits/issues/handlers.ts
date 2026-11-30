@@ -304,8 +304,9 @@ const make = Effect.gen(function* () {
         return { ...identityOf(target), url: existing.url, wasLinked };
       }),
     ),
-    list_thread_issues: McpToolAccess.reads((input) =>
-      requireThread(input.threadId).pipe(Effect.map(listThreadIssues)),
+    list_thread_issues: McpToolAccess.readsThreads(
+      (input) => [input.threadId],
+      (input) => requireThread(input.threadId).pipe(Effect.map(listThreadIssues)),
     ),
   } satisfies McpToolAccess.Handlers<typeof IssuesToolkit.tools>;
 });

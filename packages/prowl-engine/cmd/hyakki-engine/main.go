@@ -112,6 +112,32 @@ func serve(ctx context.Context, input io.Reader, output io.Writer) error {
 type worker struct {
 	projects map[string]*application.Project
 	recent   []string
+	// drain embeds the vector backlog left by a request's bounded pass while the
+	// worker waits for the next request, which cancels it first.
+	cancelDrain context.CancelFunc
+	drained     chan struct{}
+}
+
+func (w *worker) stopDrain() {
+	if w.cancelDrain == nil {
+		return
+	}
+	w.cancelDrain()
+	<-w.drained
+	w.cancelDrain, w.drained = nil, nil
+}
+
+func (w *worker) startDrain(project *application.Project) {
+	if project.Store.VectorsComplete() {
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	w.cancelDrain, w.drained = cancel, done
+	go func() {
+		defer close(done)
+		_, _ = project.BuildSemanticIndex(ctx, nil)
+	}()
 }
 
 const maxOpenProjects = 2
@@ -579,6 +605,7 @@ func projectHealth(ctx context.Context, project *application.Project) (doctor.Re
 }
 
 func (w *worker) close() {
+	w.stopDrain()
 	for key, project := range w.projects {
 		_ = project.Close()
 		delete(w.projects, key)
@@ -590,6 +617,7 @@ func (w *worker) query(ctx context.Context, req request) (response, error) {
 	if req.Root == "" || req.State == "" {
 		return response{}, fmt.Errorf("root and state are required")
 	}
+	w.stopDrain()
 	key := req.Root + "\x00" + req.State
 	project := w.projects[key]
 	if project == nil {
@@ -615,7 +643,11 @@ func (w *worker) query(ctx context.Context, req request) (response, error) {
 		}
 	}
 	w.recent = append(w.recent, key)
-	return queryProject(ctx, project, req)
+	result, err := queryProject(ctx, project, req)
+	if err == nil {
+		w.startDrain(project)
+	}
+	return result, err
 }
 
 func run(ctx context.Context, req request) (response, error) {

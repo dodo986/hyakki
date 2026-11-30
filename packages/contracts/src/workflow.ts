@@ -104,6 +104,19 @@ export const WorkflowHook = Schema.Struct({
 });
 export type WorkflowHook = typeof WorkflowHook.Type;
 
+export const WorkflowSchedule = Schema.Struct({
+  schedule: Schema.Union([
+    Schema.Struct({ type: Schema.Literal("interval"), everyMs: Schema.Number }),
+    Schema.Struct({
+      type: Schema.Literal("fixed_time"),
+      timeOfDay: Schema.String,
+      weekdays: Schema.optional(Schema.Array(Schema.Number)),
+    }),
+  ]),
+  nextAt: Schema.optional(Schema.String),
+});
+export type WorkflowSchedule = typeof WorkflowSchedule.Type;
+
 /** What a client shows of workflows: recent runs, newest first, and the questions still open. */
 /** A workflow this server has registered, at its newest version, and what starts it. */
 export const WorkflowSummary = Schema.Struct({
@@ -111,6 +124,7 @@ export const WorkflowSummary = Schema.Struct({
   version: Schema.Number,
   /** In words: "every 1h", "daily at 09:00", "webhook issues". Empty when only started by hand. */
   triggers: Schema.Array(Schema.String),
+  schedules: Schema.optional(Schema.Array(WorkflowSchedule)),
   /** The kinds of question it declares, in that order, each with its label. Absent when none. */
   asks: Schema.optional(Schema.Array(Schema.Struct({ kind: Schema.String, label: Schema.String }))),
 });

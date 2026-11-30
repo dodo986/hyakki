@@ -42,6 +42,7 @@ import * as SqlitePersistence from "../../apps/server/src/persistence/Sqlite.ts"
 import * as ServerSettings from "../../apps/server/src/serverSettings.ts";
 import * as YokaiMemoryService from "../../apps/server/src/yokai/YokaiMemoryService.ts";
 import * as YokaiTablesService from "../../apps/server/src/yokai/YokaiTablesService.ts";
+import * as YokaiTeamRoom from "../../apps/server/src/yokai/YokaiTeamRoom.ts";
 
 const threadId = ThreadId.make("mcp-tool-use-eval");
 const providerThreadId = ProviderThreadId.make("provider-thread:mcp-tool-use-eval");
@@ -110,6 +111,7 @@ export const makeBackgroundWait = Effect.fn("evaluateMcpToolUse.makeBackgroundWa
       Layer.provide(Layer.mock(RemoteDelegation.RemoteDelegation)({})),
       Layer.provide(Layer.mock(YokaiMemoryService.YokaiMemoryService)({})),
       Layer.provide(Layer.mock(YokaiTablesService.YokaiTablesService)({})),
+      Layer.provide(Layer.mock(YokaiTeamRoom.YokaiTeamRoom)({})),
     ),
   );
   type Entry = Parameters<McpServer.McpServer["Service"]["addTool"]>[0];
