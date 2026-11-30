@@ -52,6 +52,8 @@ jobs:
         run: |
           set -euo pipefail
           read -r version channel < <(node scripts/next-release-version.mjs $(git tag -l 'v*'))
+          # The desktop app's Nightly channel finds a release only by this suffix.
+          if [ "$channel" = nightly ]; then version="$version-nightly.$(date -u +%Y%m%d).$GITHUB_RUN_NUMBER"; fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "channel=$channel" >> "$GITHUB_OUTPUT"
           echo "Release $version ($channel)"
@@ -85,8 +87,8 @@ jobs:
 
       - name: Validate version
         run: |
-          if [[ ! "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-            echo 'Version must be a stable x.y.z version without a leading v.' >&2
+          if [[ ! "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-nightly\.[0-9]{8}\.[0-9]+)?$ ]]; then
+            echo 'Version must be x.y.z or x.y.z-nightly.<date>.<run>, without a leading v.' >&2
             exit 1
           fi
 
@@ -135,16 +137,17 @@ jobs:
           test -x "$root/prowl-engine/hyakki-prowl-engine"
           compgen -G 'release/*.AppImage' > /dev/null
           mkdir -p release-assets
-          # latest-linux.yml is the feed the desktop app's update check reads from the release.
-          # electron-builder writes it; if it ever does not, write the same fields here.
-          if [ ! -f release/latest-linux.yml ]; then
+          # <channel>-linux.yml is the feed the desktop app's update check reads from the release:
+          # latest for stable, nightly for nightlies. electron-builder writes it; if not, write it here.
+          feed="$([[ "$VERSION" == *-nightly.* ]] && echo nightly || echo latest)-linux.yml"
+          if [ ! -f "release/$feed" ]; then
             app="$(cd release && ls *.AppImage | head -n 1)"
             sha512="$(openssl dgst -sha512 -binary "release/$app" | base64 -w0)"
             size="$(stat -c %s "release/$app")"
             printf 'version: %s\nfiles:\n  - url: %s\n    sha512: %s\n    size: %s\npath: %s\nsha512: %s\nreleaseDate: %s\n' \
-              "$VERSION" "$app" "$sha512" "$size" "$app" "$sha512" "'$(date -u +%Y-%m-%dT%H:%M:%S.000Z)'" > release/latest-linux.yml
+              "$VERSION" "$app" "$sha512" "$size" "$app" "$sha512" "'$(date -u +%Y-%m-%dT%H:%M:%S.000Z)'" > "release/$feed"
           fi
-          cp "release-cli/$archive" release/*.AppImage release/latest*.yml release-assets/
+          cp "release-cli/$archive" release/*.AppImage "release/$feed" release-assets/
           (cd release-assets && sha256sum * > SHA256SUMS && sha256sum -c SHA256SUMS)
 
       - name: Upload release artifacts

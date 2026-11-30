@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 // Each push to main: x.y.1 to x.y.10 are nightlies, then the stable x.(y+1).0; after x.100.10 comes (x+1).0.0.
-// Usage: node scripts/next-release-version.mjs v0.1.0 v0.1.1  ->  "0.1.2 nightly"
+// Nightly tags also carry the -nightly.<date>.<run> suffix the release workflow appends. Usage: node scripts/next-release-version.mjs v0.1.0 v0.1.1-nightly.20261130.7  ->  "0.1.2 nightly"
 import * as NodeURL from "node:url";
 
 const PATCH_LIMIT = 10;
 const MINOR_LIMIT = 100;
 
 const parse = (tag) => {
-  const match = /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(tag.trim());
+  const match = /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-nightly\.\d{8}\.\d+)?$/.exec(
+    tag.trim(),
+  );
   return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : undefined;
 };
 
