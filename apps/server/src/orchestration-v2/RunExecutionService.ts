@@ -655,6 +655,12 @@ export function yokaiInstructionsForThread(settings: ServerSettingsValue, thread
         yokai.systemPrompt?.trim() ?? "",
         yokai.instructions.trim(),
         yokai.skills?.length ? formatYokaiSkills(yokai.skills) : "",
+        settings.yokais.length > 1
+          ? "Other Yokais on this server are your teammates. Find who does what with yokai_list_teammates, and hand them work with yokai_message_teammate; their answer arrives later as a new message here."
+          : "",
+        yokai.computerAccess === true
+          ? `You have your own computer display: start it with yokai_computer_open${yokai.browserAccess === false ? "" : " (or yokai_computer_open_browser for a web browser)"}, then use yokai_computer_screenshot and yokai_computer_action.`
+          : "",
       ]
         .filter(Boolean)
         .join("\n\n")

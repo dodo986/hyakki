@@ -1,45 +1,70 @@
 import { analyzeWorkflowGraph, type WorkflowGraphEdge } from "./workflowGraph";
-import { compileBranchCanvas } from "./workflowGraphCompile";
+import {
+  canvasTargetCode,
+  compileBranchCanvas,
+  distinctCanvasYokais,
+  hasCanvasTarget,
+} from "./workflowGraphCompile";
 
 type CanvasPoint = { readonly id: string; readonly x: number; readonly y: number };
+
+/**
+ * Where agent work runs. A set `project` starts a new thread in that project, with `model` or the
+ * project's default; otherwise the Yokai conversation `threadId` is continued.
+ */
+export type CanvasAgentTarget = {
+  readonly threadId: string;
+  readonly project?: string;
+  readonly model?: { readonly instanceId: string; readonly model: string };
+};
+
+/** Swap where work runs without leaving the old target's fields behind. */
+export function withCanvasTarget<T extends CanvasAgentTarget>(
+  item: T,
+  target: CanvasAgentTarget,
+): T {
+  const { project: _project, model: _model, ...rest } = item;
+  return { ...rest, ...target } as T;
+}
 
 export type CanvasNode =
   | (CanvasPoint & { readonly kind: "start" })
   | (CanvasPoint & { readonly kind: "end" })
-  | (CanvasPoint & {
-      readonly kind: "agent";
-      readonly name: string;
-      readonly stepKey?: string;
-      readonly brief: string;
-      readonly threadId: string;
-      readonly alwaysPassPrevious?: boolean;
-    })
+  | (CanvasPoint &
+      CanvasAgentTarget & {
+        readonly kind: "agent";
+        readonly name: string;
+        readonly stepKey?: string;
+        readonly brief: string;
+        readonly alwaysPassPrevious?: boolean;
+      })
   | (CanvasPoint & {
       readonly kind: "approval";
       readonly name: string;
       readonly stepKey?: string;
       readonly question: string;
     })
-  | (CanvasPoint & {
-      readonly kind: "condition";
-      readonly name: string;
-      readonly stepKey?: string;
-      readonly rule: string;
-      readonly threadId: string;
-      readonly yes: { readonly threadId: string; readonly brief: string };
-      readonly no: { readonly threadId: string; readonly brief: string };
-    })
+  | (CanvasPoint &
+      CanvasAgentTarget & {
+        readonly kind: "condition";
+        readonly name: string;
+        readonly stepKey?: string;
+        readonly rule: string;
+        readonly yes: CanvasAgentTarget & { readonly brief: string };
+        readonly no: CanvasAgentTarget & { readonly brief: string };
+      })
   | (CanvasPoint & {
       readonly kind: "parallel";
       readonly name: string;
       readonly stepKey?: string;
-      readonly tasks: ReadonlyArray<{
-        readonly id: string;
-        readonly threadId: string;
-        readonly brief: string;
-        readonly label?: string;
-        readonly stepKey?: string;
-      }>;
+      readonly tasks: ReadonlyArray<
+        CanvasAgentTarget & {
+          readonly id: string;
+          readonly brief: string;
+          readonly label?: string;
+          readonly stepKey?: string;
+        }
+      >;
     });
 
 export type CanvasWorkflow = {
@@ -111,17 +136,22 @@ export function canvasYokaiChoices<T extends { readonly threadId: string | null 
 
 export function missingCanvasYokai(graph: CanvasWorkflow, availableThreadIds: ReadonlySet<string>) {
   return graph.nodes.find((node) => {
-    const ids =
+    const targets =
       node.kind === "agent"
-        ? [node.threadId]
+        ? [node]
         : node.kind === "parallel"
-          ? node.tasks.map((task) => task.threadId)
+          ? node.tasks
           : node.kind === "condition"
             ? graph.edges.some((edge) => edge.from === node.id && edge.branch !== undefined)
-              ? [node.threadId]
-              : [node.threadId, node.yes.threadId, node.no.threadId]
+              ? [node]
+              : [node, node.yes, node.no]
             : [];
-    return ids.some((id) => id.trim() !== "" && !availableThreadIds.has(id));
+    return targets.some(
+      (target) =>
+        target.project === undefined &&
+        target.threadId.trim() !== "" &&
+        !availableThreadIds.has(target.threadId),
+    );
   });
 }
 
@@ -260,13 +290,12 @@ export function splitCanvasCondition(
   const shift = Math.max(0, x + 280 - successor.x);
   const key = node.stepKey ?? node.id;
   const branchNodes = (["yes", "no"] as const).map((branch) => ({
+    ...node[branch],
     id: ids[branch],
     kind: "agent" as const,
     x,
     y: branch === "yes" ? Math.max(40, node.y - 150) : node.y + 180,
     name: names[branch],
-    threadId: node[branch].threadId,
-    brief: node[branch].brief,
     stepKey: `${key}/${branch}`,
     alwaysPassPrevious: true,
   }));
@@ -704,7 +733,7 @@ export function nameNewSteps(
               ? task
               : {
                   ...task,
-                  stepKey: `${task.label?.trim() || yokaiNameForThread(task.threadId)?.trim() || "Yokai"} · ${task.id.slice(0, 8)}`,
+                  stepKey: `${task.label?.trim() || yokaiNameForThread(task.threadId)?.trim() || (task.project === undefined ? "Yokai" : "Agent")} · ${task.id.slice(0, 8)}`,
                 },
           ),
         };
@@ -774,10 +803,9 @@ function orderedNodes(graph: CanvasWorkflow): ReadonlyArray<CanvasNode> {
   for (const node of ordered) {
     if (
       node.kind === "agent" &&
-      (!node.name.trim() || !node.brief.trim() || !node.threadId.trim())
-    ) {
-      throw new Error("Each agent step needs a name, Yokai conversation, and instructions.");
-    }
+      (!node.name.trim() || !node.brief.trim() || !hasCanvasTarget(node))
+    )
+      throw new Error("Each agent step needs a name, where it runs, and instructions.");
     if (node.kind === "approval" && (!node.name.trim() || !node.question.trim())) {
       throw new Error("Each approval needs a name and a question.");
     }
@@ -785,29 +813,29 @@ function orderedNodes(graph: CanvasWorkflow): ReadonlyArray<CanvasNode> {
       node.kind === "condition" &&
       (!node.name.trim() ||
         !node.rule.trim() ||
-        !node.threadId.trim() ||
-        !node.yes.threadId.trim() ||
+        !hasCanvasTarget(node) ||
+        !hasCanvasTarget(node.yes) ||
         !node.yes.brief.trim() ||
-        !node.no.threadId.trim() ||
+        !hasCanvasTarget(node.no) ||
         !node.no.brief.trim())
     ) {
       throw new Error(
-        "Each condition needs a name, a rule, a Yokai to decide, and a task for each outcome.",
+        "Each condition needs a name, a rule, an agent to decide, and a task for each outcome.",
       );
     }
     if (node.kind === "condition" && precedingResponseIndex(ordered, ordered.indexOf(node)) < 0) {
-      throw new Error("Place a condition after a step that produces a Yokai response.");
+      throw new Error("Place a condition after a step that produces an agent reply.");
     }
     if (
       node.kind === "parallel" &&
       (!node.name.trim() ||
         node.tasks.length < 2 ||
         node.tasks.length > 8 ||
-        node.tasks.some((task) => !task.id || !task.threadId.trim() || !task.brief.trim()) ||
-        new Set(node.tasks.map((task) => task.threadId)).size !== node.tasks.length)
+        node.tasks.some((task) => !task.id || !hasCanvasTarget(task) || !task.brief.trim()) ||
+        !distinctCanvasYokais(node.tasks))
     )
       throw new Error(
-        "Parallel work needs a name and two to eight different Yokais, each with a task.",
+        "Parallel work needs a name and two to eight agents, each with a task and a different Yokai.",
       );
   }
   return ordered;
@@ -881,7 +909,7 @@ export function compileCanvas(graph: CanvasWorkflow): string {
     if (node.kind === "agent") {
       const index = ordered.indexOf(node);
       return [
-        `    ${needsOutput(index) ? `const reply_${index} = ` : ""}yield* Hyakki.agent(${literal(node.stepKey ?? node.id)}, { brief: ${briefFor(node.brief, index)}, thread: { threadId: ${literal(node.threadId)} } });`,
+        `    ${needsOutput(index) ? `const reply_${index} = ` : ""}yield* Hyakki.agent(${literal(node.stepKey ?? node.id)}, { brief: ${briefFor(node.brief, index)}, ${canvasTargetCode(node)} });`,
       ];
     }
     if (node.kind === "approval") {
@@ -900,12 +928,12 @@ export function compileCanvas(graph: CanvasWorkflow): string {
           ? `reply_${priorIndex}.map((result) => result.value).join("\\n\\n")`
           : `reply_${priorIndex}.value`;
       return [
-        `    const decision_${index} = yield* Hyakki.agent(${literal(`${key}/decision`)}, { brief: ${literal(node.rule + "\n\nPrevious Yokai response:\n")} + ${prior}, thread: { threadId: ${literal(node.threadId)} }, returns: Schema.Boolean });`,
+        `    const decision_${index} = yield* Hyakki.agent(${literal(`${key}/decision`)}, { brief: ${literal(node.rule + "\n\nPrevious Yokai response:\n")} + ${prior}, ${canvasTargetCode(node)}, returns: Schema.Boolean });`,
         ...(capture ? [`    let reply_${index};`] : []),
         `    if (decision_${index}.value) {`,
-        `      ${capture ? `reply_${index} = ` : ""}yield* Hyakki.agent(${literal(`${key}/yes`)}, { brief: ${literal(node.yes.brief + "\n\nPrevious Yokai response:\n")} + ${prior}, thread: { threadId: ${literal(node.yes.threadId)} } });`,
+        `      ${capture ? `reply_${index} = ` : ""}yield* Hyakki.agent(${literal(`${key}/yes`)}, { brief: ${literal(node.yes.brief + "\n\nPrevious Yokai response:\n")} + ${prior}, ${canvasTargetCode(node.yes)} });`,
         `    } else {`,
-        `      ${capture ? `reply_${index} = ` : ""}yield* Hyakki.agent(${literal(`${key}/no`)}, { brief: ${literal(node.no.brief + "\n\nPrevious Yokai response:\n")} + ${prior}, thread: { threadId: ${literal(node.no.threadId)} } });`,
+        `      ${capture ? `reply_${index} = ` : ""}yield* Hyakki.agent(${literal(`${key}/no`)}, { brief: ${literal(node.no.brief + "\n\nPrevious Yokai response:\n")} + ${prior}, ${canvasTargetCode(node.no)} });`,
         `    }`,
       ];
     }
@@ -913,7 +941,7 @@ export function compileCanvas(graph: CanvasWorkflow): string {
       const index = ordered.indexOf(node);
       const tasks = node.tasks.map(
         (task) =>
-          `      Hyakki.agent(${literal(task.stepKey ?? `${node.stepKey ?? node.id}/${task.id}`)}, { brief: ${briefFor(task.brief, index)}, thread: { threadId: ${literal(task.threadId)} } }),`,
+          `      Hyakki.agent(${literal(task.stepKey ?? `${node.stepKey ?? node.id}/${task.id}`)}, { brief: ${briefFor(task.brief, index)}, ${canvasTargetCode(task)} }),`,
       );
       return [
         `    ${needsOutput(index) ? `const reply_${index} = ` : ""}yield* Effect.all([\n${tasks.join("\n")}\n    ], { concurrency: ${node.tasks.length} });`,
@@ -924,6 +952,36 @@ export function compileCanvas(graph: CanvasWorkflow): string {
   if (graph.labelRuns) steps.unshift(`    yield* Hyakki.title(${literal(graph.name.trim())});`);
   // oxlint-disable-next-line hyakki/no-untranslated-copy -- This is TypeScript source, not UI copy.
   return `${marker}${encodeURIComponent(JSON.stringify(graph))}\nHyakki.workflow(${literal(graph.name.trim())}, { version: ${graph.version}, ${options} },\n  Effect.fn(function* (${mode === "webhook" ? "request" : ""}) {\n${steps.join("\n")}\n  }),\n);\n`;
+}
+
+/** The first step still missing something it needs to run, so the editor can point at it. */
+export function incompleteCanvasNode(graph: CanvasWorkflow) {
+  const branched = (id: string) =>
+    graph.edges.some((edge) => edge.from === id && edge.branch !== undefined);
+  return graph.nodes.find((node) => {
+    if (node.kind === "start" || node.kind === "end") return false;
+    if (!node.name.trim()) return true;
+    if (node.kind === "agent") return !node.brief.trim() || !hasCanvasTarget(node);
+    if (node.kind === "approval") return !node.question.trim();
+    if (node.kind === "parallel")
+      return node.tasks.some((task) => !task.brief.trim() || !hasCanvasTarget(task));
+    return (
+      !node.rule.trim() ||
+      !hasCanvasTarget(node) ||
+      (!branched(node.id) &&
+        [node.yes, node.no].some((side) => !side.brief.trim() || !hasCanvasTarget(side)))
+    );
+  });
+}
+
+export const canvasScheduleMode = (graph: CanvasWorkflow) =>
+  graph.scheduleMode ?? (graph.schedule.trim() ? "interval" : "manual");
+
+/** The payload a manual run of a saved canvas starts with, matching its trigger's schema. */
+export function canvasRunInput(graph: CanvasWorkflow, now: Date) {
+  const mode = canvasScheduleMode(graph);
+  if (mode === "webhook") return { method: "POST", headers: {}, query: "", body: "" };
+  return mode === "manual" ? {} : { scheduledAt: now.toISOString() };
 }
 
 /** Only open an unmodified generated file; arbitrary TypeScript stays in the code editor. */

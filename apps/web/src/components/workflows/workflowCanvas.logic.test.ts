@@ -20,8 +20,11 @@ import {
   zoomCanvasAt,
   nameNewSteps,
   splitCanvasCondition,
+  incompleteCanvasNode,
+  withCanvasTarget,
   type CanvasWorkflow,
 } from "./workflowCanvas.logic";
+import { WORKFLOW_TEMPLATES, workflowTemplate } from "./workflowTemplates";
 
 const graph: CanvasWorkflow = {
   name: "review",
@@ -821,5 +824,99 @@ describe("visual workflow definitions", () => {
     expect(newStep && "stepKey" in newStep ? newStep.stepKey : undefined).not.toBe(
       oldStep && "stepKey" in oldStep ? oldStep.stepKey : undefined,
     );
+  });
+
+  it("starts a new thread in a project instead of continuing a Yokai", () => {
+    const fresh: CanvasWorkflow = {
+      ...graph,
+      nodes: graph.nodes.map((node) =>
+        node.kind === "agent"
+          ? {
+              ...node,
+              threadId: "",
+              project: "project-1",
+              model: { instanceId: "codex", model: "gpt-5" },
+            }
+          : node,
+      ),
+    };
+    const source = compileCanvas(fresh);
+    expect(source).toContain('project: "project-1", model: {"instanceId":"codex","model":"gpt-5"}');
+    expect(source).not.toContain("thread: {");
+    expect(readCanvas(source)).toEqual(fresh);
+    const unset = {
+      ...fresh,
+      nodes: fresh.nodes.map((node) =>
+        node.kind === "agent"
+          ? withCanvasTarget(node, { threadId: "", project: "project-1" })
+          : node,
+      ),
+    };
+    expect(compileCanvas(unset)).toContain('project: "project-1" }');
+    expect(() =>
+      compileCanvas({
+        ...fresh,
+        nodes: fresh.nodes.map((node) => (node.kind === "agent" ? { ...node, project: "" } : node)),
+      }),
+    ).toThrow("where it runs");
+    expect(missingCanvasYokai(fresh, new Set())).toBeUndefined();
+  });
+
+  it("lets parallel tasks share a project but not a Yokai", () => {
+    const parallel = (
+      tasks: Extract<CanvasWorkflow["nodes"][number], { kind: "parallel" }>["tasks"],
+    ) =>
+      compileCanvas({
+        ...graph,
+        nodes: [
+          ...graph.nodes.filter((node) => node.kind !== "agent"),
+          { id: "p", kind: "parallel", x: 0, y: 0, name: "Both", tasks },
+        ],
+        edges: [
+          { from: "start", to: "p" },
+          { from: "p", to: "approve-1" },
+          { from: "approve-1", to: "end" },
+        ],
+      });
+    expect(
+      parallel([
+        { id: "a", threadId: "", project: "project-1", brief: "One" },
+        { id: "b", threadId: "", project: "project-1", brief: "Two" },
+      ]),
+    ).toContain('project: "project-1"');
+    expect(() =>
+      parallel([
+        { id: "a", threadId: "thread-1", brief: "One" },
+        { id: "b", threadId: "thread-1", brief: "Two" },
+      ]),
+    ).toThrow();
+  });
+
+  it("compiles every template and opens it again on the canvas", () => {
+    for (const template of WORKFLOW_TEMPLATES) {
+      if (template.id === "blank") continue;
+      let next = 0;
+      const graph = nameNewSteps(
+        workflowTemplate(template.id, "project-1", () => `id-${next++}`),
+        null,
+      );
+      const source = compileCanvas(graph);
+      expect(readCanvas(source)).toEqual(graph);
+      expect(source).not.toContain("thread: {");
+    }
+    expect(workflowTemplate("blank", "project-1", () => "x")).toEqual(newCanvasWorkflow());
+  });
+
+  it("points at the first step that is not ready to run", () => {
+    expect(incompleteCanvasNode(graph)).toBeUndefined();
+    const blank = {
+      ...graph,
+      nodes: graph.nodes.map((node) => (node.kind === "agent" ? { ...node, brief: " " } : node)),
+    };
+    expect(incompleteCanvasNode(blank)?.id).toBe("agent-1");
+    let next = 0;
+    expect(
+      incompleteCanvasNode(workflowTemplate("answer-issues", "project-1", () => `id-${next++}`)),
+    ).toBeUndefined();
   });
 });

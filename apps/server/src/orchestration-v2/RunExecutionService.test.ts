@@ -96,6 +96,40 @@ it("resolves Yokai instructions only for the linked conversation", () => {
   );
 });
 
+it("points a Yokai at its teammates and its own computer when it has them", () => {
+  const threadId = ThreadId.make("thread:team");
+  const kappa = {
+    id: "kappa",
+    name: "Kappa",
+    role: "",
+    description: "",
+    instructions: "",
+    projectId: ProjectId.make("project"),
+    threadId,
+    modelSelection: null,
+  };
+  const alone = RunExecutionService.yokaiInstructionsForThread(
+    { ...DEFAULT_SERVER_SETTINGS, yokais: [kappa] },
+    threadId,
+  );
+  assert.notInclude(alone, "yokai_list_teammates");
+  assert.notInclude(alone, "yokai_computer_open");
+  const teamed = RunExecutionService.yokaiInstructionsForThread(
+    {
+      ...DEFAULT_SERVER_SETTINGS,
+      yokais: [
+        { ...kappa, computerAccess: true, browserAccess: false },
+        { ...kappa, id: "tengu", name: "Tengu", threadId: null },
+      ],
+    },
+    threadId,
+  );
+  assert.include(teamed, "yokai_list_teammates");
+  assert.include(teamed, "yokai_message_teammate");
+  assert.include(teamed, "yokai_computer_open,");
+  assert.notInclude(teamed, "yokai_computer_open_browser");
+});
+
 it("does not choose instructions when multiple Yokais claim a conversation", () => {
   const threadId = ThreadId.make("thread:ambiguous-yokai");
   const profile = {

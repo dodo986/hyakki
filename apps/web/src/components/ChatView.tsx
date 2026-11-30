@@ -1,8 +1,9 @@
 import { m } from "../i18n/messages";
 import { thrownErrorMessage } from "@hyakki/client-runtime/errors";
 import { uniqueYokaiForThread } from "./yokai/yokaiIdentity";
+import { YokaiConversationIntro } from "./yokai/YokaiConversationIntro";
 import { useYokaiSettingsPanel } from "./yokai/YokaiSettingsPanel";
-import { useGT, useMessages } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
 import {
   draftRuntimeModeLimitsInstance,
@@ -3766,6 +3767,19 @@ export default function ChatView(props: ChatViewProps) {
                   onViewportAttach={attachTimelineViewport}
                   onFooterGrow={onTimelineFooterGrowStable}
                   hideEmptyPlaceholder={isDraftHeroState || threadDetailLoading}
+                  emptyState={
+                    isServerThread ? (
+                      <YokaiConversationIntro
+                        environmentId={activeThread.environmentId}
+                        threadId={activeThread.id}
+                        fallback={
+                          <p className="text-sm text-muted-foreground">
+                            <T>Send a message to start the conversation.</T>
+                          </p>
+                        }
+                      />
+                    ) : undefined
+                  }
                   emptyPlaceholderInset={composerReservedHeight}
                   topFadeEnabled={!hasTimelineTopBanner}
                   {...(threadHistoryControls === undefined

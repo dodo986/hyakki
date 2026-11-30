@@ -12,7 +12,13 @@ import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 
-export function OniTeamMessages({ environmentId }: { environmentId: EnvironmentId }) {
+export function OniTeamMessages({
+  environmentId,
+  defaultOpen = false,
+}: {
+  environmentId: EnvironmentId;
+  defaultOpen?: boolean;
+}) {
   const gt = useGT();
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const listTeams = useAtomCommand(serverEnvironment.oniTeams, {
@@ -100,7 +106,7 @@ export function OniTeamMessages({ environmentId }: { environmentId: EnvironmentI
       className="mt-10 border-t border-border pt-6"
       aria-labelledby="oni-team-messages-title"
     >
-      <details className="group">
+      <details className="group" open={defaultOpen}>
         <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-semibold [&::-webkit-details-marker]:hidden">
           <ChevronRightIcon className="size-4 text-muted-foreground transition-transform duration-150 group-open:rotate-90 motion-reduce:transition-none" />
           <span id="oni-team-messages-title">

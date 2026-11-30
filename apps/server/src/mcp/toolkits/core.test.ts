@@ -10,6 +10,7 @@ import {
   ChatImageAttachment,
   CommandId,
   EnvironmentId,
+  MessageId,
   NodeId,
   OrchestratorMcpThreadReadResult,
   ProjectId,
@@ -355,6 +356,88 @@ it.effect("Yokai memory tools derive their owner from the authenticated thread",
       ),
     ),
   ),
+);
+
+it.effect(
+  "Yokai teammate tools act as the calling thread and stay hidden from outside clients",
+  () =>
+    Effect.gen(function* () {
+      const server = yield* McpServer.McpServer;
+      const call = (name: string, args: Record<string, unknown>) =>
+        server
+          .callTool({ name, arguments: args })
+          .pipe(
+            Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+            Effect.provideService(McpSchema.McpServerClient, client),
+          );
+      expect((yield* call("yokai_list_teammates", {})).structuredContent).toEqual({
+        teammates: [
+          { id: "tengu", name: "Tengu", role: "", description: "Writes", hasConversation: false },
+        ],
+      });
+      expect(
+        (yield* call("yokai_message_teammate", { teammate: "Tengu", message: "Draft it." }))
+          .structuredContent,
+      ).toMatchObject({ teammate: "Tengu", delivery: "queued" });
+      for (const name of ["yokai_list_teammates", "yokai_message_teammate"]) {
+        const outside = yield* server
+          .callTool({ name, arguments: { teammate: "Tengu", message: "hi" } })
+          .pipe(
+            Effect.flip,
+            Effect.provideService(McpInvocationContext.McpInvocationContext, {
+              ...scope,
+              thread: undefined,
+              client: { sessionId: "outside", label: "Outside", access: "full-access" },
+            }),
+            Effect.provideService(McpSchema.McpServerClient, client),
+          );
+        expect(outside.message).toContain("not found");
+      }
+    }).pipe(
+      Effect.provide(
+        McpHttpServer.toolkitRegistration(OrchestratorToolkit, OrchestratorHandlers.layer).pipe(
+          Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+          Layer.provide(
+            Layer.mock(OrchestratorMcpService.OrchestratorMcpService)({
+              listYokaiTeammates: (caller) => {
+                expect(caller).toBe(scope);
+                return Effect.succeed({
+                  teammates: [
+                    {
+                      id: "tengu",
+                      name: "Tengu",
+                      role: "",
+                      description: "Writes",
+                      hasConversation: false,
+                    },
+                  ],
+                });
+              },
+              messageYokaiTeammate: (caller, input) => {
+                expect([caller, input]).toEqual([
+                  scope,
+                  { teammate: "Tengu", message: "Draft it." },
+                ]);
+                return Effect.succeed({
+                  teammate: "Tengu",
+                  threadId: ThreadId.make("thread:tengu"),
+                  messageId: MessageId.make("message:tengu"),
+                  delivery: "queued",
+                });
+              },
+            }),
+          ),
+          Layer.provide(Layer.mock(YokaiTablesService.YokaiTablesService)({})),
+          Layer.provide(Layer.mock(YokaiMemoryService.YokaiMemoryService)({})),
+          Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
+          Layer.provide(Layer.mock(ThreadMetadataMcpService.ThreadMetadataMcpService)({})),
+          Layer.provide(Layer.mock(PeerForwarding.PeerForwarding)({})),
+          Layer.provide(Layer.mock(PeerLinkRequests.PeerLinkRequests)({})),
+          Layer.provide(Layer.mock(PeerLinks.PeerLinks)({})),
+          Layer.provide(Layer.mock(RemoteDelegation.RemoteDelegation)({})),
+        ),
+      ),
+    ),
 );
 
 it.effect("checks capability through the production registration", () =>

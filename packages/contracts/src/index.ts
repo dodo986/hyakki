@@ -33,6 +33,7 @@ export * from "./yokaiMemory.ts";
 export * from "./yokaiComputer.ts";
 export * from "./oniTeams.ts";
 export * from "./yokaiTables.ts";
+export * from "./yokaiTeam.ts";
 export * from "./yokaiFiles.ts";
 export * from "./yokaiUsage.ts";
 export * from "./managedPolicy.ts";

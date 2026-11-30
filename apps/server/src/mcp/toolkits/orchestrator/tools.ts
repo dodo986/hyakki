@@ -48,6 +48,9 @@ import {
   YokaiTableInfo,
   YokaiTableRunResult,
   YokaiTableValue,
+  YokaiMessageTeammateInput,
+  YokaiMessageTeammateResult,
+  YokaiTeammatesResult,
 } from "@hyakki/contracts";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as Schema from "effect/Schema";
@@ -173,6 +176,31 @@ const YokaiForgetMemoryTool = Tool.make("yokai_forget_memory", {
 })
   .annotate(Tool.Title, "Forget Yokai memory")
   .annotate(Tool.Destructive, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
+const YokaiListTeammatesTool = Tool.make("yokai_list_teammates", {
+  description:
+    "List the other Yokais on this server: id, name, role, and description of what each does. Only available in a Yokai conversation.",
+  success: YokaiTeammatesResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "List Yokai teammates")
+  .annotate(Tool.Readonly, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+const YokaiMessageTeammateTool = Tool.make("yokai_message_teammate", {
+  description:
+    "Send work or an answer to another Yokai. It arrives as a new message in their conversation, starting one if needed. Returns at once; their answer arrives later as a new message here, so do not wait or poll.",
+  parameters: YokaiMessageTeammateInput,
+  success: YokaiMessageTeammateResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Message a Yokai teammate")
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.OpenWorld, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const OrchestratorCapabilitiesTool = Tool.make("orchestrator_capabilities", {
@@ -499,6 +527,8 @@ export const OrchestratorToolkit = Toolkit.make(
   YokaiListMemoriesTool,
   YokaiSaveMemoryTool,
   YokaiForgetMemoryTool,
+  YokaiListTeammatesTool,
+  YokaiMessageTeammateTool,
   OrchestratorCapabilitiesTool,
   DelegateTaskTool,
   TaskStatusTool,

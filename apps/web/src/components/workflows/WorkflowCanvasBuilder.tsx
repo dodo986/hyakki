@@ -35,12 +35,14 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type ComponentProps,
   type CSSProperties,
   type PointerEvent,
 } from "react";
 
 import { requestConfirmDialog } from "../../confirmDialog";
 import { randomUUID } from "../../lib/utils";
+import { useProjects } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -50,12 +52,21 @@ import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Textarea } from "../ui/textarea";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
+  CanvasTargetFields,
+  CanvasTargetSelect,
+  canvasTargetName,
+  type CanvasTargetChoices,
+} from "./CanvasTargetFields";
+import {
   compileCanvas,
   canInsertCanvasKind,
   canInsertOnCanvasEdge,
+  canvasRunInput,
+  canvasScheduleMode,
   canvasYokaiChoices,
   duplicateCanvasNode,
   fitCanvasView,
+  incompleteCanvasNode,
   insertCanvasNode,
   insertCanvasNodeOnEdge,
   moveCanvasNode,
@@ -69,13 +80,44 @@ import {
   reconnectCanvasOutput,
   splitCanvasCondition,
   tidyCanvas,
+  withCanvasTarget,
   zoomCanvasAt,
+  type CanvasAgentTarget,
   type CanvasNode,
   type CanvasWorkflow,
 } from "./workflowCanvas.logic";
 import type { WorkflowGraphEdge } from "./workflowGraph";
 import { canvasHistory } from "./workflowCanvasHistory";
 import { openCanvasWindow } from "./openCanvasWindow";
+import { workflowTemplate, type WorkflowTemplateId } from "./workflowTemplates";
+
+const KIND_TONE: Record<CanvasNode["kind"], string> = {
+  start: "bg-success/12 text-success",
+  end: "bg-muted text-muted-foreground",
+  ["agent"]: "bg-primary/12 text-primary",
+  approval: "bg-warning/12 text-warning",
+  parallel: "bg-info/12 text-info",
+  condition: "bg-guest/12 text-guest",
+};
+
+type StepKind = "agent" | "approval" | "parallel" | "condition";
+
+function TipButton({
+  label,
+  children,
+  ...props
+}: ComponentProps<typeof Button> & { readonly label: string }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={<Button size="icon-xs" variant="ghost" aria-label={label} {...props} />}
+      >
+        {children}
+      </TooltipTrigger>
+      <TooltipPopup>{label}</TooltipPopup>
+    </Tooltip>
+  );
+}
 
 export default function WorkflowCanvasBuilder({
   environmentId,
@@ -83,16 +125,33 @@ export default function WorkflowCanvasBuilder({
   initialYokaiThreadId,
   initiallyExpanded = false,
   initialFile,
+  initialTemplate,
+  onSaved,
 }: {
   readonly environmentId: EnvironmentId;
   readonly connected: boolean;
   readonly initialYokaiThreadId?: string;
   readonly initiallyExpanded?: boolean;
   readonly initialFile?: { name: string; source: string };
+  readonly initialTemplate?: WorkflowTemplateId;
+  /** Called after a save, with the file it went to, so the address can name it. */
+  readonly onSaved?: (file: string) => void;
 }) {
   const gt = useGT();
   const settings = useAtomValue(serverEnvironment.settingsValueAtom(environmentId));
   const choices = canvasYokaiChoices(settings?.yokais ?? []);
+  const projects = useProjects().filter(
+    (project) => project.environmentId === environmentId && project.archivedAt === null,
+  );
+  const targets: CanvasTargetChoices = { projects, yokais: choices };
+  const defaultTarget: CanvasAgentTarget = projects[0]
+    ? { threadId: "", project: projects[0].id }
+    : { threadId: "" };
+  const targetName = (target: CanvasAgentTarget) => {
+    const name = canvasTargetName(target, targets);
+    if (name === null) return gt("Choose where it runs");
+    return target.project === undefined ? name : gt("New thread in {project}", { project: name });
+  };
   const canSave = useAtomValue(
     serverEnvironment.saveWorkflowDefinition.permissionAtom(environmentId),
   );
@@ -120,6 +179,7 @@ export default function WorkflowCanvasBuilder({
   const [initial] = useState(
     () =>
       (initialFile ? readCanvas(initialFile.source) : null) ??
+      (initialTemplate ? workflowTemplate(initialTemplate, projects[0]?.id, randomUUID) : null) ??
       newCanvasWorkflow(
         initialYokaiThreadId
           ? { threadId: initialYokaiThreadId, name: initialYokaiName, stepId: randomUUID() }
@@ -147,6 +207,8 @@ export default function WorkflowCanvasBuilder({
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [nameMissing, setNameMissing] = useState(false);
+  const nameInput = useRef<HTMLInputElement>(null);
   const [hookPath, setHookPath] = useState<string | null>(null);
   const draftRevision = useRef(0);
   const canvasViewport = useRef<HTMLDivElement>(null);
@@ -170,7 +232,7 @@ export default function WorkflowCanvasBuilder({
     recorded: boolean;
   } | null>(null);
   const current = graph.nodes.find((node) => node.id === selected);
-  const scheduleMode = graph.scheduleMode ?? (graph.schedule.trim() ? "interval" : "manual");
+  const scheduleMode = canvasScheduleMode(graph);
   const weekdays = [
     { short: gt("Sun"), full: gt("Sunday") },
     { short: gt("Mon"), full: gt("Monday") },
@@ -194,7 +256,8 @@ export default function WorkflowCanvasBuilder({
 
   // oxlint-disable-next-line hyakki/no-unreasoned-state-sync -- Fit a saved workflow after the viewport has a measured size.
   useLayoutEffect(() => {
-    if (!initialFile || fittedInitialFile.current || !canvasViewport.current) return;
+    if ((!initialFile && !initialTemplate) || fittedInitialFile.current || !canvasViewport.current)
+      return;
     const viewport = canvasViewport.current;
     const view = fitCanvasView(
       initial.nodes,
@@ -211,7 +274,7 @@ export default function WorkflowCanvasBuilder({
       }
     });
     return () => cancelAnimationFrame(frame);
-  }, [initial, initialFile, zoom]);
+  }, [initial, initialFile, initialTemplate, zoom]);
 
   // oxlint-disable-next-line hyakki/no-unreasoned-state-sync -- A non-passive DOM listener prevents browser zoom during canvas pinch gestures.
   useEffect(() => {
@@ -353,18 +416,28 @@ export default function WorkflowCanvasBuilder({
       });
     }
   };
-  const add = (
-    kind: "agent" | "approval" | "parallel" | "condition",
+  const branched = graph.edges.some((item) => item.branch !== undefined);
+  // In a branched graph the toolbar inserts on the selected step's single way out.
+  const slotAfter = (id: string) =>
+    graph.edges.find(
+      (edge) => !edge.loop && !edge.branch && (id === "end" ? edge.to === id : edge.from === id),
+    );
+  const canAdd = (
+    kind: StepKind,
     after = selected,
-    edge?: WorkflowGraphEdge,
-  ) => {
-    const branched = graph.edges.some((item) => item.branch !== undefined);
-    if (
-      !(branched && edge
-        ? canInsertOnCanvasEdge(graph, edge, kind)
-        : canInsertCanvasKind(graph, after, kind))
-    ) {
-      setMessage(gt("A condition needs a previous Yokai response."));
+    edge = branched ? slotAfter(after) : undefined,
+  ) =>
+    branched
+      ? edge !== undefined && canInsertOnCanvasEdge(graph, edge, kind)
+      : canInsertCanvasKind(graph, after, kind);
+  const add = (kind: StepKind, after = selected, given?: WorkflowGraphEdge) => {
+    const edge = given ?? (branched ? slotAfter(after) : undefined);
+    if (!canAdd(kind, after, edge)) {
+      setMessage(
+        branched && !edge
+          ? gt("Select a step with one next step, or use + on a connection.")
+          : gt("A condition needs a previous agent reply."),
+      );
       return;
     }
     const id = randomUUID();
@@ -372,18 +445,18 @@ export default function WorkflowCanvasBuilder({
     const y = 0;
     const node: CanvasNode =
       kind === "agent"
-        ? { id, kind, x, y, name: "", brief: "", threadId: "" }
+        ? { ...defaultTarget, id, kind, x, y, name: "", brief: "" }
         : kind === "condition"
           ? {
+              ...defaultTarget,
               id,
               kind,
               x,
               y,
               name: "",
               rule: "",
-              threadId: "",
-              yes: { threadId: "", brief: "" },
-              no: { threadId: "", brief: "" },
+              yes: { ...defaultTarget, brief: "" },
+              no: { ...defaultTarget, brief: "" },
             }
           : kind === "parallel"
             ? {
@@ -393,15 +466,14 @@ export default function WorkflowCanvasBuilder({
                 y,
                 name: "",
                 tasks: [
-                  { id: randomUUID(), threadId: "", brief: "" },
-                  { id: randomUUID(), threadId: "", brief: "" },
+                  { ...defaultTarget, id: randomUUID(), brief: "" },
+                  { ...defaultTarget, id: randomUUID(), brief: "" },
                 ],
               }
             : { id, kind, x, y, name: "", question: "" };
-    const next =
-      branched && edge
-        ? insertCanvasNodeOnEdge(graph, edge, node)
-        : insertCanvasNode(graph, after, node);
+    const next = edge
+      ? insertCanvasNodeOnEdge(graph, edge, node)
+      : insertCanvasNode(graph, after, node);
     if (!next) return;
     commitInsertion(next, id);
   };
@@ -410,7 +482,7 @@ export default function WorkflowCanvasBuilder({
     const before = graph.edges.find((edge) => edge.to === current.id);
     const next = removeCanvasNode(graph, current.id);
     if (!before || !next) {
-      setMessage(gt("A condition needs a previous Yokai response."));
+      setMessage(gt("A condition needs a previous agent reply."));
       return;
     }
     update(next);
@@ -467,11 +539,23 @@ export default function WorkflowCanvasBuilder({
   };
   const saveNow = async () => {
     if (!connected || !canSave || busy || !query.data) return;
+    if (!graph.name.trim()) {
+      setNameMissing(true);
+      nameInput.current?.focus();
+      return;
+    }
     const missing = missingCanvasYokai(graph, new Set(choices.map((yokai) => yokai.threadId!)));
     if (missing) {
       setSelected(missing.id);
       setShowSettings(true);
       setMessage(gt("This Yokai is no longer available. Choose another for this step."));
+      return;
+    }
+    const incomplete = incompleteCanvasNode(graph);
+    if (incomplete) {
+      setSelected(incomplete.id);
+      setShowSettings(true);
+      setMessage(gt("Finish this step before saving: give it a name, a task, and where it runs."));
       return;
     }
     const savedRevision = draftRevision.current;
@@ -508,7 +592,8 @@ export default function WorkflowCanvasBuilder({
         .replace(/[^a-z0-9_-]+/g, "-")
         .replace(/^-+|-+$/g, "")}.ts`;
     if (name === ".ts") {
-      setMessage(gt("Enter a workflow name using letters or numbers."));
+      setNameMissing(true);
+      nameInput.current?.focus();
       return;
     }
     if (
@@ -535,6 +620,7 @@ export default function WorkflowCanvasBuilder({
       return;
     }
     setFile(name);
+    onSaved?.(name);
     setBaseline(source);
     savedGraph.current = namedGraph;
     setHistory(canvasHistory.empty());
@@ -577,12 +663,7 @@ export default function WorkflowCanvasBuilder({
       environmentId,
       input: {
         workflow: graph.name.trim(),
-        input:
-          scheduleMode === "webhook"
-            ? { method: "POST", headers: {}, query: "", body: "" }
-            : graph.schedule.trim()
-              ? { scheduledAt: new Date().toISOString() }
-              : {},
+        input: canvasRunInput(graph, new Date()),
         idempotencyKey: randomUUID(),
       },
     });
@@ -634,6 +715,61 @@ export default function WorkflowCanvasBuilder({
   const canvasHeight = loopEdges.length
     ? Math.max(height, loopBottom + (loopEdges.length - 1) * 48 + 70)
     : height;
+  const stepKinds = [
+    {
+      kind: "agent",
+      label: gt("Agent step"),
+      description: gt("An agent does a task in a new thread or a Yokai."),
+      Icon: GhostIcon,
+    },
+    {
+      kind: "approval",
+      label: gt("Approval"),
+      description: gt("Wait for you to approve before going on."),
+      Icon: ShieldCheckIcon,
+    },
+    {
+      kind: "parallel",
+      label: gt("Parallel"),
+      description: gt("Several agents work at the same time."),
+      Icon: GitForkIcon,
+    },
+    {
+      kind: "condition",
+      label: gt("Condition"),
+      description: gt("An agent answers yes or no to pick a path."),
+      Icon: SplitIcon,
+    },
+  ] as const;
+  const nodeTitle = (node: CanvasNode) =>
+    node.kind === "start"
+      ? gt("Start")
+      : node.kind === "end"
+        ? gt("Finish")
+        : node.name || stepKinds.find((item) => item.kind === node.kind)!.label;
+  const stepKindItems = (after: string, edge: WorkflowGraphEdge | undefined, close: () => void) =>
+    stepKinds.map(({ kind, label, description, Icon }) => (
+      <button
+        key={kind}
+        type="button"
+        disabled={!canAdd(kind, after, edge)}
+        onClick={() => {
+          close();
+          add(kind, after, edge);
+        }}
+        className="flex w-full cursor-pointer items-start gap-2.5 rounded-md px-2 py-1.5 text-start hover:bg-accent focus-visible:bg-accent focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+      >
+        <span
+          className={`mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md ${KIND_TONE[kind]}`}
+        >
+          <Icon className="size-3.5" />
+        </span>
+        <span className="min-w-0">
+          <span className="block text-sm font-medium">{label}</span>
+          <span className="block text-xs text-muted-foreground">{description}</span>
+        </span>
+      </button>
+    ));
   const files =
     query.data?.files.flatMap((candidate) => (readCanvas(candidate.source) ? [candidate] : [])) ??
     [];
@@ -687,58 +823,86 @@ export default function WorkflowCanvasBuilder({
       }
     >
       <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2 wco:pr-(--workspace-native-controls-inset)">
-        <select
-          aria-label={gt("Workflow")}
-          disabled={busy}
-          value={file ?? ""}
-          onChange={(event) => void open(event.target.value || null)}
-          className="h-8 max-w-52 rounded-md border bg-background px-2 text-sm"
-        >
-          <option value="">{gt("New workflow")}</option>
-          {files.map((candidate) => (
-            <option key={candidate.name} value={candidate.name}>
-              {readCanvas(candidate.source)?.name}
-            </option>
-          ))}
-        </select>
+        {/* The workflows page lists saved workflows; a separate canvas window has only this. */}
+        {initiallyExpanded ? (
+          <select
+            aria-label={gt("Workflow")}
+            disabled={busy}
+            value={file ?? ""}
+            onChange={(event) => void open(event.target.value || null)}
+            className="h-8 max-w-52 rounded-md border bg-background px-2 text-sm"
+          >
+            <option value="">{gt("New workflow")}</option>
+            {files.map((candidate) => (
+              <option key={candidate.name} value={candidate.name}>
+                {readCanvas(candidate.source)?.name}
+              </option>
+            ))}
+          </select>
+        ) : null}
+        <Input
+          ref={nameInput}
+          size="sm"
+          className="w-56 max-w-full"
+          aria-label={gt("Workflow name")}
+          aria-invalid={nameMissing || undefined}
+          aria-describedby={nameMissing ? "workflow-name-error" : undefined}
+          placeholder={gt("Name this workflow")}
+          value={graph.name}
+          onChange={(event) => {
+            setNameMissing(false);
+            update({ ...graph, name: event.target.value });
+          }}
+        />
         <div className="flex items-center gap-1">
-          <Button
-            size="icon-xs"
-            variant="ghost"
-            aria-label={gt("Undo")}
+          <TipButton
+            label={gt("Undo")}
             disabled={busy || history.past.length === 0}
             onClick={() => travelHistory("undo")}
           >
             <Undo2Icon />
-          </Button>
-          <Button
-            size="icon-xs"
-            variant="ghost"
-            aria-label={gt("Redo")}
+          </TipButton>
+          <TipButton
+            label={gt("Redo")}
             disabled={busy || history.future.length === 0}
             onClick={() => travelHistory("redo")}
           >
             <Redo2Icon />
-          </Button>
+          </TipButton>
         </div>
         <div className="flex-1" />
+        {dirty ? (
+          <span className="text-xs text-muted-foreground">
+            <T>Unsaved changes</T>
+          </span>
+        ) : null}
         <Button
           size="sm"
-          disabled={!connected || !canSave || busy || !query.data || !dirty}
+          variant={file === null || dirty ? "default" : "outline"}
+          disabled={!connected || !canSave || busy || !query.data || (file !== null && !dirty)}
           onClick={() => void saveNow()}
         >
           <SaveIcon />
           <T>Save</T>
         </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={!connected || !canRun || busy || !file || dirty || changedElsewhere}
-          onClick={() => void runNow()}
-        >
-          <CirclePlayIcon />
-          <T>Run</T>
-        </Button>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                size="sm"
+                variant={file !== null && !dirty ? "default" : "outline"}
+                disabled={!connected || !canRun || busy || !file || dirty || changedElsewhere}
+                onClick={() => void runNow()}
+              />
+            }
+          >
+            <CirclePlayIcon />
+            <T>Run</T>
+          </TooltipTrigger>
+          <TooltipPopup>
+            {file && !dirty ? gt("Run this workflow now") : gt("Save the workflow to run it")}
+          </TooltipPopup>
+        </Tooltip>
         {!initiallyExpanded && window.desktopBridge?.openWorkflowWindow ? (
           <Tooltip>
             <TooltipTrigger
@@ -767,16 +931,15 @@ export default function WorkflowCanvasBuilder({
             </TooltipPopup>
           </Tooltip>
         ) : null}
-        <Button
+        <TipButton
           size="icon-sm"
-          variant="ghost"
-          aria-label={gt("Step settings")}
+          label={showSettings ? gt("Hide settings") : gt("Show settings")}
           aria-expanded={showSettings}
           aria-controls="workflow-step-settings"
           onClick={() => setShowSettings((visible) => !visible)}
         >
           <PanelRightIcon />
-        </Button>
+        </TipButton>
         <Tooltip>
           <TooltipTrigger
             render={
@@ -799,7 +962,15 @@ export default function WorkflowCanvasBuilder({
           <T>Environment disconnected. Your draft is preserved.</T>
         </p>
       ) : null}
-      {message ? (
+      {nameMissing ? (
+        <p
+          id="workflow-name-error"
+          role="alert"
+          className="border-b px-4 py-2 text-sm text-destructive-foreground"
+        >
+          <T>Name the workflow to save it.</T>
+        </p>
+      ) : message ? (
         <p role="status" className="border-b px-4 py-2 text-sm text-muted-foreground">
           {message}
         </p>
@@ -979,34 +1150,9 @@ export default function WorkflowCanvasBuilder({
                           onPointerDown={(event) => event.stopPropagation()}
                         >
                           <div className="flex flex-col gap-1">
-                            {(
-                              [
-                                ["agent", gt("Yokai step"), GhostIcon],
-                                ["approval", gt("Approval"), ShieldCheckIcon],
-                                ["parallel", gt("Parallel"), GitForkIcon],
-                                ["condition", gt("Condition"), SplitIcon],
-                              ] as const
-                            ).map(([kind, label, Icon]) => (
-                              <Button
-                                key={kind}
-                                size="sm"
-                                variant="ghost"
-                                disabled={
-                                  graph.edges.some((item) => item.branch !== undefined)
-                                    ? !canInsertOnCanvasEdge(graph, edge, kind)
-                                    : !canInsertCanvasKind(graph, edge.from, kind)
-                                }
-                                onClick={() => {
-                                  setInsertingAfter(null);
-                                  add(kind, edge.from, edge);
-                                }}
-                              >
-                                <span className="flex w-full items-center gap-2">
-                                  <Icon className="size-4 shrink-0" />
-                                  {label}
-                                </span>
-                              </Button>
-                            ))}
+                            {stepKindItems(edge.from, branched ? edge : undefined, () =>
+                              setInsertingAfter(null),
+                            )}
                             {graph.edges.some((item) => item.branch !== undefined) &&
                             current &&
                             current.kind !== "start" &&
@@ -1049,19 +1195,7 @@ export default function WorkflowCanvasBuilder({
                             : node.kind === "start"
                               ? CirclePlayIcon
                               : CheckCircle2Icon;
-                  const title =
-                    node.kind === "start"
-                      ? gt("Start")
-                      : node.kind === "end"
-                        ? gt("Finish")
-                        : node.name ||
-                          (node.kind === "agent"
-                            ? gt("Yokai step")
-                            : node.kind === "condition"
-                              ? gt("Condition")
-                              : node.kind === "parallel"
-                                ? gt("Parallel")
-                                : gt("Approval"));
+                  const title = nodeTitle(node);
                   const outputBranches: ReadonlyArray<WorkflowGraphEdge["branch"]> =
                     node.kind === "condition" &&
                     graph.edges.some((edge) => edge.from === node.id && edge.branch)
@@ -1121,7 +1255,11 @@ export default function WorkflowCanvasBuilder({
                       style={{ left: node.x, top: node.y }}
                     >
                       <span className="flex min-w-0 items-center gap-1.5 px-1 text-xs font-semibold text-muted-foreground">
-                        <Icon className="size-3.5 shrink-0" />
+                        <span
+                          className={`flex size-5 shrink-0 items-center justify-center rounded-md ${KIND_TONE[node.kind]}`}
+                        >
+                          <Icon className="size-3" />
+                        </span>
                         <span className="truncate">{title}</span>
                       </span>
                       <span
@@ -1258,7 +1396,7 @@ export default function WorkflowCanvasBuilder({
                                     : gt("Decision rule")
                               }
                               rows={2}
-                              className="w-full resize-none rounded-sm border-0 bg-transparent p-0 text-xs leading-relaxed text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                              className="w-full resize-none rounded-sm border-0 bg-transparent p-0 text-xs leading-relaxed [scrollbar-width:none] text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                               onPointerDown={(event) => event.stopPropagation()}
                               onFocus={() => setSelected(node.id)}
                               onChange={(event) => {
@@ -1281,8 +1419,7 @@ export default function WorkflowCanvasBuilder({
                                   </span>
                                   <span className="min-w-0">
                                     <span className="block truncate text-xs font-medium text-foreground">
-                                      {choices.find((yokai) => yokai.threadId === task.threadId)
-                                        ?.name ?? gt("Choose a Yokai")}
+                                      {task.label || targetName(task)}
                                     </span>
                                     {task.brief ? (
                                       <span className="block truncate text-xs text-muted-foreground">
@@ -1314,25 +1451,14 @@ export default function WorkflowCanvasBuilder({
                           <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
                             <Icon className="size-3 shrink-0" />
                             {node.kind === "agent" || node.kind === "condition" ? (
-                              <select
-                                aria-label={
-                                  node.kind === "agent" ? gt("Yokai") : gt("Yokai deciding")
-                                }
-                                value={node.threadId}
+                              <CanvasTargetSelect
+                                ariaLabel={node.kind === "agent" ? gt("Runs in") : gt("Decided by")}
+                                target={node}
+                                choices={targets}
                                 className="min-w-0 max-w-full cursor-pointer truncate rounded-sm border-0 bg-transparent p-0 text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                                onPointerDown={(event) => event.stopPropagation()}
                                 onFocus={() => setSelected(node.id)}
-                                onChange={(event) =>
-                                  updateNode({ ...node, threadId: event.currentTarget.value })
-                                }
-                              >
-                                <option value="">{gt("Choose a Yokai")}</option>
-                                {choices.map((yokai) => (
-                                  <option key={yokai.id} value={yokai.threadId!}>
-                                    {yokai.name}
-                                  </option>
-                                ))}
-                              </select>
+                                onChange={(target) => updateNode(withCanvasTarget(node, target))}
+                              />
                             ) : (
                               <span className="truncate">
                                 {node.kind === "start"
@@ -1363,8 +1489,7 @@ export default function WorkflowCanvasBuilder({
                                 (edge) => edge.from === node.id && edge.branch === branch,
                               );
                               const target = graph.nodes.find((item) => item.id === connected?.to);
-                              const targetName =
-                                target && "name" in target ? target.name : gt("Finish");
+                              const next = target ? nodeTitle(target) : gt("Finish");
                               return (
                                 <span
                                   key={branch}
@@ -1383,11 +1508,7 @@ export default function WorkflowCanvasBuilder({
                                         →
                                       </span>
                                       <span className="truncate text-muted-foreground">
-                                        {connected
-                                          ? targetName
-                                          : (choices.find(
-                                              (yokai) => yokai.threadId === node[branch].threadId,
-                                            )?.name ?? gt("Choose a Yokai"))}
+                                        {connected ? next : targetName(node[branch])}
                                       </span>
                                     </span>
                                     {!connected && node[branch].brief ? (
@@ -1408,65 +1529,56 @@ export default function WorkflowCanvasBuilder({
               </div>
             </div>
           </div>
-          <div className="absolute bottom-3 end-3 start-48 flex justify-center">
-            <div
-              role="toolbar"
-              aria-label={gt("Add step")}
-              className="flex max-w-full items-center gap-1 overflow-x-auto rounded-xl border border-border/70 bg-background/90 p-1 shadow-lg backdrop-blur-md [&_button]:transition-transform [&_button:active]:scale-95 motion-reduce:[&_button]:transition-none"
+          <div className="pointer-events-none absolute bottom-3 end-3 start-48 flex justify-center">
+            <Popover
+              open={insertingAfter === "toolbar"}
+              onOpenChange={(open) => setInsertingAfter(open ? "toolbar" : null)}
             >
-              {(
-                [
-                  ["agent", gt("Yokai step"), GhostIcon],
-                  ["approval", gt("Approval"), ShieldCheckIcon],
-                  ["parallel", gt("Parallel"), GitForkIcon],
-                  ["condition", gt("Condition"), SplitIcon],
-                ] as const
-              ).map(([kind, label, Icon]) => (
-                <Tooltip key={kind}>
-                  <TooltipTrigger
-                    render={
-                      <Button
-                        size="icon-sm"
-                        variant="ghost"
-                        aria-label={label}
-                        disabled={!canInsertCanvasKind(graph, selected, kind)}
-                        onClick={() => add(kind)}
-                      />
-                    }
-                  >
-                    <Icon />
-                  </TooltipTrigger>
-                  <TooltipPopup>{label}</TooltipPopup>
-                </Tooltip>
-              ))}
-            </div>
+              <PopoverTrigger
+                render={
+                  <Button
+                    className="pointer-events-auto"
+                    disabled={!stepKinds.some(({ kind }) => canAdd(kind))}
+                  />
+                }
+              >
+                <PlusIcon />
+                <T>Add step</T>
+              </PopoverTrigger>
+              <PopoverPopup side="top" width="sm" padding="compact">
+                {current ? (
+                  <p className="px-2 pt-1 pb-1.5 text-xs text-muted-foreground">
+                    {current.kind === "end"
+                      ? gt("Adds before Finish")
+                      : gt("Adds after {name}", { name: nodeTitle(current) })}
+                  </p>
+                ) : null}
+                <div className="flex flex-col gap-0.5">
+                  {stepKindItems(selected, undefined, () => setInsertingAfter(null))}
+                </div>
+              </PopoverPopup>
+            </Popover>
           </div>
           <div className="absolute bottom-3 start-3 flex items-center gap-1 rounded-xl border border-border/70 bg-background/90 p-1 shadow-lg backdrop-blur-md [&_button]:transition-transform [&_button:active]:scale-95 motion-reduce:[&_button]:transition-none">
-            <Button
-              size="icon-xs"
-              variant="ghost"
-              aria-label={gt("Zoom out")}
+            <TipButton
+              label={gt("Zoom out")}
               disabled={zoom <= 0.25}
               onClick={() => zoomFromCenter(Math.max(0.25, Math.round((zoom - 0.1) * 100) / 100))}
             >
               <ZoomOutIcon />
-            </Button>
+            </TipButton>
             <span className="w-10 text-center text-xs tabular-nums text-muted-foreground">
               {Math.round(zoom * 100)}%
             </span>
-            <Button
-              size="icon-xs"
-              variant="ghost"
-              aria-label={gt("Zoom in")}
+            <TipButton
+              label={gt("Zoom in")}
               disabled={zoom >= 1.5}
               onClick={() => zoomFromCenter(Math.min(1.5, Math.round((zoom + 0.1) * 100) / 100))}
             >
               <ZoomInIcon />
-            </Button>
-            <Button
-              size="icon-xs"
-              variant="ghost"
-              aria-label={gt("Fit to screen")}
+            </TipButton>
+            <TipButton
+              label={gt("Fit to screen")}
               onClick={() => {
                 const viewport = canvasViewport.current;
                 if (!viewport) return;
@@ -1484,11 +1596,9 @@ export default function WorkflowCanvasBuilder({
               }}
             >
               <MaximizeIcon />
-            </Button>
-            <Button
-              size="icon-xs"
-              variant="ghost"
-              aria-label={gt("Arrange steps")}
+            </TipButton>
+            <TipButton
+              label={gt("Arrange steps")}
               disabled={!tidyCanvas(graph)}
               onClick={() => {
                 const next = tidyCanvas(graph);
@@ -1510,18 +1620,29 @@ export default function WorkflowCanvasBuilder({
               }}
             >
               <LayoutGridIcon />
-            </Button>
+            </TipButton>
           </div>
         </div>
         {showSettings ? (
           <aside
             id="workflow-step-settings"
-            aria-label={gt("Step settings")}
+            aria-labelledby="workflow-settings-title"
             className="w-full shrink-0 overflow-auto border-t bg-card/50 p-4 motion-safe:animate-step-in md:w-80 md:border-s md:border-t-0"
           >
-            <h2 className="mb-5 text-sm font-semibold">
-              <T>Step settings</T>
+            <h2 id="workflow-settings-title" className="mb-1 text-sm font-semibold">
+              {current?.kind === "start"
+                ? gt("Workflow settings")
+                : current
+                  ? nodeTitle(current)
+                  : gt("Settings")}
             </h2>
+            <p className="mb-5 text-xs text-muted-foreground">
+              {current?.kind === "start"
+                ? gt("When it runs and how steps share results.")
+                : current?.kind === "end"
+                  ? gt("Where the workflow ends.")
+                  : (stepKinds.find((item) => item.kind === current?.kind)?.description ?? null)}
+            </p>
             {current && current.kind !== "start" && current.kind !== "end" ? (
               <div className="mb-4 flex gap-2">
                 <Button
@@ -1548,10 +1669,9 @@ export default function WorkflowCanvasBuilder({
                   <ArrowRightIcon />
                   <T>Move later</T>
                 </Button>
-                <Button
-                  variant="ghost"
+                <TipButton
                   size="icon-sm"
-                  aria-label={gt("Duplicate")}
+                  label={gt("Duplicate")}
                   disabled={!canInsertCanvasKind(graph, current.id, current.kind)}
                   onClick={() => {
                     const next = duplicateCanvasNode(graph, current.id, randomUUID);
@@ -1562,20 +1682,11 @@ export default function WorkflowCanvasBuilder({
                   }}
                 >
                   <CopyPlusIcon />
-                </Button>
+                </TipButton>
               </div>
             ) : null}
             {current?.kind === "start" ? (
               <div className="space-y-4">
-                <label className="block space-y-2 text-sm">
-                  <span>
-                    <T>Workflow name</T>
-                  </span>
-                  <Input
-                    value={graph.name}
-                    onChange={(event) => update({ ...graph, name: event.target.value })}
-                  />
-                </label>
                 <label className="flex items-start gap-2 text-sm">
                   <input
                     type="checkbox"
@@ -1584,7 +1695,7 @@ export default function WorkflowCanvasBuilder({
                     className="mt-1"
                   />
                   <span>
-                    <T>Pass Yokai replies to the next step</T>
+                    <T>Pass each reply to the next step</T>
                   </span>
                 </label>
                 {graph.edges.some((edge) => edge.loop) ? (
@@ -1637,7 +1748,7 @@ export default function WorkflowCanvasBuilder({
                   <div className="space-y-2">
                     <p className="text-xs text-muted-foreground">
                       <T>
-                        The request body is passed to the first Yokai step. The address contains a
+                        The request body is passed to the first agent step. The address contains a
                         secret; share it only with the sender.
                       </T>
                     </p>
@@ -1762,28 +1873,13 @@ export default function WorkflowCanvasBuilder({
                     onChange={(event) => updateNode({ ...current, name: event.target.value })}
                   />
                 </label>
-                <label className="block space-y-2 text-sm">
-                  <span>
-                    <T>Yokai</T>
-                  </span>
-                  <select
-                    value={current.threadId}
-                    onChange={(event) => updateNode({ ...current, threadId: event.target.value })}
-                    className="h-9 w-full rounded-md border bg-background px-2 text-sm"
-                  >
-                    <option value="">{gt("Choose a Yokai")}</option>
-                    {choices.map((yokai) => (
-                      <option key={yokai.id} value={yokai.threadId ?? ""}>
-                        {yokai.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                {choices.length === 0 ? (
-                  <p className="text-xs text-muted-foreground">
-                    <T>Open a Yokai’s messages first to use it in a workflow.</T>
-                  </p>
-                ) : null}
+                <CanvasTargetFields
+                  label={gt("Runs in")}
+                  target={current}
+                  choices={targets}
+                  environmentId={environmentId}
+                  onChange={(target) => updateNode(withCanvasTarget(current, target))}
+                />
                 <label className="block space-y-2 text-sm">
                   <span>
                     <T>Task</T>
@@ -1848,23 +1944,13 @@ export default function WorkflowCanvasBuilder({
                     onChange={(event) => updateNode({ ...current, name: event.target.value })}
                   />
                 </label>
-                <label className="block space-y-2 text-sm">
-                  <span>
-                    <T>Yokai deciding</T>
-                  </span>
-                  <select
-                    value={current.threadId}
-                    onChange={(event) => updateNode({ ...current, threadId: event.target.value })}
-                    className="h-9 w-full rounded-md border bg-background px-2 text-sm"
-                  >
-                    <option value="">{gt("Choose a Yokai")}</option>
-                    {choices.map((yokai) => (
-                      <option key={yokai.id} value={yokai.threadId ?? ""}>
-                        {yokai.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <CanvasTargetFields
+                  label={gt("Decided by")}
+                  target={current}
+                  choices={targets}
+                  environmentId={environmentId}
+                  onChange={(target) => updateNode(withCanvasTarget(current, target))}
+                />
                 <label className="block space-y-2 text-sm">
                   <span>
                     <T>Decision rule</T>
@@ -1878,7 +1964,7 @@ export default function WorkflowCanvasBuilder({
                 {!graph.edges.some((edge) => edge.from === current.id && edge.branch) ? (
                   <p className="text-xs text-muted-foreground">
                     <T>
-                      Place this after a Yokai step. The deciding Yokai reads its reply and answers
+                      Place this after an agent step. The deciding agent reads its reply and answers
                       yes or no. Only the matching task runs; then the workflow continues.
                     </T>
                   </p>
@@ -1896,7 +1982,7 @@ export default function WorkflowCanvasBuilder({
                         </span>
                         <span className="text-muted-foreground">
                           {" "}
-                          {"→"} {target && "name" in target ? target.name : gt("Finish")}
+                          {"→"} {target ? nodeTitle(target) : gt("Finish")}
                         </span>
                       </div>
                     );
@@ -1905,28 +1991,18 @@ export default function WorkflowCanvasBuilder({
                       <div className="text-sm font-semibold">
                         {branch === "yes" ? gt("If yes") : gt("If no")}
                       </div>
-                      <label className="block space-y-2 text-sm">
-                        <span>
-                          <T>Yokai</T>
-                        </span>
-                        <select
-                          value={current[branch].threadId}
-                          onChange={(event) =>
-                            updateNode({
-                              ...current,
-                              [branch]: { ...current[branch], threadId: event.target.value },
-                            })
-                          }
-                          className="h-9 w-full rounded-md border bg-background px-2 text-sm"
-                        >
-                          <option value="">{gt("Choose a Yokai")}</option>
-                          {choices.map((yokai) => (
-                            <option key={yokai.id} value={yokai.threadId ?? ""}>
-                              {yokai.name}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
+                      <CanvasTargetFields
+                        label={gt("Runs in")}
+                        target={current[branch]}
+                        choices={targets}
+                        environmentId={environmentId}
+                        onChange={(target) =>
+                          updateNode({
+                            ...current,
+                            [branch]: withCanvasTarget(current[branch], target),
+                          })
+                        }
+                      />
                       <label className="block space-y-2 text-sm">
                         <span>
                           <T>Task</T>
@@ -2006,97 +2082,69 @@ export default function WorkflowCanvasBuilder({
                     onChange={(event) => updateNode({ ...current, name: event.target.value })}
                   />
                 </label>
-                <p className="text-xs text-muted-foreground">
-                  <T>These Yokais work at the same time. The next step waits for all of them.</T>
-                </p>
-                {choices.length < 2 ? (
-                  <p className="text-xs text-muted-foreground">
-                    <T>Open messages for at least two Yokais to use parallel work.</T>
-                  </p>
-                ) : null}
-                {current.tasks.map((task, index) => (
-                  <div key={task.id} className="space-y-3 rounded-lg border border-border p-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-medium">
-                        {gt("Yokai {number}", { number: index + 1 })}
-                      </span>
-                      {current.tasks.length > 2 ? (
-                        <Button
-                          size="icon-xs"
-                          variant="ghost"
-                          aria-label={gt("Remove Yokai {number}", { number: index + 1 })}
-                          onClick={() =>
-                            updateNode({
-                              ...current,
-                              tasks: current.tasks.filter((item) => item.id !== task.id),
-                            })
-                          }
-                        >
-                          <Trash2Icon />
-                        </Button>
-                      ) : null}
-                    </div>
-                    <select
-                      aria-label={gt("Yokai {number}", { number: index + 1 })}
-                      value={task.threadId}
-                      onChange={(event) => {
-                        const threadId = event.target.value;
-                        const label =
-                          choices.find((yokai) => yokai.threadId === threadId)?.name ?? "";
-                        updateNode({
-                          ...current,
-                          tasks: current.tasks.map((item) =>
-                            item.id === task.id ? { ...item, threadId, label } : item,
-                          ),
-                        });
-                      }}
-                      className="h-9 w-full rounded-md border bg-background px-2 text-sm"
-                    >
-                      <option value="">{gt("Choose a Yokai")}</option>
-                      {choices.map((yokai) => (
-                        <option
-                          key={yokai.id}
-                          value={yokai.threadId ?? ""}
-                          disabled={current.tasks.some(
-                            (item) => item.id !== task.id && item.threadId === yokai.threadId,
-                          )}
-                        >
-                          {yokai.name}
-                        </option>
-                      ))}
-                    </select>
-                    <label className="block space-y-2 text-sm">
-                      <span>
-                        <T>Task</T>
-                      </span>
-                      <Textarea
-                        rows={3}
-                        value={task.brief}
-                        onChange={(event) =>
-                          updateNode({
-                            ...current,
-                            tasks: current.tasks.map((item) =>
-                              item.id === task.id ? { ...item, brief: event.target.value } : item,
-                            ),
-                          })
-                        }
+                {current.tasks.map((task, index) => {
+                  const setTask = (next: typeof task) =>
+                    updateNode({
+                      ...current,
+                      tasks: current.tasks.map((item) => (item.id === task.id ? next : item)),
+                    });
+                  return (
+                    <div key={task.id} className="space-y-3 rounded-lg border border-border p-3">
+                      <div className="flex items-center gap-2">
+                        <Input
+                          size="sm"
+                          aria-label={gt("Agent {number} name", { number: index + 1 })}
+                          placeholder={gt("Agent {number}", { number: index + 1 })}
+                          value={task.label ?? ""}
+                          onChange={(event) => setTask({ ...task, label: event.target.value })}
+                        />
+                        {current.tasks.length > 2 ? (
+                          <TipButton
+                            label={gt("Remove agent {number}", { number: index + 1 })}
+                            onClick={() =>
+                              updateNode({
+                                ...current,
+                                tasks: current.tasks.filter((item) => item.id !== task.id),
+                              })
+                            }
+                          >
+                            <Trash2Icon />
+                          </TipButton>
+                        ) : null}
+                      </div>
+                      <CanvasTargetFields
+                        label={gt("Runs in")}
+                        target={task}
+                        choices={targets}
+                        environmentId={environmentId}
+                        onChange={(target) => setTask(withCanvasTarget(task, target))}
                       />
-                    </label>
-                  </div>
-                ))}
+                      <label className="block space-y-2 text-sm">
+                        <span>
+                          <T>Task</T>
+                        </span>
+                        <Textarea
+                          rows={3}
+                          value={task.brief}
+                          onChange={(event) => setTask({ ...task, brief: event.target.value })}
+                        />
+                      </label>
+                    </div>
+                  );
+                })}
                 <Button
                   variant="outline"
                   size="sm"
-                  disabled={current.tasks.length >= 8 || current.tasks.length >= choices.length}
+                  disabled={current.tasks.length >= 8}
                   onClick={() =>
                     updateNode({
                       ...current,
-                      tasks: [...current.tasks, { id: randomUUID(), threadId: "", brief: "" }],
+                      tasks: [...current.tasks, { ...defaultTarget, id: randomUUID(), brief: "" }],
                     })
                   }
                 >
                   <PlusIcon />
-                  <T>Add Yokai</T>
+                  <T>Add agent</T>
                 </Button>
                 <Button
                   variant="ghost-destructive"

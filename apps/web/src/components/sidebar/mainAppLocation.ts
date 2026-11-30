@@ -50,6 +50,10 @@ export function startMainAppLocationTracking(router: AnyRouter): () => void {
   return router.subscribe("onResolved", record);
 }
 
+export function getAppModalReturnPathname(): string | null {
+  return appModalReturnHref === null ? null : new URL(appModalReturnHref, "http://x").pathname;
+}
+
 /** The thread Settings or Usage opened over, for views mounted while the modal is open. */
 export function getAppModalReturnThreadTarget() {
   return appModalReturnThreadTarget;

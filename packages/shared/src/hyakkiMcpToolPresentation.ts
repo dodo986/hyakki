@@ -125,6 +125,11 @@ const HYAKKI_MCP_TOOLS: Readonly<Record<string, HyakkiMcpToolDefinition>> = {
   yokai_list_tables: tool(["List", "Listing", "Listed", "Yokai tables"], "yokai-table-read"),
   yokai_query_table: tool(["Read", "Reading", "Read", "Yokai tables"], "yokai-table-read"),
   yokai_write_table: tool(["Update", "Updating", "Updated", "Yokai tables"], "yokai-table-write"),
+  yokai_list_teammates: tool(["List", "Listing", "Listed", "Yokai teammates"], "thread-list"),
+  yokai_message_teammate: tool(
+    ["Message", "Messaging", "Messaged", "a Yokai teammate"],
+    "thread-send",
+  ),
   link_pull_request: tool(
     ["Link", "Linking", "Linked", "a pull request"],
     "link-pr",

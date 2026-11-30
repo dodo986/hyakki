@@ -5,9 +5,9 @@ import {
   type EnvironmentId,
   type YokaiProfile,
 } from "@hyakki/contracts";
-import { useBlocker, useNavigate } from "@tanstack/react-router";
+import { Link, useBlocker, useNavigate, useSearch } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { CalendarClockIcon, MessageCircleIcon, PlusIcon } from "lucide-react";
+import { CalendarClockIcon, MessageCircleIcon, PlusIcon, StoreIcon, UsersIcon } from "lucide-react";
 import { useState } from "react";
 
 import { isElectron } from "../../env";
@@ -30,8 +30,14 @@ import { OniTeamMessages } from "./OniTeamMessages";
 import { requestCloseYokaiSettings, useYokaiSettingsPanel } from "./YokaiSettingsPanel";
 import { YokaiAvatar } from "./YokaiAvatar";
 
+export interface YokaisSearch {
+  readonly view?: "teams";
+}
+
 export function YokaisPage() {
   const gt = useGT();
+  const { view } = useSearch({ from: "/_chat/yokais" });
+  const teams = view === "teams";
   const ids = useConnectedEnvironmentIds();
   const { environments } = useEnvironments();
   const projects = useProjects();
@@ -42,20 +48,58 @@ export function YokaisPage() {
   return (
     <SidebarInset>
       <WorkspacePageHeader electron={isElectron}>
-        <h1 className="text-sm font-semibold">
+        <h1 className="sr-only">
           <T>My Yokais</T>
         </h1>
+        <nav aria-label={gt("Yokai views")} className="flex items-center gap-1 text-sm">
+          <Link
+            to="/yokais"
+            className={`rounded-md px-2.5 py-1 ${teams ? "text-muted-foreground hover:text-foreground" : "bg-accent font-medium"}`}
+          >
+            <T>Yokais</T>
+          </Link>
+          <Link
+            to="/yokais"
+            search={{ view: "teams" }}
+            className={`rounded-md px-2.5 py-1 ${teams ? "bg-accent font-medium" : "text-muted-foreground hover:text-foreground"}`}
+          >
+            <T>Teams</T>
+          </Link>
+        </nav>
       </WorkspacePageHeader>
       <main className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto px-6 pb-16 pt-8 sm:px-10">
         <div className="mx-auto max-w-4xl">
           <div className="flex flex-wrap items-start justify-between gap-6">
             <div className="max-w-xl">
               <h2 className="text-2xl font-semibold tracking-tight">
-                <T>Your Yokais</T>
+                {teams ? <T>Oni teams</T> : <T>Your Yokais</T>}
               </h2>
               <p className="mt-2 text-sm text-muted-foreground">
-                <T>Give each Yokai a role and a place to work. Their conversations live here.</T>
+                {teams ? (
+                  <T>
+                    A team is a group of Yokais with a lead and a chain of command, run by Oni. Hand
+                    a team a goal and its members split the work, message each other and report
+                    back. Follow their conversation here.
+                  </T>
+                ) : (
+                  <T>
+                    Yokais are always-on agents. Each has its own role, memory, skills, tools,
+                    computer and schedule, and keeps one ongoing conversation with you. Use Code
+                    threads for one-off coding work.
+                  </T>
+                )}
               </p>
+              {teams ? null : (
+                <Button
+                  className="mt-3"
+                  size="sm"
+                  variant="outline"
+                  render={<Link to="/marketplace" search={{ tab: "agents" }} />}
+                >
+                  <StoreIcon />
+                  <T>Browse ready-made Yokais</T>
+                </Button>
+              )}
             </div>
             {choices.length > 1 ? (
               <Select
@@ -87,6 +131,8 @@ export function YokaisPage() {
             <p className="mt-10 text-sm text-muted-foreground">
               <T>Connect an environment to see your Yokais.</T>
             </p>
+          ) : teams ? (
+            <OniTeams environmentId={environmentId} connected={ids.includes(environmentId)} />
           ) : (
             <YokaiEnvironment
               key={environmentId}
@@ -419,13 +465,36 @@ function YokaiEnvironment({
           </li>
         ))}
       </ul>
-      {connected &&
-      canEdit &&
-      configs.get(environmentId)?.environment.capabilities.yokaiOniMessages === true ? (
-        <OniTeamMessages environmentId={environmentId} />
-      ) : null}
     </div>
   );
+}
+
+function OniTeams({
+  environmentId,
+  connected,
+}: {
+  environmentId: EnvironmentId;
+  connected: boolean;
+}) {
+  const configs = useServerConfigs();
+  const canEdit = useAtomValue(serverEnvironment.updateSettings.permissionAtom(environmentId));
+  if (connected && configs.get(environmentId)?.environment.capabilities.yokaiOniMessages !== true)
+    return (
+      <div className="mt-9 rounded-xl border border-dashed p-6 text-sm text-muted-foreground">
+        <UsersIcon className="mb-3 size-5" />
+        <T>
+          Teams come from Oni. Install Oni and its message helper on this environment, create a team
+          there, then come back to connect to its messages.
+        </T>
+      </div>
+    );
+  if (!connected || !canEdit)
+    return (
+      <p className="mt-9 text-sm text-muted-foreground">
+        <T>Connect this environment with edit access to read team messages.</T>
+      </p>
+    );
+  return <OniTeamMessages environmentId={environmentId} defaultOpen />;
 }
 
 function YokaiSummary({

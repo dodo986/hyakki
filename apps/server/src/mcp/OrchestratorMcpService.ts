@@ -76,6 +76,9 @@ import {
   latestProviderTurnForAttempt,
   resolveProjectProviderInstanceEnabled,
   SECRET_REQUEST_UNSAVED_NOTE,
+  type YokaiMessageTeammateInput,
+  type YokaiMessageTeammateResult,
+  type YokaiTeammatesResult,
 } from "@hyakki/contracts";
 import { getProviderOptionCurrentValue, withLegacyUltracodeEffort } from "@hyakki/shared/model";
 import { backgroundWorkHoldsCompletion } from "@hyakki/shared/orchestrationV2PendingBackgroundWork";
@@ -100,6 +103,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
@@ -263,6 +267,15 @@ export interface OrchestratorMcpServiceShape {
     scope: McpInvocationScope,
     input: OrchestratorMcpThreadInterruptInput,
   ) => Effect.Effect<OrchestratorMcpThreadInterruptResult, OrchestratorMcpFailure>;
+  /** The other Yokais the calling Yokai can message. */
+  readonly listYokaiTeammates: (
+    scope: McpInvocationScope,
+  ) => Effect.Effect<YokaiTeammatesResult, OrchestratorMcpFailure>;
+  /** Queues a message in another Yokai's conversation, starting it if there is none yet. */
+  readonly messageYokaiTeammate: (
+    scope: McpInvocationScope,
+    input: YokaiMessageTeammateInput,
+  ) => Effect.Effect<YokaiMessageTeammateResult, OrchestratorMcpFailure>;
 }
 
 export class OrchestratorMcpService extends Context.Service<
@@ -2848,6 +2861,222 @@ const make = Effect.gen(function* () {
     }),
   );
 
+  const sendToThread = Effect.fn("OrchestratorMcpService.sendToThread")(function* (
+    scope: McpInvocationScope,
+    input: OrchestratorMcpThreadSendInput,
+  ) {
+    const { parent, limits, target } = yield* loadScopedThread(scope, input.threadId, ["runs"]);
+    yield* assertLiveCallerForOtherThread(scope, parent, target);
+    yield* assertTargetWithinLimits(limits, target.thread);
+
+    const mode = input.mode ?? "auto";
+    const key = yield* requestKey(input.clientRequestId);
+    const messageId = stableOperationMessageId({
+      scope,
+      requestKey: key,
+      operation: "thread-send",
+    });
+    const result = yield* threadManagement
+      .sendToThread({
+        projectId: target.thread.projectId,
+        commandId: stableCommandId({
+          scope,
+          requestKey: key,
+          operation: "thread-send",
+        }),
+        threadId: input.threadId,
+        ...(parent === undefined ? {} : { senderThreadId: parent.thread.id }),
+        // A linked environment's agent has no thread here; the link names it.
+        ...(parent === undefined && scope.client?.senderThread !== undefined
+          ? { linkedSender: scope.client.senderThread }
+          : {}),
+        messageId,
+        text: input.message,
+        attachments: [],
+        mode,
+        ...(input.freshContext ? { freshContext: true } : {}),
+        ...(input.outputSchema === undefined ? {} : { outputSchema: input.outputSchema }),
+        createdBy: "agent",
+        creationSource: "mcp",
+      })
+      .pipe(
+        Effect.mapError((error) =>
+          isThreadManagementError(error)
+            ? threadManagementFailure(error)
+            : failure(
+                "orchestration_error",
+                `Unable to send to thread ${input.threadId}: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
+              ),
+        ),
+      );
+    return {
+      threadId: input.threadId,
+      link: threadLinkFor(scope, input.threadId, target.thread.title),
+      messageId,
+      runId: result.run.id,
+      ...(result.run.delegatedTaskId === undefined ? {} : { taskId: result.run.delegatedTaskId }),
+      status: result.run.status,
+      delivery: result.delivery,
+    } satisfies OrchestratorMcpThreadSendResult;
+  });
+
+  const readSettings = serverSettings.getSettings.pipe(
+    Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
+  );
+  const callingYokai = Effect.fn("OrchestratorMcpService.callingYokai")(function* (
+    scope: McpInvocationScope,
+  ) {
+    const { thread } = yield* requireThreadScope(scope, "Yokai teammates");
+    const settings = yield* readSettings;
+    const owners = settings.yokais.filter((profile) => profile.threadId === thread.threadId);
+    const self = owners.length === 1 ? owners[0] : undefined;
+    if (self === undefined)
+      return yield* failure("invalid_request", "This conversation is not linked to a Yokai.");
+    return { settings, self };
+  });
+
+  const listYokaiTeammates = Effect.fn("OrchestratorMcpService.listYokaiTeammates")(function* (
+    scope: McpInvocationScope,
+  ) {
+    const { settings, self } = yield* callingYokai(scope);
+    return {
+      teammates: settings.yokais
+        .filter((profile) => profile.id !== self.id)
+        .map((profile) => ({
+          id: profile.id,
+          name: profile.name,
+          role: profile.role,
+          description: profile.description,
+          hasConversation: profile.threadId !== null,
+        })),
+    } satisfies YokaiTeammatesResult;
+  });
+
+  // One start at a time, so two messages to a Yokai without a conversation start only one.
+  const yokaiConversationStart = yield* Semaphore.make(1);
+  const startYokaiConversation = Effect.fn("OrchestratorMcpService.startYokaiConversation")(
+    function* (
+      scope: McpInvocationScope,
+      yokaiId: string,
+      caller: Pick<OrchestrationV2ThreadProjection, "thread">,
+    ) {
+      const settings = yield* readSettings;
+      const profile = settings.yokais.find((item) => item.id === yokaiId);
+      if (profile === undefined)
+        return yield* failure("invalid_request", "That Yokai was just removed.");
+      if (profile.threadId !== null) return profile.threadId;
+      if (caller.thread.linkOrigin !== undefined)
+        return yield* failure(
+          "capability_denied",
+          "Work for a linked environment cannot start a Yokai's conversation.",
+        );
+      const project = yield* requireProject(profile.projectId);
+      const modelSelection =
+        profile.modelSelection ?? (yield* projectDefaultModelSelection(project));
+      const runtimeMode =
+        profile.runtimeMode ??
+        resolveProjectSettings(settings, project.id, project).settings.defaultRuntimeMode;
+      if (runtimeModeRank(runtimeMode) > runtimeModeRank(caller.thread.runtimeMode))
+        return yield* failure(
+          "runtime_mode_escalation_denied",
+          `${profile.name}'s conversation would run in ${runtimeMode}, broader than yours (${caller.thread.runtimeMode}). Ask the user to open ${profile.name} first.`,
+        );
+      const launched = yield* threadLaunch
+        .launch({
+          commandId: stableCommandId({
+            scope,
+            requestKey: yield* random.uuidV4(),
+            operation: "yokai-conversation",
+          }),
+          projectId: project.id,
+          title: `Yokai · ${profile.name}`,
+          titleRenamed: true,
+          modelSelection,
+          runtimeMode,
+          interactionMode: caller.thread.interactionMode,
+          workspaceStrategy: { type: "root" },
+          createdBy: "agent",
+          creationSource: "mcp",
+        })
+        .pipe(
+          Effect.mapError((error) =>
+            failure(
+              "orchestration_error",
+              `Unable to start ${profile.name}'s conversation: ${error.message}`,
+            ),
+          ),
+        );
+      // Bound before the first message, so its first turn already runs as that Yokai.
+      const saved = yield* serverSettings
+        .updateSettings({
+          bindYokaiConversation: { id: profile.id, threadId: launched.threadId },
+        })
+        .pipe(
+          Effect.mapError(() =>
+            failure("orchestration_error", `Unable to link ${profile.name}'s new conversation.`),
+          ),
+        );
+      const bound = saved.yokais.find((item) => item.id === profile.id)?.threadId;
+      if (bound == null)
+        return yield* failure(
+          "orchestration_error",
+          `${profile.name} changed while its conversation started. Try again.`,
+        );
+      return bound;
+    },
+    (effect) => yokaiConversationStart.withPermits(1)(effect),
+  );
+
+  const messageYokaiTeammate = Effect.fn("OrchestratorMcpService.messageYokaiTeammate")(function* (
+    scope: McpInvocationScope,
+    input: YokaiMessageTeammateInput,
+  ) {
+    const { parent } = yield* loadThreadCaller(scope, "Yokai teammates");
+    const { settings, self } = yield* callingYokai(scope);
+    const byId = settings.yokais.filter((profile) => profile.id === input.teammate);
+    const wanted = input.teammate.toLowerCase();
+    const matches =
+      byId.length > 0
+        ? byId
+        : settings.yokais.filter((profile) => profile.name.toLowerCase() === wanted);
+    if (matches.length > 1)
+      return yield* failure(
+        "invalid_request",
+        `Several Yokais are named ${input.teammate}. Pass the id from yokai_list_teammates.`,
+      );
+    const teammate = matches[0];
+    if (teammate === undefined)
+      return yield* failure(
+        "invalid_request",
+        `No Yokai is named ${input.teammate}. Find teammates with yokai_list_teammates.`,
+      );
+    if (teammate.id === self.id)
+      return yield* failure("invalid_request", "That is you. Message another Yokai.");
+    const threadId =
+      teammate.threadId ?? (yield* startYokaiConversation(scope, teammate.id, parent));
+    const header =
+      input.reply === true
+        ? `Reply from ${self.name} (Yokai teammate). It needs no answer.`
+        : `From ${self.name} (Yokai teammate). When done, answer with yokai_message_teammate to "${self.name}" and reply: true.`;
+    const sent = yield* sendToThread(scope, {
+      threadId,
+      message: `${header}\n\n${input.message}`,
+      mode: "queue",
+    }).pipe(
+      Effect.provideService(DispatchModeLimit, {
+        runtimeMode: parent.thread.runtimeMode,
+        interactionMode: parent.thread.interactionMode,
+      }),
+    );
+    return {
+      teammate: teammate.name,
+      threadId,
+      ...(sent.link === undefined ? {} : { link: sent.link }),
+      messageId: sent.messageId,
+      delivery: sent.delivery,
+    } satisfies YokaiMessageTeammateResult;
+  });
+
   return OrchestratorMcpService.of({
     scheduleTask: Effect.fn("OrchestratorMcpService.scheduleTask")(function* (scope, input) {
       const { parent, limits } = yield* loadCaller(scope, ["runs"]);
@@ -4047,61 +4276,9 @@ const make = Effect.gen(function* () {
         earlierPosition: timeline.hasEarlier || start > 0 ? (items[0]?.position ?? null) : null,
       } satisfies OrchestratorMcpThreadReadResult;
     }),
-    sendToThread: Effect.fn("OrchestratorMcpService.sendToThread")(function* (scope, input) {
-      const { parent, limits, target } = yield* loadScopedThread(scope, input.threadId, ["runs"]);
-      yield* assertLiveCallerForOtherThread(scope, parent, target);
-      yield* assertTargetWithinLimits(limits, target.thread);
-
-      const mode = input.mode ?? "auto";
-      const key = yield* requestKey(input.clientRequestId);
-      const messageId = stableOperationMessageId({
-        scope,
-        requestKey: key,
-        operation: "thread-send",
-      });
-      const result = yield* threadManagement
-        .sendToThread({
-          projectId: target.thread.projectId,
-          commandId: stableCommandId({
-            scope,
-            requestKey: key,
-            operation: "thread-send",
-          }),
-          threadId: input.threadId,
-          ...(parent === undefined ? {} : { senderThreadId: parent.thread.id }),
-          // A linked environment's agent has no thread here; the link names it.
-          ...(parent === undefined && scope.client?.senderThread !== undefined
-            ? { linkedSender: scope.client.senderThread }
-            : {}),
-          messageId,
-          text: input.message,
-          attachments: [],
-          mode,
-          ...(input.freshContext ? { freshContext: true } : {}),
-          ...(input.outputSchema === undefined ? {} : { outputSchema: input.outputSchema }),
-          createdBy: "agent",
-          creationSource: "mcp",
-        })
-        .pipe(
-          Effect.mapError((error) =>
-            isThreadManagementError(error)
-              ? threadManagementFailure(error)
-              : failure(
-                  "orchestration_error",
-                  `Unable to send to thread ${input.threadId}: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
-                ),
-          ),
-        );
-      return {
-        threadId: input.threadId,
-        link: threadLinkFor(scope, input.threadId, target.thread.title),
-        messageId,
-        runId: result.run.id,
-        ...(result.run.delegatedTaskId === undefined ? {} : { taskId: result.run.delegatedTaskId }),
-        status: result.run.status,
-        delivery: result.delivery,
-      } satisfies OrchestratorMcpThreadSendResult;
-    }),
+    sendToThread,
+    listYokaiTeammates,
+    messageYokaiTeammate,
     waitForThread: Effect.fn("OrchestratorMcpService.waitForThread")(function* (scope, input) {
       const { parent, target } = yield* loadScopedThread(scope, input.threadId, []);
       const result = yield* threadManagement
