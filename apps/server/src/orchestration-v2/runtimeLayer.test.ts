@@ -368,7 +368,7 @@ const layerTest = Layer.mergeAll(
   Layer.provide(SqlitePersistence.layerMemory),
   Layer.provide(layerCheckpointStoreTest),
   Layer.provide(layerServerConfig),
-  Layer.provide(ServerSettings.layerTest()),
+  Layer.provideMerge(ServerSettings.layerTest()),
   Layer.provide(layerTestProviderInstanceRegistry),
   Layer.provide(layerGitWorkflowTest),
   Layer.provide(layerProjectServiceTest),
@@ -13962,17 +13962,100 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
           createdBy: "user" as const,
           creationSource: "web" as const,
         });
-        yield* orchestrator.dispatch(resume("first"));
+        if (reason === "usage_limit") {
+          const settings = yield* ServerSettings.ServerSettingsService;
+          const backup = { ...modelSelection, model: "backup-model" };
+          const automatic = {
+            ...resume("first"),
+            automaticYokaiContinuation: true as const,
+            modelSelection: backup,
+            createdBy: "agent" as const,
+            creationSource: "server" as const,
+          };
+          assert.equal(
+            (yield* orchestrator
+              .dispatch({ ...automatic, commandId: CommandId.make("yokai-backup:rejected") })
+              .pipe(Effect.exit))._tag,
+            "Failure",
+          );
+          yield* settings.updateSettings({
+            upsertYokai: {
+              id: "resume-test",
+              name: "Resume test",
+              role: "",
+              description: "",
+              instructions: "",
+              projectId,
+              threadId,
+              modelSelection,
+              backupModels: { automatic: true, order: [backup] },
+            },
+          });
+          const beforeSettle = (yield* orchestrator.getThreadProjection(threadId)).thread;
+          yield* events.write({
+            events: [
+              {
+                id: EventId.make("yokai-backup:wrong-project"),
+                type: "thread.metadata-updated",
+                threadId,
+                occurredAt: now,
+                payload: { ...beforeSettle, projectId: ProjectId.make("other-project") },
+              },
+            ],
+          });
+          assert.equal(
+            (yield* orchestrator
+              .dispatch({ ...automatic, commandId: CommandId.make("yokai-backup:wrong-project") })
+              .pipe(Effect.exit))._tag,
+            "Failure",
+          );
+          yield* events.write({
+            events: [
+              {
+                id: EventId.make("yokai-backup:settle"),
+                type: "thread.metadata-updated",
+                threadId,
+                occurredAt: now,
+                payload: { ...beforeSettle, settledOverride: "settled" },
+              },
+            ],
+          });
+          assert.equal(
+            (yield* orchestrator
+              .dispatch({ ...automatic, commandId: CommandId.make("yokai-backup:settled") })
+              .pipe(Effect.exit))._tag,
+            "Failure",
+          );
+          yield* events.write({
+            events: [
+              {
+                id: EventId.make("yokai-backup:unsettle"),
+                type: "thread.metadata-updated",
+                threadId,
+                occurredAt: now,
+                payload: beforeSettle,
+              },
+            ],
+          });
+          yield* orchestrator.dispatch(automatic);
+        } else {
+          yield* orchestrator.dispatch(resume("first"));
+        }
         const after = yield* orchestrator.getThreadProjection(threadId);
         assert.lengthOf(after.runs, 3);
         assert.equal(after.runs[1]?.status, "queued");
         assert.equal(after.runs[2]?.status, "starting");
         assert.equal(after.runs[2]?.manualContinuationOfRunId, source.id);
+        if (reason === "usage_limit")
+          assert.equal(after.runs[2]?.modelSelection.model, "backup-model");
         const resumeMessage = after.messages.find(
           (message) => message.id === resume("first").messageId,
         );
         assert.equal(resumeMessage?.text, "");
-        assert.equal(resumeMessage?.notification?.summary, "Resumed thread");
+        assert.equal(
+          resumeMessage?.notification?.summary,
+          reason === "usage_limit" ? "Switched to backup model backup-model" : "Resumed thread",
+        );
         assert.isFalse(
           after.turnItems.some(
             (item) => item.runId === after.runs[2]?.id && item.type === "user_message",

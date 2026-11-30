@@ -42,6 +42,7 @@ With `origin` on the mirror, use `src` instead of `gh`. PRs into `main` still me
 - Pass flags directly after the task name (e.g. `vp run dev --home-dir /tmp/hyakki-dev`, `--browser`).
 - **State and ports:** Linked worktrees default to `<worktree>/.hyakki/userdata` (outranking `HYAKKI_HOME`) and seed on first start from a read-only snapshot of `~/.hyakki/userdata/statev2.sqlite` when it is at most 500 MiB (`--no-seed` or `HYAKKI_DEV_SEED=0` skips; `vp run migrate-dev-db` refreshes manually). Plain clones and the main checkout default to `~/.hyakki/dev`. Never point a dev server at `~/.hyakki/userdata`. Read actual ports from `[dev-runner]` output (`HYAKKI_PORT_OFFSET` / `HYAKKI_DEV_INSTANCE` override).
 - **Resource monitor:** First start builds `native/resource-monitor` via Cargo when missing; without Rust, dev starts without process telemetry.
+- **Code intelligence:** Server and desktop dev starts build the bundled Prowl engine, including after Go sources change. Install Go 1.26.4 or newer and a C compiler for the host; the engine includes Code Potion and SQLite. Restart dev to pick up changes.
 - **Sharing:** `vp run dev --share` exposes the web port over Tailscale and prints a pairing URL. Add `--built` to serve `apps/web/dist` via `vp build --watch` (no HMR, faster over slow links). Never set `VITE_HTTP_URL` or `VITE_WS_URL` in dev—Vite proxies `/api` and `/ws` single-origin.
 - **Startup profiling:** `vp run profile:startup` captures the first 20 s of Node processes under `.hyakki/startup-profiles/<timestamp>`.
 

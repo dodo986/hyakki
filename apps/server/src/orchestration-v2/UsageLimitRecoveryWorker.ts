@@ -1,4 +1,11 @@
-import { CommandId, MessageId, type OrchestrationV2Command } from "@hyakki/contracts";
+import {
+  CommandId,
+  MessageId,
+  isProviderAvailable,
+  resolveProjectProviderInstanceEnabled,
+  type OrchestrationV2Command,
+} from "@hyakki/contracts";
+import { exhaustedUsageWindow } from "@hyakki/shared/usageLimits";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -12,6 +19,8 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import { routineSpan } from "@hyakki/shared/observability";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import { yokaiBackupCommand } from "../yokai/yokaiBackupModels.ts";
 
 export const MAX_OVERDUE_ARM_MS = 24 * 60 * 60 * 1000;
 
@@ -93,6 +102,7 @@ const makeSweep = Effect.gen(function* () {
   const threads = yield* ThreadManagement.ThreadManagementService;
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const settings = yield* ServerSettings.ServerSettingsService;
+  const providers = yield* ProviderRegistry.ProviderRegistry;
   const due = DueHint.make();
   yield* forkParked(
     Stream.runForEach(orchestrator.streamDomainEvents, (event) =>
@@ -100,12 +110,66 @@ const makeSweep = Effect.gen(function* () {
     ),
   );
   yield* forkParked(Stream.runForEach(settings.streamChanges, () => due.invalidate));
+  yield* forkParked(Stream.runForEach(providers.streamChanges, () => due.invalidate));
   return Effect.fn("UsageLimitRecoveryWorker.sweep", { attributes: routineSpan })(function* () {
     const now = yield* DateTime.now;
     const nowMs = DateTime.toEpochMillis(now);
     if (yield* due.isIdle(nowMs)) return;
     const readVersion = yield* due.version;
     const preferences = yield* settings.getSettings;
+    const backupProfiles = (preferences.yokais ?? []).filter(
+      (profile) => profile.threadId !== null && profile.backupModels?.automatic,
+    );
+    if (backupProfiles.length > 0) {
+      const availableProviders = yield* providers.getProviders;
+      for (const profile of backupProfiles) {
+        if (profile.threadId === null) continue;
+        const threadId = profile.threadId;
+        if (preferences.yokais.filter((candidate) => candidate.threadId === threadId).length !== 1)
+          continue;
+        yield* Effect.gen(function* () {
+          const shell = yield* projections.getThreadShell(threadId);
+          if (
+            shell?.status !== "failed" ||
+            shell.lastErrorClass !== "usage_limit" ||
+            shell.projectId !== profile.projectId
+          )
+            return;
+          const { runs } = yield* projections.getThreadRecords(threadId, ["runs"]);
+          const run = runs.find((candidate) => candidate.id === shell.latestRunId);
+          if (!run) return;
+          const command = yokaiBackupCommand({
+            shell,
+            run,
+            runs,
+            policy: profile.backupModels,
+            nowMs,
+            available: (selection) =>
+              availableProviders.some(
+                (provider) =>
+                  provider.instanceId === selection.instanceId &&
+                  provider.enabled &&
+                  provider.installed &&
+                  isProviderAvailable(provider) &&
+                  resolveProjectProviderInstanceEnabled(
+                    preferences,
+                    shell.projectId,
+                    selection.instanceId,
+                  ) &&
+                  provider.status !== "error" &&
+                  provider.status !== "disabled" &&
+                  provider.auth.status !== "unauthenticated" &&
+                  !exhaustedUsageWindow(provider, nowMs, selection.model),
+              ),
+          });
+          if (command !== null) yield* threads.dispatch(command);
+        }).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("orchestration-v2.yokai-backup.dispatch-failed", { threadId, cause }),
+          ),
+        );
+      }
+    }
     const candidates = yield* projections.getLimitRecoveryCandidates({
       now,
       autoResume: preferences.autoResumeLimitedThreads,

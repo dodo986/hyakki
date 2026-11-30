@@ -41,7 +41,8 @@ import {
 } from "../panelAnimations";
 import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
-import ThreadSidebar from "./Sidebar";
+import { useYokaiWorkspace, WorkspaceSidebar } from "./yokai/YokaiSidebar";
+import { YokaiSettingsPanel } from "./yokai/YokaiSettingsPanel";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
 import { isAppModalPage } from "./sidebar/mainAppLocation";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
@@ -424,7 +425,9 @@ export function AppSidebarLayout({
   showSidebar?: boolean;
 }) {
   const gt = useGT();
-  const sidebarArea = workspaceAreaProps("sidebar", 0, gt("Threads"));
+  const yokaiWorkspace = useYokaiWorkspace();
+  const sidebarLabel = yokaiWorkspace.isYokaiWorkspace ? gt("My Yokais") : gt("Threads");
+  const sidebarArea = workspaceAreaProps("sidebar", 0, sidebarLabel);
   const [sidebarRouteReveal] = useState<SidebarRouteReveal>(() => ({
     observedKey: null,
     pendingKey: null,
@@ -481,7 +484,7 @@ export function AppSidebarLayout({
               data-app-sidebar=""
               {...sidebarArea}
               role="navigation"
-              aria-label={gt("Threads")}
+              aria-label={sidebarLabel}
               resizable={{
                 collapseOnResize: true,
                 maxWidth: sidebarMaximumWidth,
@@ -494,12 +497,13 @@ export function AppSidebarLayout({
               }}
               style={windowControlsInsetStyle}
             >
-              <ThreadSidebar routeReveal={sidebarRouteReveal} />
+              <WorkspaceSidebar routeReveal={sidebarRouteReveal} workspace={yokaiWorkspace} />
               <SidebarRail onDoubleClick={resetSidebarWidth} />
             </Sidebar>
           </>
         ) : null}
         {children}
+        <YokaiSettingsPanel />
         <BackgroundThreadAnnouncer />
         <SidebarControl showSidebar={showSidebar} />
         {isElectron ? <HistorySwipeNavigation /> : null}

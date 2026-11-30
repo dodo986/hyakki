@@ -13,6 +13,7 @@ import {
   ProviderSessionId,
   ThreadId,
 } from "@hyakki/contracts";
+import * as HostProcess from "@hyakki/shared/HostProcess";
 import { pendingBackgroundTurnItems } from "@hyakki/shared/orchestrationV2PendingBackgroundWork";
 import { resolveSelfInvocation, selfInvocationArgs } from "@hyakki/shared/nodeRuntime";
 import * as Exit from "effect/Exit";
@@ -30,6 +31,11 @@ import * as Schema from "effect/Schema";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as ChildProcess from "effect/process/ChildProcess";
+import { makeFxAdapterV2 } from "@hyakki/provider-fx/testing";
+import { FxSettings } from "@hyakki/provider-fx/settings";
+import { makeGrokAdapterV2 } from "@hyakki/provider-grok/testing";
+import { GrokSettings } from "@hyakki/provider-grok/settings";
 import * as EffectAcpErrors from "effect-acp/errors";
 
 import { makeProviderFailure } from "@hyakki/provider-core/server/failure";
@@ -63,6 +69,9 @@ import {
   acpRegistryPromptFailure,
   acpRegistryProbeResult,
 } from "@hyakki/provider-acp-registry/testing";
+
+const decodeFxSettings = Schema.decodeEffect(FxSettings);
+const decodeGrokSettings = Schema.decodeEffect(GrokSettings);
 
 const decodeAcpRegistryAdapterSettings = Schema.decodeUnknownEffect(
   AcpRegistryAdapterV2Driver.configSchema,
@@ -1649,6 +1658,90 @@ describe("AcpRegistryAdapterV2", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
+  it.effect.each(["fx", "grok"] as const)(
+    "routes %s process commands to the active thread",
+    (provider) =>
+      Effect.gen(function* () {
+        const selfInvocation = yield* resolveSelfInvocation();
+        const path = yield* Path.Path;
+        const mockAgentPath = yield* path.fromFileUrl(
+          new URL("../../../scripts/acp-mock-agent.ts", import.meta.url),
+        );
+        const instanceId = ProviderInstanceId.make(`test-${provider}-env`);
+        const threadId = ThreadId.make(`thread-${provider}-env`);
+        yield* (yield* McpProviderSessions.McpProviderSessions).set({
+          environmentId: EnvironmentId.make(`environment-${provider}-env`),
+          threadId,
+          providerSessionId: `mcp-session-${provider}-env`,
+          providerInstanceId: instanceId,
+          endpoint: "http://127.0.0.1:43123/mcp",
+          authorizationHeader: "Bearer active-token",
+          browserToolsAvailable: false,
+        });
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const environments: Array<Record<string, unknown> | undefined> = [];
+        const capturing = ChildProcessSpawner.make((command) => {
+          if (command._tag !== "StandardCommand") return spawner.spawn(command);
+          environments.push(command.options.env);
+          return spawner.spawn(
+            ChildProcess.make(process.execPath, [mockAgentPath], command.options),
+          );
+        });
+        const environment = {
+          hyakki_thread_id: "stale-thread",
+          hyakki_home: "/stale-home",
+          hyakki_acp_mcp_authorization: "stale-token",
+          hyakki_prowl_run_capability_file: "/stale-token-file",
+        };
+        const fxSettings = yield* decodeFxSettings({
+          binaryPath: process.execPath,
+        });
+        const grokSettings = yield* decodeGrokSettings({
+          binaryPath: process.execPath,
+        });
+        const adapter = yield* (
+          provider === "fx"
+            ? makeFxAdapterV2({
+                instanceId,
+                settings: fxSettings,
+                environment,
+                selfInvocation,
+              })
+            : makeGrokAdapterV2({
+                instanceId,
+                settings: grokSettings,
+                environment,
+                selfInvocation,
+                hostPlatform: yield* HostProcess.Platform,
+              })
+        ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, capturing));
+        const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+          runtimeMode: "approval-required",
+          interactionMode: "default",
+          cwd: process.cwd(),
+        });
+        const modelSelection = { instanceId, model: "default" } as const;
+        yield* adapter
+          .openSession({
+            threadId,
+            providerSessionId: ProviderSessionId.make(`provider-session-${provider}-env`),
+            modelSelection,
+            runtimePolicy,
+          })
+          .pipe(
+            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, capturing),
+            Effect.result,
+          );
+        const env = environments.find((value) => value?.HYAKKI_THREAD_ID === threadId);
+        assert.isDefined(env);
+        assert.equal(env?.HYAKKI_ACP_MCP_AUTHORIZATION, "Bearer active-token");
+        assert.isUndefined(env?.hyakki_thread_id);
+        assert.isUndefined(env?.hyakki_home);
+        assert.isUndefined(env?.hyakki_acp_mcp_authorization);
+        assert.isUndefined(env?.hyakki_prowl_run_capability_file);
+      }).pipe(Effect.provide(layerTest)),
+  );
+
   it.effect("the agent process env names the thread it serves", () =>
     Effect.gen(function* () {
       const selfInvocation = yield* resolveSelfInvocation();
@@ -1696,7 +1789,14 @@ describe("AcpRegistryAdapterV2", () => {
                   spawn: {
                     command: process.execPath,
                     args: [mockAgentPath],
-                    env: { HYAKKI_ACP_SESSION_LIFECYCLE: "1" },
+                    env: {
+                      HYAKKI_ACP_SESSION_LIFECYCLE: "1",
+                      hyakki_prowl_run_capability_file: "/private/registry-forged",
+                      hyakki_thread_id: "wrong-thread",
+                      hyakki_home: "/wrong-home",
+                      hyakki_acp_mcp_authorization: "Bearer stale-token",
+                      hyakki_acp_mcp_endpoint: "http://stale.invalid/mcp",
+                    },
                   },
                 }),
             }),
@@ -1723,8 +1823,17 @@ describe("AcpRegistryAdapterV2", () => {
       );
       assert.isDefined(agentEnvironment, "the agent itself must have been spawned");
       assert.equal(agentEnvironment?.HYAKKI_THREAD_ID, "thread-acp-registry-thread-env");
+      assert.isUndefined(agentEnvironment?.hyakki_thread_id);
+      assert.isUndefined(agentEnvironment?.hyakki_home);
+      assert.isUndefined(agentEnvironment?.hyakki_acp_mcp_authorization);
+      assert.isUndefined(agentEnvironment?.hyakki_acp_mcp_endpoint);
       assert.equal(agentEnvironment?.HYAKKI_ACP_MCP_ENDPOINT, endpoint);
       assert.equal(agentEnvironment?.HYAKKI_ACP_MCP_AUTHORIZATION, "Bearer thread-env-token");
+      assert.isFalse(
+        Object.keys(agentEnvironment ?? {}).some(
+          (name) => name.toUpperCase() === "HYAKKI_PROWL_RUN_CAPABILITY_FILE",
+        ),
+      );
     }).pipe(Effect.provide(layerTest)),
   );
 

@@ -12,6 +12,7 @@ export const HYAKKI_MCP_BEARER_ENV = "HYAKKI_MCP_BEARER_TOKEN";
 export const HYAKKI_PI_RUNTIME_MODE_ENV = "HYAKKI_PI_RUNTIME_MODE";
 export const HYAKKI_PI_MCP_EXTENSION_PATH_ENV = "HYAKKI_PI_MCP_EXTENSION_PATH";
 export const PI_HYAKKI_SERVICE_TIER_COMMAND = "hyakki-service-tier";
+export const PI_HYAKKI_YOKAI_INSTRUCTIONS_COMMAND = "hyakki-yokai-instructions";
 export const PI_HYAKKI_PROWL_RUN_COMMAND = "hyakki-prowl-run";
 
 // These tools trigger file-change approvals, bypassed by Auto-accept edits.
@@ -32,6 +33,7 @@ const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(HYAKKI_CODE_ORCHESTRATION_IN
 const PULL_REQUEST_LINKING_INSTRUCTIONS = ${JSON.stringify(PULL_REQUEST_LINKING_INSTRUCTIONS)};
 const CODE_INTELLIGENCE_INSTRUCTIONS = ${JSON.stringify(CODE_INTELLIGENCE_INSTRUCTIONS)};
 const SERVICE_TIER_COMMAND = ${JSON.stringify(PI_HYAKKI_SERVICE_TIER_COMMAND)};
+const YOKAI_INSTRUCTIONS_COMMAND = ${JSON.stringify(PI_HYAKKI_YOKAI_INSTRUCTIONS_COMMAND)};
 const PROWL_RUN_COMMAND = ${JSON.stringify(PI_HYAKKI_PROWL_RUN_COMMAND)};
 const PROTOCOL = "2025-06-18";
 const READ_ONLY_TOOLS = new Set(["read", "grep", "find", "ls"]);
@@ -308,6 +310,7 @@ export default async function hyakkiMcpExtension(pi: ExtensionAPI) {
   // Pi has no service tier setting, so Hyakki sets one through this command before each turn.
   // Only a tier the active model advertises is sent; Standard sends none.
   let serviceTier: string | undefined;
+  let yokaiInstructions = "";
   pi.registerCommand(PROWL_RUN_COMMAND, {
     description: "Configure the current code-search capability",
     handler: async (args) => {
@@ -317,6 +320,19 @@ export default async function hyakkiMcpExtension(pi: ExtensionAPI) {
       const path = Buffer.from(args.trim(), "base64").toString("utf8");
       if (path) process.env.HYAKKI_PROWL_RUN_CAPABILITY_FILE = path;
     },
+  });
+  pi.registerCommand(YOKAI_INSTRUCTIONS_COMMAND, {
+    description: "Set the active Yokai's instructions",
+    handler: async (args) => { yokaiInstructions = args.trim() ? Buffer.from(args.trim(), "base64").toString("utf8") : ""; },
+  });
+  pi.on("before_agent_start", (event) => {
+    if (!yokaiInstructions) return;
+    const sections = event.systemPromptOptions?.sections;
+    if (sections && typeof sections === "object" && event.systemPromptOptions?.forceSystemPrompt === undefined) {
+      sections.hyakki_yokai = yokaiInstructions;
+      return undefined;
+    }
+    return { systemPrompt: event.systemPrompt + "\\n\\n" + yokaiInstructions };
   });
   pi.registerCommand(SERVICE_TIER_COMMAND, {
     description: "Set the service tier Hyakki sends with provider requests",

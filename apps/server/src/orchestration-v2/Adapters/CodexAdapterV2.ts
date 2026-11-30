@@ -931,6 +931,7 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
     /** ChatGPT token sharing does not accept service tiers. */
     readonly omitServiceTier?: boolean;
     readonly appContext?: ProviderAdapter.ProviderAdapterV2TurnInput["appContext"];
+    readonly yokaiInstructions?: string;
     /** Set only for a model that offers Cyber Access; custom models never do. */
     readonly cyberAccess?: { readonly defaultProgram: string | undefined } | undefined;
     /** The user's `model_reasoning_summary` from the Codex config, when set. */
@@ -999,12 +1000,16 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
       workspaceInstructions === ""
         ? undefined
         : { hyakki_workspace: { kind: "application" as const, value: workspaceInstructions } };
+    const yokaiContext = input.yokaiInstructions
+      ? { hyakki_yokai: { kind: "application" as const, value: input.yokaiInstructions } }
+      : undefined;
     const additionalContext =
       hyakkiContext === undefined &&
       workspaceContext === undefined &&
+      yokaiContext === undefined &&
       Object.keys(appContext).length === 0
         ? undefined
-        : { ...hyakkiContext, ...workspaceContext, ...appContext };
+        : { ...hyakkiContext, ...workspaceContext, ...appContext, ...yokaiContext };
     return yield* decodeCodexTurnStartParams({
       threadId: input.nativeThreadId,
       input: input.codexInput,
@@ -8235,6 +8240,9 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               deviceToolsAvailable: mcpSession?.capabilities?.has("device") ?? false,
               omitServiceTier: adapterOptions.resolveRuntime !== undefined,
               ...(turnInput.appContext === undefined ? {} : { appContext: turnInput.appContext }),
+              ...(turnInput.yokaiInstructions === undefined
+                ? {}
+                : { yokaiInstructions: turnInput.yokaiInstructions }),
               ...(configuredReasoningSummary === undefined ? {} : { configuredReasoningSummary }),
             });
             const pendingTurn = { turnInput, hasPrompt: codexInput.length > 0 };

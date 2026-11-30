@@ -135,6 +135,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { permitsYokaiPrivateRead } from "../yokai/YokaiPrivateReadPolicy.ts";
 import {
   clientModeCeiling,
   type McpInvocationScope,
@@ -2746,6 +2747,18 @@ const make = Effect.gen(function* () {
         );
       const tool = "service" in operation ? "list_connected_items" : "gmail_list_recent";
       const caller = yield* loadCardCaller(scope, tool);
+      const service = "service" in operation ? operation.service : "gmail";
+      const permitted = serverSettings.getSettings.pipe(
+        Effect.map((settings) =>
+          permitsYokaiPrivateRead(settings.yokais, caller.threadId, service),
+        ),
+        Effect.orElseSucceed(() => false),
+      );
+      if (!(yield* permitted))
+        return yield* failure(
+          "capability_denied",
+          "This Yokai cannot use private reads for this account service.",
+        );
       const source = taggedUserMessage(caller.messages, caller, input.vaultTitle);
       if (!source)
         return yield* failure(
@@ -2791,6 +2804,7 @@ const make = Effect.gen(function* () {
       if (status !== "saved") return { status };
       const current = Effect.gen(function* () {
         if (!(yield* isCurrentPrivateSession(scope))) return false;
+        if (!(yield* permitted)) return false;
         const records = yield* loadThreadRecords(caller.threadId, ["messages"], {
           messageRoles: ["user"],
           messageRunIds: [caller.runId],

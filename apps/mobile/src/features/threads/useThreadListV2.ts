@@ -1,5 +1,5 @@
 import type { OlderSettledScope } from "@hyakki/client-runtime/state/threads";
-import type { EnvironmentId } from "@hyakki/contracts";
+import type { EnvironmentId, OrchestrationV2GetOlderSettledThreadsInput } from "@hyakki/contracts";
 import { useMemo, useSyncExternalStore } from "react";
 
 import { keepMarked } from "../../i18n/messages";
@@ -46,6 +46,7 @@ function observeInbox(
  */
 export function useThreadListV2(input: {
   readonly threads: LayoutInput["threads"];
+  readonly inboxThreads?: LayoutInput["threads"];
   readonly pendingTasks: ReadonlyArray<PendingNewTask>;
   readonly environmentId: EnvironmentId | null;
   readonly projectRefs: LayoutInput["projectRefs"];
@@ -66,6 +67,11 @@ export function useThreadListV2(input: {
   readonly snoozedShelfExpanded: boolean;
   readonly settledShelfExpanded: boolean;
   readonly selectedThreadKey: string | null;
+  readonly olderThreadFilters?: ReadonlyMap<
+    EnvironmentId,
+    NonNullable<OrchestrationV2GetOlderSettledThreadsInput["threadFilter"]>
+  >;
+  readonly omitOlderSettledEnvironmentIds?: ReadonlySet<EnvironmentId>;
 }) {
   const { threads, workingShelfEnabled } = input;
   const layoutTime = useMemo(
@@ -78,8 +84,8 @@ export function useThreadListV2(input: {
     threadListInboxReturns.getSnapshot,
   );
   const inbox = useMemo(
-    () => observeInbox(workingShelfEnabled ? threads : null, inboxVersion),
-    [threads, workingShelfEnabled, inboxVersion],
+    () => observeInbox(workingShelfEnabled ? (input.inboxThreads ?? threads) : null, inboxVersion),
+    [input.inboxThreads, threads, workingShelfEnabled, inboxVersion],
   );
   // Compute move availability per section; per-row planning is quadratic.
   const moveAvailability = useMemo(() => {
@@ -122,8 +128,16 @@ export function useThreadListV2(input: {
         environmentId: input.environmentId,
         projectRefs: input.projectRefs,
         settlementEnvironmentIds: input.settlementEnvironmentIds,
+        olderThreadFilters: input.olderThreadFilters,
+        omitOlderSettledEnvironmentIds: input.omitOlderSettledEnvironmentIds,
       }),
-    [input.environmentId, input.projectRefs, input.settlementEnvironmentIds],
+    [
+      input.environmentId,
+      input.projectRefs,
+      input.settlementEnvironmentIds,
+      input.olderThreadFilters,
+      input.omitOlderSettledEnvironmentIds,
+    ],
   );
   const olderSettledShelf = useOlderSettledShelf({
     scopes,
@@ -252,14 +266,26 @@ function olderSettledScopes(input: {
   readonly environmentId: EnvironmentId | null;
   readonly projectRefs: LayoutInput["projectRefs"];
   readonly settlementEnvironmentIds: ReadonlySet<EnvironmentId>;
+  readonly olderThreadFilters?:
+    | ReadonlyMap<
+        EnvironmentId,
+        NonNullable<OrchestrationV2GetOlderSettledThreadsInput["threadFilter"]>
+      >
+    | undefined;
+  readonly omitOlderSettledEnvironmentIds?: ReadonlySet<EnvironmentId> | undefined;
 }): ReadonlyArray<OlderSettledScope> {
   const environmentIds =
     input.environmentId === null ? [...input.settlementEnvironmentIds] : [input.environmentId];
   return environmentIds.flatMap((environmentId): ReadonlyArray<OlderSettledScope> => {
-    if (input.projectRefs == null) return [{ environmentId, projectIds: null }];
+    if (input.omitOlderSettledEnvironmentIds?.has(environmentId)) return [];
+    const filter = input.olderThreadFilters?.get(environmentId);
+    if (input.projectRefs == null)
+      return [{ environmentId, projectIds: null, ...(filter ? { threadFilter: filter } : {}) }];
     const projectIds = input.projectRefs.flatMap((ref) =>
       ref.environmentId === environmentId ? [ref.projectId] : [],
     );
-    return projectIds.length === 0 ? [] : [{ environmentId, projectIds }];
+    return projectIds.length === 0
+      ? []
+      : [{ environmentId, projectIds, ...(filter ? { threadFilter: filter } : {}) }];
   });
 }

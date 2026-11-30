@@ -233,6 +233,8 @@ export interface MessagesTimelineHistoryControls {
 }
 
 interface MessagesTimelineProps {
+  yokaiName?: string | null;
+  yokaiColor?: string | null;
   pendingApprovals?: ReadonlyArray<PendingApproval>;
   heldApprovalRequestIds?: ReadonlySet<string> | undefined;
   respondingRequestIds?: TimelineRowSharedState["respondingRequestIds"];
@@ -402,6 +404,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
   runningRunId = null,
   turnDiffSummaries,
   routeThreadKey,
+  yokaiName = null,
+  yokaiColor = null,
   displayThreadKey,
   announceTurnStatus = true,
   onOpenToolDiff,
@@ -1139,6 +1143,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
     timestampFormat,
     routeThreadKey,
     threadRef: citationThreadRef,
+    yokaiName,
+    yokaiColor,
     markdownCwd,
     resolvedTheme,
     workspaceRoot,

@@ -65,3 +65,40 @@ it.effect("answers only the main window's top frame", () =>
     });
   }),
 );
+
+it.effect("trusts a registered app window only until it is unregistered or destroyed", () =>
+  Effect.gen(function* () {
+    const listeners = new Map<string, DesktopIpc.DesktopIpcHandleListener>();
+    const ipc = DesktopIpc.make(
+      {
+        removeHandler: (channel) => void listeners.delete(channel),
+        handle: (channel, listener) => void listeners.set(channel, listener),
+        removeAllListeners: () => {},
+        on: () => {},
+      },
+      () => Effect.succeed(false),
+    );
+    const frame = {};
+    let destroyed = false;
+    const window = {
+      isDestroyed: () => destroyed,
+      webContents: { id: 2, mainFrame: frame },
+    } as unknown as Electron.BrowserWindow;
+    yield* ipc.handle({ channel: "test", handler: () => Effect.succeed("ok") });
+    const invoke = (senderFrame: unknown) =>
+      Effect.promise(() =>
+        Promise.resolve(
+          listeners.get("test")!({ sender: { id: 2 }, senderFrame }, undefined),
+        ).catch(() => "rejected"),
+      );
+    assert.equal(yield* invoke(frame), "rejected");
+    const unregister = yield* ipc.registerAppWindow(window);
+    assert.equal(yield* invoke(frame), "ok");
+    assert.equal(yield* invoke({}), "rejected");
+    destroyed = true;
+    assert.equal(yield* invoke(frame), "rejected");
+    destroyed = false;
+    unregister();
+    assert.equal(yield* invoke(frame), "rejected");
+  }),
+);

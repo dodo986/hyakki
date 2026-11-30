@@ -25,7 +25,12 @@ import { DiffWorkerPoolProvider } from "../DiffWorkerPoolProvider";
 import { useEditableAfterHighlight } from "../files/useEditableAfterHighlight";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
-import { type DiskChange, diskChange, staleAfterSave } from "./WorkflowDefinitionEditor.logic";
+import {
+  type DiskChange,
+  diskChange,
+  expectedDefinitionSource,
+  staleAfterSave,
+} from "./WorkflowDefinitionEditor.logic";
 import { WorkflowsEmpty } from "./WorkflowRunsView";
 
 type DefinitionEditor = Editor<"file", undefined, undefined>;
@@ -123,6 +128,7 @@ function Surface({
   });
   // What the draft started from. The file on disk moving past it is someone else's edit.
   const [baseline, setBaseline] = useState(source);
+  const [newFile] = useState(draft !== undefined);
   // The file as this editor last took note of it, so only a real change on disk is acted on: after
   // a save, `source` is still the old text until the server's answer is read again.
   const [seen, setSeen] = useState(source);
@@ -173,7 +179,19 @@ function Surface({
     const overwrote = staleAt;
     setSavingText(edited);
     setFailure(null);
-    const result = await save({ environmentId, input: { name, source: edited } });
+    const result = await save({
+      environmentId,
+      input: {
+        name,
+        source: edited,
+        expectedSource: expectedDefinitionSource({
+          baseline,
+          stale: overwrote,
+          newFile,
+          savedOnce,
+        }),
+      },
+    });
     setSavingText(null);
     if (result._tag === "Failure") {
       if (!isAtomCommandInterrupted(result)) setFailure(String(squashAtomCommandFailure(result)));

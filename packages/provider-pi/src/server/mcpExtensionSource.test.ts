@@ -11,6 +11,7 @@ import {
   PI_HYAKKI_MCP_EXTENSION_SOURCE,
   PI_HYAKKI_SERVICE_TIER_COMMAND,
   PI_HYAKKI_PROWL_RUN_COMMAND,
+  PI_HYAKKI_YOKAI_INSTRUCTIONS_COMMAND,
 } from "./mcpExtensionSource.ts";
 import { loadMcpBridge } from "./mcpBridge.testkit.ts";
 
@@ -20,6 +21,40 @@ type RequestHook = (
 ) => Record<string, unknown> | undefined;
 
 type CommandHandler = (args: string) => Promise<void>;
+
+it("applies and clears Yokai system instructions even when MCP is unavailable", async () => {
+  const handlers = new Map<
+    string,
+    Array<(event: { systemPrompt: string }) => { systemPrompt: string } | undefined>
+  >();
+  const commands = new Map<string, CommandHandler>();
+  const source = NodeModule.stripTypeScriptTypes(
+    PI_HYAKKI_MCP_EXTENSION_SOURCE.replace(/^import .*;$/gm, "").replace(
+      "export default async function",
+      "async function",
+    ),
+  );
+  await NodeVM.runInNewContext(`${source}\nhyakkiMcpExtension(pi)`, {
+    Buffer,
+    process: { env: {} },
+    pi: {
+      on: (
+        name: string,
+        handler: (event: { systemPrompt: string }) => { systemPrompt: string } | undefined,
+      ) => handlers.set(name, [...(handlers.get(name) ?? []), handler]),
+      registerCommand: (name: string, options: { handler: CommandHandler }) =>
+        commands.set(name, options.handler),
+    },
+  });
+  const set = commands.get(PI_HYAKKI_YOKAI_INSTRUCTIONS_COMMAND)!;
+  await set(Buffer.from("Cite sources.").toString("base64"));
+  assert.equal(
+    handlers.get("before_agent_start")?.[1]?.({ systemPrompt: "base" })?.systemPrompt,
+    "base\n\nCite sources.",
+  );
+  await set("");
+  assert.isUndefined(handlers.get("before_agent_start")?.[1]?.({ systemPrompt: "base" }));
+});
 
 it("passes only a private capability file path to child shells", async () => {
   const commands = new Map<string, CommandHandler>();

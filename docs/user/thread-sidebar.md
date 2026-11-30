@@ -23,6 +23,14 @@ Threads don't require a project. Pick **No project** (or press `mod+alt+n` on we
 
 ## Sidebar layout and organization
 
+### My Yokais
+
+On web and desktop, open **My Yokais** to create a named specialist for a project. Each Yokai has its own instructions and conversation. The Yokai sidebar keeps these conversations separate from ordinary threads; select a Yokai to return to its messages, or use **Threads** to return to the normal sidebar. Open the settings beside a Yokai to change its profile or model, or schedule a task that continues its conversation. The conversation uses the project's checkout and its default permission mode. You can also change its model in the composer.
+
+To read an Oni team’s messages, open **My Yokais** and find the team under **Oni team messages**. In Oni, create a code in the team’s **Share messages** settings, then use it to connect. The code is single-use and access expires after five minutes. Oni and its message helper must be installed and running on the selected environment. Disconnect when you are finished.
+
+To use that conversation in a workflow on the same environment, edit the Yokai and copy its workflow reference into an `agent` step. Removing a Yokai leaves its conversation and schedules intact; pause or delete schedules separately if you no longer want them to run. Yokai profiles are stored on their environment and appear on connected web and desktop clients using an up-to-date server.
+
 - **Resize or hide** (web/desktop): Drag the sidebar's right edge past its minimum width to hide it; hover the left window edge and click or drag the handle to bring it back.
 - **Drop files onto a thread** (web/desktop): Drag files from your computer onto any thread row to open it and attach them to its composer.
 - **Pin and reorder**: Pin a thread from its menu or drag threads between **Pinned**, **Active**, and **Settled** (or drag out of **Snoozed** to wake). On mobile, use **Arrange threads** or **Move up / Move down** in the thread menu. Custom order syncs across devices (requires an up-to-date server).

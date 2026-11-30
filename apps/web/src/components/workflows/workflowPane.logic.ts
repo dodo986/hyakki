@@ -14,6 +14,10 @@ export interface WorkflowPaneState {
   readonly tab?: number | undefined;
 }
 
+export function builderEnvironment<T>(building: boolean, connected: T | null, requested: T | null) {
+  return building ? (requested ?? connected) : null;
+}
+
 // A link is typed into an address bar: what it holds is capped like the rest of the address.
 const MOST_TABS = 12;
 const LONGEST = 400;

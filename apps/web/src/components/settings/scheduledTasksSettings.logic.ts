@@ -108,6 +108,12 @@ export function validateScheduledTasksSearch(raw: Record<string, unknown>) {
     ...(typeof raw.taskId === "string" && raw.taskId.trim()
       ? { taskId: ScheduledTaskId.make(raw.taskId) }
       : {}),
+    ...(typeof raw.yokaiConversationId === "string" &&
+    raw.yokaiConversationId.trim() &&
+    typeof raw.yokaiProjectId === "string" &&
+    raw.yokaiProjectId.trim()
+      ? { yokaiConversationId: raw.yokaiConversationId, yokaiProjectId: raw.yokaiProjectId }
+      : {}),
   };
 }
 

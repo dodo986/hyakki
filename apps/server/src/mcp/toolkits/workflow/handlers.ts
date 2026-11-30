@@ -59,6 +59,13 @@ export const layer = McpToolAccess.toLayer(WorkflowToolkit, {
         if (input.action === "hooks") {
           return { hooks: yield* workflows.hooks.pipe(Effect.mapError(refused)) };
         }
+        if (input.action === "rotate_hook") {
+          const workflow = yield* required(input.workflow, "workflow");
+          const hook = yield* required(input.hook, "hook");
+          return {
+            hooks: [yield* workflows.rotateHook(workflow, hook).pipe(Effect.mapError(refused))],
+          };
+        }
         if (input.action === "start") {
           const name = yield* required(input.workflow, "workflow");
           const idempotencyKey = yield* required(input.idempotencyKey, "idempotencyKey");

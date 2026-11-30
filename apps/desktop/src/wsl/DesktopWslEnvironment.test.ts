@@ -121,9 +121,11 @@ describe.skipIf(posixShellRunner === null)("WSL runtime install script (executed
         "set -eu",
         "work=$(mktemp -d)",
         'stage="$work/stage/hyakki-0.0.0-linux-x64"',
-        'mkdir -p "$stage/node_modules/node-pty/build/Release" "$work/home"',
+        'mkdir -p "$stage/node_modules/node-pty/build/Release" "$stage/prowl-engine" "$work/home"',
         `printf '%s' ${sh(serverEntry)} > "$stage/hyakki"`,
         'chmod +x "$stage/hyakki"',
+        `printf '%s' 'prowl-engine-payload' > "$stage/prowl-engine/hyakki-prowl-engine"`,
+        'chmod +x "$stage/prowl-engine/hyakki-prowl-engine"',
         `printf '%s' 'pty-native-payload' > "$stage/node_modules/node-pty/build/Release/pty.node"`,
         `tar -czf "$work/wsl-runtime.tar.gz" -C "$work/stage" hyakki-0.0.0-linux-x64`,
         `printf 'work:%s\\n' "$work"`,
@@ -275,6 +277,28 @@ describe.skipIf(posixShellRunner === null)("WSL runtime install script (executed
     expect(restored.stdout).toBe(SERVER_ENTRY_SOURCE);
   });
 
+  it.each(["deleted", "modified", "non-executable"])(
+    "reinstalls a cache whose Prowl engine was %s",
+    (damage) => {
+      const fixture = createFixture();
+      expect(fixture.install().status).toBe(0);
+      const engine = `${fixture.runtimeRoot}/prowl-engine/hyakki-prowl-engine`;
+      const command =
+        damage === "deleted"
+          ? `rm ${sh(engine)}`
+          : damage === "modified"
+            ? `printf corrupt > ${sh(engine)}`
+            : `chmod -x ${sh(engine)}`;
+      expect(runShell(command).status).toBe(0);
+
+      const repaired = fixture.install();
+      expect(repaired.status, repaired.stderr).toBe(0);
+      expect(runShell(`test -x ${sh(engine)} && cat ${sh(engine)}`).stdout).toBe(
+        "prowl-engine-payload",
+      );
+    },
+  );
+
   it("reinstalls an executable that fails --version despite a matching recorded digest", () => {
     const fixture = createFixture();
     expect(fixture.install().status).toBe(0);
@@ -372,6 +396,24 @@ describe.skipIf(posixShellRunner === null)("WSL runtime install script (executed
       `set -eu\nfind ${sh(fixture.runtimeParent)} -mindepth 1 -maxdepth 1 -type d`,
     );
     expect(leftovers.stdout.trim()).toBe("");
+  });
+
+  it("rejects a WSL archive without its Prowl engine", () => {
+    const fixture = createFixture();
+    const archive = `${fixture.work}/missing-prowl.tar.gz`;
+    const built = runShell(
+      [
+        "set -eu",
+        `rm ${sh(`${fixture.work}/stage/hyakki-0.0.0-linux-x64/prowl-engine/hyakki-prowl-engine`)}`,
+        `tar -czf ${sh(archive)} -C ${sh(`${fixture.work}/stage`)} hyakki-0.0.0-linux-x64`,
+        `sha256sum ${sh(archive)} | cut -d ' ' -f 1`,
+      ].join("\n"),
+    );
+    expect(built.status, built.stderr).toBe(0);
+    const failed = fixture.install(archive, built.stdout.trim());
+    expect(failed.status).not.toBe(0);
+    expect(failed.stderr).toContain("does not contain an executable Prowl engine");
+    expect(parseWslRuntimeRoot(failed.stdout)).toBeNull();
   });
 
   it("refuses an archive whose bytes do not match the digest recorded for it", () => {

@@ -1,5 +1,12 @@
 import { assert, describe, it } from "@effect/vitest";
-import { RunId, ThreadId, type OrchestrationV2DomainEvent } from "@hyakki/contracts";
+import {
+  ProviderInstanceId,
+  ProjectId,
+  RunId,
+  ThreadId,
+  type OrchestrationV2ServerCommand,
+  type OrchestrationV2DomainEvent,
+} from "@hyakki/contracts";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -9,12 +16,115 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as Scheduler from "../scheduling/Scheduler.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
 import { limitRecoveryCommand } from "./UsageLimitRecoveryWorker.ts";
+
+it.effect("dispatches a Yokai backup when its latest run reaches a usage limit", () =>
+  Effect.gen(function* () {
+    const commands = yield* Queue.unbounded<OrchestrationV2ServerCommand>();
+    const threadId = ThreadId.make("yokai-thread");
+    const projectId = ProjectId.make("yokai-project");
+    const runId = RunId.make("limited-run");
+    const primary = { instanceId: ProviderInstanceId.make("primary"), model: "first" };
+    const backup = { instanceId: ProviderInstanceId.make("backup"), model: "second" };
+    const restricted = { instanceId: ProviderInstanceId.make("restricted"), model: "restricted" };
+    const exhausted = { instanceId: ProviderInstanceId.make("exhausted"), model: "exhausted" };
+    const layer = UsageLimitRecoveryWorker.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          Scheduler.layer,
+          Layer.mock(ProjectionStore.ProjectionStoreV2)({
+            getLimitRecoveryCandidates: () => Effect.succeed([]),
+            getLimitRecoveryWakeAt: () => Effect.succeed(null),
+            getThreadShell: () =>
+              Effect.succeed({
+                id: threadId,
+                projectId,
+                status: "failed",
+                lastErrorClass: "usage_limit",
+                latestRunId: runId,
+                activeRunId: null,
+                archivedAt: null,
+                settledOverride: null,
+                pendingRuntimeRequest: null,
+              } as never),
+            getThreadRecords: () =>
+              Effect.succeed({
+                runs: [{ id: runId, status: "failed", modelSelection: primary }],
+              } as never),
+          }),
+          Layer.mock(ThreadManagement.ThreadManagementService)({
+            dispatch: (command) => Queue.offer(commands, command).pipe(Effect.as({} as never)),
+          }),
+          Layer.mock(Orchestrator.OrchestratorV2)({ streamDomainEvents: Stream.never }),
+          Layer.mock(ProviderRegistry.ProviderRegistry)({
+            streamChanges: Stream.never,
+            getProviders: Effect.succeed([
+              {
+                instanceId: restricted.instanceId,
+                enabled: true,
+                installed: true,
+                status: "ready",
+                auth: { status: "authenticated" },
+              },
+              {
+                instanceId: exhausted.instanceId,
+                enabled: true,
+                installed: true,
+                status: "ready",
+                auth: { status: "authenticated" },
+                usageLimits: { windows: [{ id: "cap", usedPercent: 100 }] },
+              },
+              {
+                instanceId: backup.instanceId,
+                enabled: true,
+                installed: true,
+                status: "ready",
+                auth: { status: "authenticated" },
+              },
+            ] as never),
+          }),
+          Layer.mock(ServerSettings.ServerSettingsService)({
+            getSettings: Effect.succeed({
+              autoResumeLimitedThreads: false,
+              snoozeLimitedThreads: false,
+              providerInstances: {
+                [backup.instanceId]: { driver: "codex", enabled: true, config: {} },
+                [restricted.instanceId]: { driver: "codex", enabled: true, config: {} },
+                [exhausted.instanceId]: { driver: "codex", enabled: true, config: {} },
+              },
+              projectSettingsOverrides: {
+                [projectId]: { providerInstances: { [restricted.instanceId]: { enabled: false } } },
+              },
+              yokais: [
+                {
+                  threadId,
+                  projectId,
+                  backupModels: { automatic: true, order: [restricted, exhausted, backup] },
+                },
+              ],
+            } as never),
+            streamChanges: Stream.never,
+          }),
+        ),
+      ),
+    );
+    yield* Effect.gen(function* () {
+      const command = yield* Queue.take(commands);
+      assert.equal(command.type, "message.dispatch");
+      if (command.type === "message.dispatch") {
+        assert.equal(command.manualContinuationOfRunId, runId);
+        assert.deepStrictEqual(command.modelSelection, backup);
+        assert.isTrue(command.automaticYokaiContinuation);
+      }
+    }).pipe(Effect.provide(layer));
+  }),
+);
 
 it.effect("idle sweeps skip SQL until the next wake time or a relevant event", () =>
   Effect.gen(function* () {
@@ -39,6 +149,7 @@ it.effect("idle sweeps skip SQL until the next wake time or a relevant event", (
               ),
           }),
           Layer.mock(ThreadManagement.ThreadManagementService)({}),
+          Layer.mock(ProviderRegistry.ProviderRegistry)({ streamChanges: Stream.never }),
           Layer.mock(Orchestrator.OrchestratorV2)({
             streamDomainEvents: Stream.fromQueue(events),
           }),

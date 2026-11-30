@@ -94,6 +94,7 @@ export interface CreateThreadInput extends CommandMetadata {
   readonly threadId: ThreadId;
   readonly projectId: ProjectId;
   readonly title: string;
+  readonly titleRenamed?: boolean;
   readonly modelSelection: ModelSelection;
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
@@ -149,6 +150,7 @@ export interface VisitThreadInput extends ThreadCommandInput {
 export type MarkThreadUnreadInput = ThreadCommandInput;
 
 export interface UpdateThreadMetadataInput extends ThreadCommandInput {
+  readonly expectedYokaiId?: string;
   readonly limitRecovery?: import("@hyakki/contracts").OrchestrationV2LimitRecoveryUpdate | null;
   readonly title?: string;
   readonly modelSelection?: ModelSelection;
@@ -160,6 +162,7 @@ export interface UpdateThreadMetadataInput extends ThreadCommandInput {
 }
 
 export interface SetThreadRuntimeModeInput extends ThreadCommandInput {
+  readonly expectedYokaiId?: string;
   readonly runtimeMode: RuntimeMode;
 }
 
@@ -509,6 +512,7 @@ export const createThread = Effect.fn("EnvironmentCommands.createThread")(functi
     threadId: input.threadId,
     projectId: input.projectId,
     title: input.title,
+    ...(input.titleRenamed === undefined ? {} : { titleRenamed: input.titleRenamed }),
     modelSelection: input.modelSelection,
     runtimeMode: input.runtimeMode,
     interactionMode: input.interactionMode,
@@ -747,6 +751,7 @@ export const updateThreadMetadata = Effect.fn("EnvironmentCommands.updateThreadM
         commandId: result === null ? commandId : CommandId.make(`${commandId}:model-selection`),
         threadId: input.threadId,
         modelSelection: input.modelSelection,
+        ...(input.expectedYokaiId === undefined ? {} : { expectedYokaiId: input.expectedYokaiId }),
       });
     }
     return result ?? { sequence: 0 };
@@ -760,6 +765,7 @@ export const setThreadRuntimeMode = Effect.fn("EnvironmentCommands.setThreadRunt
       commandId: yield* allocateCommandId(input),
       threadId: input.threadId,
       runtimeMode: input.runtimeMode,
+      ...(input.expectedYokaiId === undefined ? {} : { expectedYokaiId: input.expectedYokaiId }),
     });
   },
 );

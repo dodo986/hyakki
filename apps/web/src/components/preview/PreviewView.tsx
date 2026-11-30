@@ -13,6 +13,7 @@ import {
   AuthOrchestrationOperateScope,
   DEFAULT_BROWSER_PROFILE_ID,
   INCOGNITO_BROWSER_PROFILE_ID,
+  isYokaiBrowserProfileId,
   FILL_PREVIEW_VIEWPORT,
   type PreviewAnnotationPayload,
   type ScopedThreadRef,
@@ -131,6 +132,7 @@ function previewProfileName(
   profileId: string,
   resolve: MessageResolver,
 ): string {
+  if (isYokaiBrowserProfileId(profileId)) return resolve(msg("Yokai browser"));
   return (
     profiles.find((profile) => profile.id === profileId)?.name ?? resolve(msg("Removed profile"))
   );

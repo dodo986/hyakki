@@ -4497,6 +4497,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         }
       }
       const instructions = [
+        turnInput.yokaiInstructions,
         buildRuntimeInstructions({
           agentFeedback: mcpAvailable ? (turnInput.agentFeedback ?? "off") : "off",
           harness: "OpenCode",
@@ -4857,7 +4858,12 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       }
       const skills = yield* skillsMentioned(location, text);
       const files = yield* promptFiles(turnInput.message.attachments);
-      const messageText = turnInput.resume ? "" : yield* promptText(turnInput);
+      const originalMessageText = turnInput.resume ? "" : yield* promptText(turnInput);
+      const memory = turnInput.resume
+        ? undefined
+        : ProviderAdapter.yokaiMemoryContext(turnInput.appContext, turnInput.message.text);
+      const messageText =
+        memory === undefined ? originalMessageText : `${memory}\n\n${originalMessageText}`;
       if (!sending()) return;
       return yield* client.session
         .prompt({

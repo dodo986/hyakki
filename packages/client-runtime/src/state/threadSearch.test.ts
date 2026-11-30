@@ -159,6 +159,31 @@ it("asks environments that omit older settled threads for their rows, with the c
   registry.dispose();
 });
 
+it("sends a separate conversation filter only to environments that support it", () => {
+  const inputs: Array<readonly [EnvironmentId, OrchestrationV2SearchThreadsInput]> = [];
+  const search = createThreadSearchResultsAtomFamily<Error>({
+    getSearchAtom: (environmentId, input) => {
+      inputs.push([environmentId, input]);
+      return Atom.make(AsyncResult.success({ matches: [] }));
+    },
+    labelPrefix: "test:filtered-thread-search",
+  });
+  const registry = AtomRegistry.make();
+  const threadId = ThreadId.make("yokai");
+  registry.get(
+    search.results(
+      makeThreadSearchKey([envA, envB], "lantern", {
+        threadIdsByEnvironment: { [envA]: [threadId] },
+      }),
+    ),
+  );
+  expect(inputs).toEqual([
+    [envA, { query: "lantern", threadIds: [threadId] }],
+    [envB, { query: "lantern" }],
+  ]);
+  registry.dispose();
+});
+
 it("keeps the previous results visible only while a refined or widened query is pending", () => {
   const previous = {
     query: "websock",

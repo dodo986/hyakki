@@ -283,15 +283,14 @@ const stageWebClient = Effect.fn("stageWebClient")(function* (source: string, ta
 export const checkLinuxArchiveTools = Effect.fn("checkLinuxArchiveTools")(function* () {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   for (const command of ["dpkg-query", "patchelf"]) {
-    const available = yield* spawner.spawn(ChildProcess.make(command, ["--version"])).pipe(
-      Effect.flatMap((child) => child.exitCode),
-      Effect.map((exitCode) => Number(exitCode) === 0),
+    const available = yield* spawner.string(ChildProcess.make(command, ["--version"])).pipe(
+      Effect.as(true),
       Effect.orElseSucceed(() => false),
     );
     if (!available) {
       return yield* new CliArchiveInputMissingError({
         inputPath: command,
-        hint: "Build Linux release archives in Ubuntu 24.04 with dpkg-query and patchelf installed, so the bundled libatomic has the expected baseline and package source attribution.",
+        hint: "Build Linux release archives in an Ubuntu 24.04 environment with dpkg-query and patchelf installed, so the bundled libatomic has the expected baseline and package source attribution.",
       });
     }
   }

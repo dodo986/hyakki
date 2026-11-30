@@ -629,7 +629,7 @@ it.each([
     expect(state.run).not.toHaveBeenCalled();
     expect(state.readPreparedConnection).toHaveBeenCalledWith(environmentId);
     expect(state.openExternal).not.toHaveBeenCalled();
-    const discovery = `${window.location.origin}/.well-known/hyakki/environment`;
+    const discovery = `${window.location.origin}/.well-known/t3/environment`;
     expect(fetch.mock.calls.filter(([url]) => String(url) !== discovery)).toEqual([]);
   },
 );
@@ -663,11 +663,11 @@ it("checks an alternate public HTTPS callback without sending auth, then opens G
   await expect.element(dialog.getByRole("button", { name: "Finish connection" })).toBeVisible();
   await expect.element(dialog.getByRole("alert")).not.toBeInTheDocument();
   expect(state.openExternal).toHaveBeenCalledExactlyOnceWith(consent);
-  const discovery = `${window.location.origin}/.well-known/hyakki/environment`;
+  const discovery = `${window.location.origin}/.well-known/t3/environment`;
   const probes = fetch.mock.calls.filter(([url]) => String(url) !== discovery);
   expect(probes).toHaveLength(2);
   for (const [url, init] of probes) {
-    expect(String(url)).toBe(`${remoteOrigin}/.well-known/hyakki/environment`);
+    expect(String(url)).toBe(`${remoteOrigin}/.well-known/t3/environment`);
     expect(init).toMatchObject({
       method: "GET",
       credentials: "omit",
@@ -757,7 +757,7 @@ it.each([
     await expect.element(dialog.getByRole("button", { name: "Save client" })).toBeDisabled();
     expect(state.run).not.toHaveBeenCalled();
     expect(state.openExternal).not.toHaveBeenCalled();
-    const discovery = `${window.location.origin}/.well-known/hyakki/environment`;
+    const discovery = `${window.location.origin}/.well-known/t3/environment`;
     expect(fetch.mock.calls.filter(([url]) => String(url) !== discovery)).toEqual([]);
   },
 );

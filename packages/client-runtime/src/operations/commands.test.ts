@@ -50,6 +50,8 @@ import {
   revertThreadCheckpoint,
   resumeThreadQueue,
   startThreadTurn,
+  updateThreadMetadata,
+  setThreadRuntimeMode,
 } from "./commands.ts";
 
 const layerTestRandom = Layer.succeed(
@@ -148,6 +150,42 @@ const makeSupervisor = Effect.fn("TestEnvironmentCommands.makeSupervisor")(funct
 });
 
 describe("V2 environment commands", () => {
+  it.effect("passes the Yokai owner guard to model and runtime-mode commands", () =>
+    Effect.gen(function* () {
+      const commands: OrchestrationV2Command[] = [];
+      const supervisor = yield* makeSupervisor({ commands, projects: [] });
+      const threadId = ThreadId.make("thread-1");
+      const modelSelection = { instanceId: ProviderInstanceId.make("provider"), model: "model" };
+      yield* updateThreadMetadata({
+        commandId: CommandId.make("model"),
+        threadId,
+        modelSelection,
+        expectedYokaiId: "kappa",
+      }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
+      yield* setThreadRuntimeMode({
+        commandId: CommandId.make("mode"),
+        threadId,
+        runtimeMode: "full-access",
+        expectedYokaiId: "kappa",
+      }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
+      expect(commands).toEqual([
+        {
+          type: "thread.model-selection.set",
+          commandId: "model",
+          threadId,
+          modelSelection,
+          expectedYokaiId: "kappa",
+        },
+        {
+          type: "thread.runtime-mode.set",
+          commandId: "mode",
+          threadId,
+          runtimeMode: "full-access",
+          expectedYokaiId: "kappa",
+        },
+      ]);
+    }).pipe(Effect.provide(layerTestRandom)),
+  );
   it.effect("distinguishes sending a selected queued message from resuming queue order", () =>
     Effect.gen(function* () {
       const commands: OrchestrationV2Command[] = [];

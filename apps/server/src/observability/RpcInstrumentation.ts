@@ -114,8 +114,10 @@ const RPC_AGGREGATES = {
   [WS_METHODS.workflowsAbout]: "workflows",
   [WS_METHODS.workflowsAnswer]: "workflows",
   [WS_METHODS.workflowsResume]: "workflows",
+  [WS_METHODS.workflowsStart]: "workflows",
   [WS_METHODS.workflowsCancel]: "workflows",
   [WS_METHODS.workflowsGetDefinition]: "workflows",
+  [WS_METHODS.workflowsGetHook]: "workflows",
   [WS_METHODS.workflowsSaveDefinition]: "workflows",
   [WS_METHODS.workflowsDeleteDefinition]: "workflows",
   [WS_METHODS.scheduledTasksSubscribe]: "scheduledTasks",
@@ -275,6 +277,19 @@ const RPC_AGGREGATES = {
   [WS_METHODS.subscribeServerConfig]: "server",
   [WS_METHODS.subscribeServerLifecycle]: "server",
   [WS_METHODS.subscribeAuthAccess]: "auth",
+  [WS_METHODS.yokaiOniTeams]: "yokai",
+  [WS_METHODS.yokaiOniConnect]: "yokai",
+  [WS_METHODS.yokaiOniMessages]: "yokai",
+  [WS_METHODS.yokaiOniDisconnect]: "yokai",
+  [WS_METHODS.yokaiListMemories]: "yokai",
+  [WS_METHODS.yokaiListFiles]: "yokai",
+  [WS_METHODS.yokaiComputerControl]: "yokai",
+  [WS_METHODS.yokaiUsage]: "yokai",
+  [WS_METHODS.yokaiListTables]: "yokai",
+  [WS_METHODS.yokaiPreviewTable]: "yokai",
+  [WS_METHODS.yokaiRemoveTable]: "yokai",
+  [WS_METHODS.yokaiPutMemory]: "yokai",
+  [WS_METHODS.yokaiRemoveMemory]: "yokai",
 } as const satisfies Readonly<Record<WsRpcMethod, string>>;
 
 const RPC_SPAN_PREFIX = "ws.rpc";
@@ -284,6 +299,10 @@ const DEFAULT_RPC_SPAN_ATTRIBUTES = {
 } as const;
 const RPC_METHODS_WITH_TRACING_DISABLED: ReadonlySet<string> = new Set([
   WS_METHODS.serverManageLocalVault,
+  WS_METHODS.yokaiOniConnect,
+  WS_METHODS.yokaiOniMessages,
+  WS_METHODS.yokaiComputerControl,
+  WS_METHODS.workflowsGetHook,
   WS_METHODS.secretsAnswerRequest,
   WS_METHODS.serverGetTraceDiagnostics,
   WS_METHODS.serverGetProcessDiagnostics,

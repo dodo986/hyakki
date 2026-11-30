@@ -1,4 +1,5 @@
 import { thrownErrorMessage } from "@hyakki/client-runtime/errors";
+import { excludeYokaisFromHistory, yokaiThreadKey } from "./sidebar/yokaiHistory";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { m } from "../i18n/messages";
 import { attachSidebarTree } from "../lib/sidebarTree";
@@ -258,7 +259,11 @@ import {
   useComboboxFilter,
 } from "./ui/combobox";
 import { SidebarContent, SidebarGroup, useSidebar } from "./ui/sidebar";
-import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
+import {
+  SidebarChromeFooter,
+  SidebarChromeHeader,
+  SidebarYokaisLink,
+} from "./sidebar/SidebarChrome";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { TooltipScrollDismissArea } from "./ui/tooltip";
 import {
@@ -512,7 +517,10 @@ function useSidebarThreads(input: {
     partition;
   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
   const olderSettledShelf = useOlderSettledShelf({
-    scopes: olderSettledScopes([...serverConfigs.keys()], scopedProjectKeys),
+    scopes: excludeYokaisFromHistory(
+      olderSettledScopes([...serverConfigs.keys()], scopedProjectKeys),
+      serverConfigs,
+    ),
     expanded: settledShelfExpanded,
     visibleCount: settledVisibleCount,
   });
@@ -1128,15 +1136,28 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ),
         );
   const threads = useQuietThreadShells();
+  const yokaiThreadKeys = new Set(
+    [...serverConfigs].flatMap(([environmentId, config]) =>
+      config.settings.yokais.flatMap((profile) =>
+        profile.threadId ? [yokaiThreadKey(environmentId, profile.threadId)] : [],
+      ),
+    ),
+  );
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
   const listedThreads =
     promotingDraftThreadKeys.length === 0
-      ? threads
-      : threads.map((thread) =>
-          promotingDraftThreadKeys.includes(threadShellKey(thread))
-            ? asLaunchingThread(thread)
-            : thread,
-        );
+      ? threads.filter(
+          (thread) => !yokaiThreadKeys.has(yokaiThreadKey(thread.environmentId, thread.id)),
+        )
+      : threads
+          .map((thread) =>
+            promotingDraftThreadKeys.includes(threadShellKey(thread))
+              ? asLaunchingThread(thread)
+              : thread,
+          )
+          .filter(
+            (thread) => !yokaiThreadKeys.has(yokaiThreadKey(thread.environmentId, thread.id)),
+          );
   const routeRowThreadKey =
     routeThreadRef === null
       ? null
@@ -3340,6 +3361,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               activeSearchResultIndex={activeSearchResultIndex}
               onClearSearch={clearThreadSearch}
             />
+            <SidebarYokaisLink />
           </SidebarGroup>
         }
       >

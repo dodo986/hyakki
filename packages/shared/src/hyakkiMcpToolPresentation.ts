@@ -6,6 +6,10 @@ export interface HyakkiMcpToolPresentation {
 }
 
 export type HyakkiMcpToolSummaryAction =
+  | "yokai-memory-read"
+  | "yokai-memory-write"
+  | "yokai-table-read"
+  | "yokai-table-write"
   | "capabilities"
   | "delegate"
   | "task-status"
@@ -112,6 +116,15 @@ function tool(
 const HYAKKI_MCP_SERVER_ALIASES = new Set(["hyakki", "hyakki-direct", "hyakki_direct"]);
 
 const HYAKKI_MCP_TOOLS: Readonly<Record<string, HyakkiMcpToolDefinition>> = {
+  yokai_list_memories: tool(["Read", "Reading", "Read", "Yokai memories"], "yokai-memory-read"),
+  yokai_save_memory: tool(["Save", "Saving", "Saved", "a Yokai memory"], "yokai-memory-write"),
+  yokai_forget_memory: tool(
+    ["Remove", "Removing", "Removed", "a Yokai memory"],
+    "yokai-memory-write",
+  ),
+  yokai_list_tables: tool(["List", "Listing", "Listed", "Yokai tables"], "yokai-table-read"),
+  yokai_query_table: tool(["Read", "Reading", "Read", "Yokai tables"], "yokai-table-read"),
+  yokai_write_table: tool(["Update", "Updating", "Updated", "Yokai tables"], "yokai-table-write"),
   link_pull_request: tool(
     ["Link", "Linking", "Linked", "a pull request"],
     "link-pr",

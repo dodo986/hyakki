@@ -869,6 +869,25 @@ describe("PiAdapterV2", () => {
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
+  it.effect("passes Yokai memories as external context with the prompt", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      const { runtime } = yield* openRuntime(fake);
+      const thread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      yield* startTurn(runtime, thread, "default", [], "Hello pi", undefined, 1, THREAD_ID, false, [
+        { key: "yokai_memories", text: '["Prefers citations."]' },
+      ]);
+      const request = yield* fake.takeRequest("prompt");
+      assert.equal(
+        request.message,
+        '<external_yokai_memories>["Prefers citations."]</external_yokai_memories>\n\nHello pi',
+      );
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
   it.effect(
     "replaces keyed extension statuses while idle without producing conversation items",
     () =>

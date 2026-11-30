@@ -83,6 +83,7 @@ import {
   PI_FILE_CHANGE_TOOLS,
   PI_HYAKKI_SERVICE_TIER_COMMAND,
   PI_HYAKKI_PROWL_RUN_COMMAND,
+  PI_HYAKKI_YOKAI_INSTRUCTIONS_COMMAND,
 } from "./mcpExtensionSource.ts";
 import { PI_STANDARD_SERVICE_TIER } from "./modelCapabilities.ts";
 
@@ -718,6 +719,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
       // Pi reloads extensions (resetting the tier) on paths the adapter cannot see, so a chosen tier
       // is resent every turn; Standard sends a clear only when an earlier tier may still be set.
       let serviceTierMayBeSet = false;
+      let yokaiInstructionsApplied = "";
       let appliedSessionName: string | null = null;
       const outOfTurnExtensionErrors: Array<PiRpcRecord> = [];
       let lastKnownLeaf: string | null = null;
@@ -3596,6 +3598,21 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               turnInput.message.createdBy === "agent" &&
               turnInput.message.creationSource === "provider";
             if (!continuation) yield* applySelection(turnInput.modelSelection);
+            const yokaiInstructions = turnInput.yokaiInstructions ?? "";
+            if (!continuation && yokaiInstructions !== yokaiInstructionsApplied) {
+              const encoded = Buffer.from(yokaiInstructions, "utf8").toString("base64");
+              const result = yield* request({
+                type: "prompt",
+                message: `/${PI_HYAKKI_YOKAI_INSTRUCTIONS_COMMAND} ${encoded}`.trimEnd(),
+              });
+              const disposition = recordString(result, "disposition");
+              if (disposition !== undefined && disposition !== "handled") {
+                return yield* protocolError(
+                  "Hyakki's Pi extension did not apply the Yokai instructions",
+                );
+              }
+              yokaiInstructionsApplied = yokaiInstructions;
+            }
             if (turnInput.appThread.title !== appliedSessionName) {
               yield* request({
                 type: "set_session_name",
@@ -3616,6 +3633,10 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               !continuation && compactCommand === null
                 ? yield* resolvePromptPayload(turnInput.message.text, turnInput.message.attachments)
                 : null;
+            const memory = ProviderAdapter.yokaiMemoryContext(
+              turnInput.appContext,
+              turnInput.message.text,
+            );
             const startedAt = yield* DateTime.now;
             const syntheticNativeTurnId = `${state.providerThread.id}:attempt:${turnInput.attemptId}`;
             const providerTurn: OrchestrationV2ProviderTurn = {
@@ -3703,7 +3724,8 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                     kind: "turn_start",
                     record: {
                       type: "prompt",
-                      message: payload.message,
+                      message:
+                        memory === undefined ? payload.message : `${memory}\n\n${payload.message}`,
                       streamingBehavior: "steer",
                       ...(payload.images.length === 0 ? {} : { images: payload.images }),
                     },

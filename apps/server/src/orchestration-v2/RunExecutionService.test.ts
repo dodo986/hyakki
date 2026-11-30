@@ -4,6 +4,7 @@ import {
   ChatAttachmentId,
   ChatFileAttachment,
   CommandId,
+  DEFAULT_SERVER_SETTINGS,
   MessageId,
   NodeId,
   type OrchestrationV2AppThread,
@@ -20,6 +21,7 @@ import {
   type OrchestrationV2Subagent,
   type OrchestrationV2TurnItem,
   ProviderDriverKind,
+  ProjectId,
   ProviderInstanceId,
   ProviderSessionId,
   ProviderThreadId,
@@ -50,9 +52,11 @@ import { SqlError, classifySqliteError } from "effect/sql/SqlError";
 
 import { toPersistenceSqlError } from "../persistence/Errors.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as YokaiMemoryService from "../yokai/YokaiMemoryService.ts";
 import * as CheckpointService from "./CheckpointService.ts";
 import type { PendingOrchestrationEffectV2 } from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
+
 import * as IdAllocator from "@hyakki/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@hyakki/provider-core/server/ProviderAdapter";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -65,6 +69,112 @@ import * as RunExecutionService from "./RunExecutionService.ts";
 import * as RunFinalizationService from "./RunFinalizationService.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
+
+it("resolves Yokai instructions only for the linked conversation", () => {
+  const threadId = ThreadId.make("thread:yokai");
+  const settings = {
+    ...DEFAULT_SERVER_SETTINGS,
+    yokais: [
+      {
+        id: "kappa",
+        name: "Kappa",
+        role: "Researcher",
+        description: "",
+        instructions: "Cite sources.",
+        projectId: ProjectId.make("project"),
+        threadId,
+        modelSelection: null,
+      },
+    ],
+  };
+  assert.equal(
+    RunExecutionService.yokaiInstructionsForThread(settings, threadId),
+    "Name: Kappa\n\nRole: Researcher\n\nCite sources.",
+  );
+  assert.isUndefined(
+    RunExecutionService.yokaiInstructionsForThread(settings, ThreadId.make("thread:other")),
+  );
+});
+
+it("does not choose instructions when multiple Yokais claim a conversation", () => {
+  const threadId = ThreadId.make("thread:ambiguous-yokai");
+  const profile = {
+    id: "one",
+    name: "Kappa",
+    role: "",
+    description: "",
+    instructions: "Private",
+    projectId: ProjectId.make("project"),
+    threadId,
+    modelSelection: null,
+  };
+  const settings = {
+    ...DEFAULT_SERVER_SETTINGS,
+    yokais: [profile, { ...profile, id: "two", name: "Tengu" }],
+  };
+  assert.isUndefined(RunExecutionService.yokaiInstructionsForThread(settings, threadId));
+});
+
+it("includes only the linked Yokai's assigned skills in its instructions", () => {
+  const threadId = ThreadId.make("thread:skills");
+  const settings = {
+    ...DEFAULT_SERVER_SETTINGS,
+    yokais: [
+      {
+        id: "kappa",
+        name: "Kappa",
+        role: "",
+        description: "",
+        instructions: "",
+        projectId: ProjectId.make("project"),
+        threadId,
+        modelSelection: null,
+        skills: [
+          {
+            name: "research",
+            description: "Find sources",
+            path: "/workspace/.agents/skills/research/SKILL.md",
+          },
+        ],
+      },
+    ],
+  };
+  const instructions = RunExecutionService.yokaiInstructionsForThread(settings, threadId);
+  assert.include(
+    instructions,
+    '"research": "Find sources" ("/workspace/.agents/skills/research/SKILL.md")',
+  );
+  assert.isUndefined(
+    RunExecutionService.yokaiInstructionsForThread(settings, ThreadId.make("thread:other")),
+  );
+});
+
+it("keeps a Yokai's system prompt separate from its instructions in saved settings", () => {
+  const threadId = ThreadId.make("thread:system-prompt");
+  const settings = {
+    ...DEFAULT_SERVER_SETTINGS,
+    yokais: [
+      {
+        id: "one",
+        name: "Kappa",
+        role: "",
+        description: "",
+        systemPrompt: "You are a research assistant.",
+        instructions: "Cite sources.",
+        projectId: ProjectId.make("project"),
+        threadId,
+        modelSelection: null,
+      },
+    ],
+  };
+  assert.equal(
+    RunExecutionService.yokaiInstructionsForThread(settings, threadId),
+    "Name: Kappa\n\nYou are a research assistant.\n\nCite sources.",
+  );
+  assert.isUndefined(
+    RunExecutionService.yokaiInstructionsForThread(settings, ThreadId.make("thread:other")),
+  );
+});
 
 const mockEventSink = (implementation: Partial<EventSink.EventSinkV2["Service"]>) =>
   Layer.mock(EventSink.EventSinkV2)({
@@ -1007,6 +1117,147 @@ it.effect("passes the thread's MCP app context to the provider under a safe key"
       ),
     ),
   ),
+);
+
+it.effect.each([true, false])(
+  "passes Yokai memories to the provider only when enabled (%s)",
+  (memoryEnabled) =>
+    Effect.gen(function* () {
+      const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
+      const started = yield* Deferred.make<ProviderAdapter.ProviderAdapterV2TurnInput>();
+      const threadId = ThreadId.make("thread:run-execution-app-context");
+      const providerInstanceId = ProviderInstanceId.make("codex");
+      const attemptId = RunAttemptId.make("attempt:run-execution-app-context");
+      const session = {
+        events: Stream.never,
+        startTurn: (input: ProviderAdapter.ProviderAdapterV2TurnInput) =>
+          Deferred.succeed(started, input),
+      } as unknown as ProviderAdapter.ProviderAdapterV2SessionRuntime;
+
+      yield* runExecution.startRootRun({
+        commandId: CommandId.make("command:run-execution-app-context"),
+        appThread: rootAppThread(threadId),
+        providerSessionId: ProviderSessionId.make("session:run-execution-app-context"),
+        session,
+        run: {
+          id: RunId.make("run:run-execution-app-context"),
+          threadId,
+          ordinal: 1,
+          providerInstanceId,
+        } as OrchestrationV2Run,
+        rootNode: {
+          id: NodeId.make("node:run-execution-app-context"),
+        } as OrchestrationV2ExecutionNode,
+        checkpointScope: {
+          id: CheckpointScopeId.make("checkpoint-scope:run-execution-app-context"),
+        } as OrchestrationV2CheckpointScope,
+        providerThread: {
+          id: ProviderThreadId.make("provider-thread:run-execution-app-context"),
+          driver,
+        } as OrchestrationV2ProviderThread,
+        attempt: { id: attemptId, providerTurnId: null } as OrchestrationV2RunAttempt,
+        attemptId,
+        providerTurnOrdinal: 1,
+        message: {
+          messageId: MessageId.make("message:run-execution-app-context"),
+          text: "What is on my list?",
+          attachments: [],
+          createdBy: "user",
+          creationSource: "web",
+        },
+        modelSelection: { instanceId: providerInstanceId, model: "gpt-5.4" },
+        runtimePolicy: {
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          cwd: process.cwd(),
+        },
+      });
+
+      const input = yield* Deferred.await(started);
+      assert.deepEqual(input.appContext, [
+        {
+          key: "mcp_app_turn-item_provider_codex_native-item_call-1",
+          text: "2 overdue",
+          updatedAt: "2026-11-23T14:02:17.000Z",
+        },
+        ...(memoryEnabled ? [{ key: "yokai_memories", text: '["Prefers citations."]' }] : []),
+      ]);
+      assert.include(input.yokaiInstructions, "Name: Kappa\n\nRole: Researcher");
+      assert.include(input.yokaiInstructions, "Work carefully.\n\nCite sources.");
+      assert.include(
+        input.yokaiInstructions,
+        '"research": "Find sources" ("/skills/research/SKILL.md")',
+      );
+    }).pipe(
+      Effect.provide(
+        RunExecutionService.layer.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              PreviewAgentActivity.layer,
+              Layer.mock(McpAppModelContext.McpAppModelContext)({
+                forThread: () =>
+                  Effect.succeed([
+                    {
+                      itemId: "turn-item:provider:codex:native-item:call-1",
+                      server: "my tools>",
+                      tool: "list",
+                      text: "2 overdue",
+                      updatedAt: "2026-11-23T14:02:17.000Z",
+                    },
+                  ]),
+              }),
+              Layer.mock(CheckpointService.CheckpointServiceV2)({
+                captureBaseline: () => Effect.void,
+              }),
+              layerTurnItemPositionsTest,
+              mockEventSink({}),
+              IdAllocator.layer,
+              ThreadCommandExecutor.layer,
+              Layer.mock(ProviderEventIngestor.ProviderEventIngestorV2)({
+                ingestNormalized: () => Effect.succeed([]),
+              }),
+              ServerSettings.layerTest({
+                yokais: [
+                  {
+                    id: "kappa",
+                    name: "Kappa",
+                    role: "Researcher",
+                    description: "",
+                    systemPrompt: "Work carefully.",
+                    instructions: "Cite sources.",
+                    skills: [
+                      {
+                        name: "research",
+                        description: "Find sources",
+                        path: "/skills/research/SKILL.md",
+                      },
+                    ],
+                    memoryEnabled,
+                    projectId: ProjectId.make("project"),
+                    threadId: ThreadId.make("thread:run-execution-app-context"),
+                    modelSelection: null,
+                  },
+                ],
+              }),
+              Layer.mock(YokaiMemoryService.YokaiMemoryService)({
+                list: (id) => {
+                  assert.isTrue(memoryEnabled);
+                  assert.equal(id, "kappa");
+                  return Effect.succeed([
+                    {
+                      id: "one",
+                      content: "Prefers citations.",
+                      createdAt: "2026-01-01",
+                      updatedAt: "2026-01-01",
+                    },
+                  ]);
+                },
+              }),
+            ),
+          ),
+        ),
+      ),
+    ),
 );
 
 it.effect("fails the run when its ownership check cannot be read before calling the provider", () =>

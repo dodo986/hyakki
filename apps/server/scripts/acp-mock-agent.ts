@@ -2188,6 +2188,15 @@ const program = Effect.gen(function* () {
   );
 
   yield* agent.handleUnknownExtRequest((method, params) => {
+    if (method === "_test/prowl-environment") {
+      return Effect.succeed(
+        Object.fromEntries(
+          Object.entries(process.env).filter(
+            ([name]) => name.toUpperCase() === "HYAKKI_PROWL_RUN_CAPABILITY_FILE",
+          ),
+        ),
+      );
+    }
     if (method === "_test/environment") {
       return Effect.succeed({
         inherited: process.env.HYAKKI_ACP_RUNTIME_AMBIENT === "sentinel",

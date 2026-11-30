@@ -1,4 +1,10 @@
-import { ArrowLeftIcon, ArrowRightIcon, ChartNoAxesColumnIcon, SettingsIcon } from "lucide-react";
+import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  ChartNoAxesColumnIcon,
+  GhostIcon,
+  SettingsIcon,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import { T, useGT } from "gt-react";
 import { memo } from "react";
@@ -311,6 +317,26 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
     </SidebarMenu>
   );
 });
+
+export function SidebarYokaisLink() {
+  const navigate = useNavigate();
+  const { isMobile, setOpenMobile } = useSidebar();
+  return (
+    <button
+      type="button"
+      className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm font-medium text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
+      onClick={() => {
+        if (isMobile) setOpenMobile(false);
+        void navigate({ to: "/yokais" });
+      }}
+    >
+      <GhostIcon className="size-4 shrink-0 text-(--sidebar-icon-color)" />
+      <span>
+        <T>My Yokais</T>
+      </span>
+    </button>
+  );
+}
 
 export const SidebarChromeFooter = memo(function SidebarChromeFooter() {
   return (

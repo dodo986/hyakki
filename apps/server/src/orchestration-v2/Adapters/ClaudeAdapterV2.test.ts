@@ -375,6 +375,19 @@ describe("ClaudeAdapterV2 native resume history", () => {
 });
 
 describe("ClaudeAdapterV2 runtime query policy", () => {
+  it("appends Yokai instructions to the Claude system prompt", () => {
+    const options = ClaudeAdapterV2.makeClaudeQueryOptions({
+      modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+      nativeThreadId: "yokai-thread",
+      resume: false,
+      cwd: "/workspace",
+      yokaiInstructions: "Always cite primary sources.",
+    });
+    assert.include(
+      (options.systemPrompt as { append: string }).append,
+      "Always cite primary sources.",
+    );
+  });
   it.each([
     "-- --thinking-display omitted",
     "--thinking-display summarized -- --thinking-display omitted",
@@ -1002,6 +1015,12 @@ describe("ClaudeAdapterV2 Hyakki tool instructions", () => {
   it("leaves the device block out without device access or without Hyakki tools", () => {
     assert.notInclude(append({ mcp: true, deviceToolsAvailable: false }), "## Hyakki devices");
     assert.notInclude(append({ mcp: false, deviceToolsAvailable: true }), "## Hyakki devices");
+  });
+
+  it("supplies native code search guidance without MCP", () => {
+    const text = append({ mcp: false, deviceToolsAvailable: false });
+    assert.include(text, "code find");
+    assert.include(text, "code search");
   });
 
   it("gives the agent feedback line only to a session with Hyakki tools", () => {
@@ -2147,6 +2166,7 @@ const captureSdkExecutablePaths = Effect.fn("captureSdkExecutablePaths")(functio
 ) {
   const executablePaths: Array<string | undefined> = [];
   const taskToolEnvironment: Array<string | undefined> = [];
+  const hyakkiHomes: Array<string | undefined> = [];
   const adapter = yield* ClaudeAdapterV2.createClaudeAdapterV2(
     {
       instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
@@ -2168,6 +2188,7 @@ const captureSdkExecutablePaths = Effect.fn("captureSdkExecutablePaths")(functio
         Effect.sync(() => {
           executablePaths.push(input.options.pathToClaudeCodeExecutable);
           taskToolEnvironment.push(input.options.env?.CLAUDE_CODE_ENABLE_TODO_TOOLS);
+          hyakkiHomes.push(input.options.env?.HYAKKI_HOME);
           return {
             messages: Stream.never,
             offer: () => Effect.void,
@@ -2216,10 +2237,28 @@ const captureSdkExecutablePaths = Effect.fn("captureSdkExecutablePaths")(functio
       attachments: [],
     }),
   );
-  return { executablePaths, taskToolEnvironment };
+  return { executablePaths, taskToolEnvironment, hyakkiHomes };
 });
 
 describe("ClaudeAdapterV2 executable path", () => {
+  it.effect("passes the active Hyakki home to Claude", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { hyakkiHomes } = yield* captureSdkExecutablePaths("claude");
+        assert.match(hyakkiHomes[0] ?? "", /hyakki-claude-binary-path-/);
+      }),
+    ).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          ProviderInstallationGate.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
   it.effect("follows a bare claude on Windows to the npm package executable", () =>
     Effect.scoped(
       Effect.gen(function* () {

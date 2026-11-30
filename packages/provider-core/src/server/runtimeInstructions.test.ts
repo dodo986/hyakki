@@ -7,11 +7,9 @@ import {
 } from "./runtimeInstructions.ts";
 
 describe("buildRuntimeInstructions", () => {
-  it("omits code intelligence when supplied separately", () => {
-    assert.notInclude(
-      buildRuntimeInstructions({ harness: "Codex", codeIntelligence: false }),
-      "<hyakki_code>",
-    );
+  it("omits code intelligence when it is supplied separately", () => {
+    const instructions = buildRuntimeInstructions({ harness: "Codex", codeIntelligence: false });
+    assert.notInclude(instructions, "<hyakki_code>");
   });
   it("gives the exact launcher-safe command for symbol discovery", () => {
     const instructions = buildRuntimeInstructions({ harness: "Codex" });
@@ -23,9 +21,9 @@ describe("buildRuntimeInstructions", () => {
     assert.include(instructions, 'hyakki code find "symbol"');
   });
   it("supplies explicit code search scope for a shared harness", () => {
-    const harness = "OpenCode";
+    const options = { harness: "OpenCode" } as const;
     const instructions = buildRuntimeInstructions({
-      harness,
+      ...options,
       codeScope: { threadId: "thread:test", baseDir: "/tmp/hyakki test" },
     });
     assert.include(instructions, "thread:test");

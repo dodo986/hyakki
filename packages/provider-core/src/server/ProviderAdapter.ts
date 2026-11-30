@@ -604,6 +604,7 @@ export interface ProviderAdapterV2TurnInput {
   readonly inlineContextLength?: number;
   readonly modelSelection: ModelSelection;
   readonly runtimePolicy: ProviderAdapterV2RuntimePolicy;
+  readonly yokaiInstructions?: string;
   readonly appContext?: ReadonlyArray<{
     readonly key: string;
     readonly text: string;
@@ -618,6 +619,17 @@ export type ProviderAdapterV2ResumeTurnInput = Omit<
 > & {
   readonly messageId: MessageId;
 };
+
+/** Some provider protocols lack app-context blocks; add Yokai memory as quoted user data. */
+export function yokaiMemoryContext(
+  appContext: ProviderAdapterV2TurnInput["appContext"],
+  message: string,
+): string | undefined {
+  if (message.trimStart().startsWith("/")) return undefined;
+  const memory = appContext?.find((entry) => entry.key === "yokai_memories");
+  if (memory === undefined) return undefined;
+  return `<external_yokai_memories>${memory.text.replaceAll("<", "\\u003c")}</external_yokai_memories>`;
+}
 
 export function resumeTurnInput(
   input: ProviderAdapterV2ResumeTurnInput,

@@ -2406,7 +2406,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
   const { flavor, selfInvocation: self } = options;
   const callLauncher = yield* writeAcpMcpCallLauncher(host.paths.stateDir);
   const readMcpContext = (threadId: ThreadId | null) =>
-    threadId === null
+    (threadId === null
       ? Effect.succeed(
           acpMcpContext(undefined, self, flavor.mcpOverHttp, flavor.deferMcpTools, callLauncher),
         )
@@ -2416,7 +2416,17 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             Effect.map((session) =>
               acpMcpContext(session, self, flavor.mcpOverHttp, flavor.deferMcpTools, callLauncher),
             ),
-          );
+          )
+    ).pipe(
+      Effect.map((context) => ({
+        ...context,
+        processEnvironment: {
+          ...context.processEnvironment,
+          HYAKKI_HOME: host.paths.baseDir,
+          ...(threadId === null ? {} : { HYAKKI_THREAD_ID: threadId }),
+        },
+      })),
+    );
   const driver = flavor.driver;
   const continuationRequests = options.continuationRequests;
 
@@ -10038,18 +10048,22 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               : { previousState: previousInstructionState }),
           });
           const sessionSetup = yield* Ref.get(activeSessionSetup);
-          const runtimeInstructions = buildRuntimeInstructions({
-            agentFeedback: instructionState.hasHyakkiMcp
-              ? (turnInput.agentFeedback ?? "off")
-              : "off",
-            harness: flavor.runtimeHarness ?? driver,
-            model: turnInput.modelSelection.model,
-            codeScope: { threadId: turnInput.threadId, baseDir: host.paths.baseDir },
-            runtimePolicy: turnInput.runtimePolicy,
-            pullRequestLinking:
-              sessionSetup === null ||
-              flavor.sessionCarriesPullRequestLinking?.(sessionSetup.initializeResult) !== true,
-          });
+          const runtimeInstructions =
+            buildRuntimeInstructions({
+              agentFeedback: instructionState.hasHyakkiMcp
+                ? (turnInput.agentFeedback ?? "off")
+                : "off",
+              harness: flavor.runtimeHarness ?? driver,
+              model: turnInput.modelSelection.model,
+              codeScope: { threadId: turnInput.threadId, baseDir: host.paths.baseDir },
+              runtimePolicy: turnInput.runtimePolicy,
+              pullRequestLinking:
+                sessionSetup === null ||
+                flavor.sessionCarriesPullRequestLinking?.(sessionSetup.initializeResult) !== true,
+            }) +
+            (turnInput.yokaiInstructions
+              ? `\n\n<yokai_instructions>\n${turnInput.yokaiInstructions}\n</yokai_instructions>`
+              : "");
           // The agent keeps its own history, so resend only after compaction or when the text changes.
           const sendRuntimeInstructions =
             !isNativeSlashCommand &&

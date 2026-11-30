@@ -543,6 +543,53 @@ describe("MessagesTimeline work rows", () => {
 });
 
 describe("MessagesTimeline messages", () => {
+  it("shows the Yokai's name above its response", async () => {
+    await using screen = await renderTimeline(
+      [message("Hello from Kappa", { role: "assistant" }, "yokai-response")],
+      { yokaiName: "Kappa" },
+    );
+    await expect.element(screen.getByRole("heading", { name: "Kappa", exact: true })).toBeVisible();
+    await expect.element(screen.getByText("Hello from Kappa")).toBeVisible();
+    expect(
+      screen.getByRole("heading", { name: "Kappa", exact: true }).element().parentElement
+        ?.className,
+    ).toContain("bg-muted/50");
+  });
+  it("tints a Yokai response using its saved chat color", async () => {
+    await using screen = await renderTimeline(
+      [message("A tinted response", { role: "assistant" }, "tinted")],
+      { yokaiName: "Kappa", yokaiColor: "#4699fe" },
+    );
+    const heading = screen.getByRole("heading", { name: "Kappa", exact: true }).element();
+    expect(heading.parentElement?.style.backgroundColor).not.toBe("");
+  });
+  it("names only responses from the Yokai's own thread", async () => {
+    const own = {
+      ...message("Kappa response", { role: "assistant" }, "own"),
+      projectedItem: v2Item("assistant_message", {}),
+    } as Entry;
+    const other = {
+      ...message("Other response", { role: "assistant" }, "other"),
+      projectedItem: {
+        ...(v2Item("assistant_message", {}) as object),
+        sourceThreadId: ThreadId.make("other-thread"),
+      },
+    } as Entry;
+    await using screen = await renderTimeline([own, other], {
+      routeThreadKey: "environment-local:thread-1",
+      yokaiName: "Kappa",
+      yokaiColor: "#4699fe",
+    });
+    await expect.element(screen.getByRole("heading", { name: "Kappa", exact: true })).toBeVisible();
+    expect(screen.container.querySelectorAll("h3").length).toBe(2);
+    expect(
+      [...screen.container.querySelectorAll("h3")].map((heading) => heading.textContent),
+    ).toEqual(["Kappa", "Hyakki"]);
+    const headings = [...screen.container.querySelectorAll("h3")];
+    expect(headings[0]?.parentElement?.style.backgroundColor).not.toBe("");
+    expect(headings[1]?.parentElement?.style.backgroundColor).toBe("");
+    expect(headings[1]?.parentElement?.className).not.toContain("bg-muted/50");
+  });
   it("renders a vault-only mention in a sent user message, not in an assistant reply", async () => {
     const text = 'Get the latest messages using vault:"gmail"';
     await using screen = await renderTimeline([

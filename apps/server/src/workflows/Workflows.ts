@@ -171,6 +171,10 @@ export class Workflows extends Context.Service<
     >;
     /** The hook URLs of the registered workflows. */
     readonly hooks: Effect.Effect<ReadonlyArray<WorkflowHook>, WorkflowInputError>;
+    readonly rotateHook: (
+      workflow: string,
+      name: string,
+    ) => Effect.Effect<WorkflowHook, WorkflowInputError>;
     /**
      * Start the run a request to a hook asks for. Nothing, for a hook or token that is not known.
      * `deliveryId` names the delivery when its carrier vouches for one, so its retry is one run.
@@ -234,6 +238,7 @@ export const disabled = Workflows.of({
   questions: Effect.succeed([]),
   unfinished: Effect.succeed([]),
   hooks: Effect.succeed([]),
+  rotateHook: refuse,
   deliver: Effect.fn("Workflows.deliver")(function* () {
     return yield* Effect.succeed(Option.none<{ readonly runId: string }>());
   }),
@@ -284,6 +289,7 @@ export const off = Workflows.of({
   about: refuseOff,
   questions: refuseOff(),
   hooks: refuseOff(),
+  rotateHook: refuseOff,
   stored: refuseOff,
   storeSet: refuseOff,
   storeDelete: refuseOff,

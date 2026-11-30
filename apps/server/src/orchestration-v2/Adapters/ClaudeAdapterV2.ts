@@ -1744,7 +1744,6 @@ export const layerQueryRunner: Layer.Layer<
                 CLAUDE_CODE_RESUME_REASON: "user_resume",
               }
             : {}),
-          [PortScanner.AGENT_THREAD_ENV]: input.threadId,
         },
       };
       // The SDK can prepend a scope wrapper to native binaries; script entries run through node.
@@ -2577,6 +2576,7 @@ export function makeClaudeQueryOptions(input: {
   readonly supportedDialogKinds?: ClaudeQueryOptions["supportedDialogKinds"];
   readonly allowDangerouslySkipPermissions?: boolean;
   readonly appendSystemPromptFileText?: string;
+  readonly yokaiInstructions?: string;
   // Flag settings, because a user's settings.json env beats the process env in Claude Code.
   readonly toolSearchOverride?: "true";
 }): ClaudeAgentSdkQueryOptions {
@@ -2737,6 +2737,7 @@ export function makeClaudeQueryOptions(input: {
                 ? `\n${HYAKKI_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH}\n`
                 : "")),
         ...launchAppendSystemPrompt,
+        ...(input.yokaiInstructions ? [input.yokaiInstructions] : []),
       ].join("\n\n"),
     },
     ...(deviceInstructions || input.onStop !== undefined
@@ -2851,6 +2852,9 @@ export const CLAUDE_HYAKKI_MCP_TOOL_WILDCARD = "mcp__hyakki__*";
 // Keep in sync with OrchestratorToolkit Tool.Readonly annotations; ClaudeAdapterV2.test.ts checks this.
 export const CLAUDE_READ_ONLY_HYAKKI_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
   "mcp__hyakki__orchestrator_capabilities",
+  "mcp__hyakki__yokai_list_tables",
+  "mcp__hyakki__yokai_query_table",
+  "mcp__hyakki__yokai_list_memories",
   "mcp__hyakki__list_scheduled_tasks",
   "mcp__hyakki__hyakki_background_wait",
   "mcp__hyakki__hyakki_thread_list",
@@ -4085,6 +4089,9 @@ function claudeRuntimeQueryPolicyKey(policy: ClaudeRuntimeQueryPolicy): string {
     installPermissionCallback: policy.installPermissionCallback,
   });
 }
+
+const claudeYokaiQueryPolicyKey = (policy: string, instructions: string | undefined) =>
+  JSON.stringify([policy, instructions ?? null]);
 
 // Live-query reuse must include MCP pre-approvals, which can differ for the same policy key.
 export function claudeEffectiveQueryPolicyKey(
@@ -14049,10 +14056,13 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               ? {}
               : { allowedTools: queryPolicy.allowedTools }),
           });
-          const queryPolicyKey = claudeEffectiveQueryPolicyKey(
-            queryPolicy,
-            mcpOverrides,
-            turnInput.runtimePolicy.workspace,
+          const queryPolicyKey = claudeYokaiQueryPolicyKey(
+            claudeEffectiveQueryPolicyKey(
+              queryPolicy,
+              mcpOverrides,
+              turnInput.runtimePolicy.workspace,
+            ),
+            turnInput.yokaiInstructions,
           );
           const resumeSessionAt = yield* getNativeConversationHeadId(turnInput.providerThread);
           const existing = yield* Ref.get(queryContext);
@@ -14280,6 +14290,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             onStop,
             supportedDialogKinds: ["resume_return"],
             ...(appendSystemPromptFileText === undefined ? {} : { appendSystemPromptFileText }),
+            ...(turnInput.yokaiInstructions === undefined
+              ? {}
+              : { yokaiInstructions: turnInput.yokaiInstructions }),
             ...(toolSearchOverride === undefined ? {} : { toolSearchOverride }),
           });
           const resolvedTurnCwd = yield* fileSystem

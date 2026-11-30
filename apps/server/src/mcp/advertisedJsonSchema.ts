@@ -107,5 +107,9 @@ const compact = (schema: Json, optional: boolean): Json => {
  * the `null` branch of optional properties. A tagged union of objects becomes one object.
  * Decoding still uses the full schema, so each tag's own required fields still apply.
  */
-export const advertisedJsonSchema = (tool: Tool.Any) =>
-  compact(Tool.getJsonSchema(tool), false) as ReturnType<typeof Tool.getJsonSchema>;
+export const advertisedJsonSchema = (tool: Tool.Any) => {
+  const schema = compact(Tool.getJsonSchema(tool), false);
+  return { ...(Predicate.isObject(schema) ? schema : {}), type: "object" } as ReturnType<
+    typeof Tool.getJsonSchema
+  >;
+};

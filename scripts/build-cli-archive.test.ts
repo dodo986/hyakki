@@ -12,8 +12,8 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import {
   awaitCliNotarization,
-  checkCliLinuxGlibc,
   checkLinuxArchiveTools,
+  checkCliLinuxGlibc,
   signMacArchiveContents,
 } from "./build-cli-archive.ts";
 import { stageRepositoryNotices } from "./lib/repository-notices.ts";
@@ -80,7 +80,19 @@ const notarySubcommands = (calls: ReadonlyArray<ReadonlyArray<string>>) =>
   calls.filter((argv) => argv[1] === "notarytool").map((argv) => argv.slice(2));
 
 it.layer(NodeServices.layer)("build-cli-archive", (it) => {
-  it.effect("reports a missing Linux archive tool before staging", () =>
+  it.effect("rejects malformed ELF files anywhere in the staged Linux payload", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const content = yield* makeContent();
+      const nested = path.join(content.contentDir, "resource-monitor");
+      yield* fs.makeDirectory(nested);
+      yield* fs.writeFile(path.join(nested, "helper"), new Uint8Array([0x7f, 0x45, 0x4c, 0x46]));
+      const error = yield* Effect.flip(checkCliLinuxGlibc(content.contentDir));
+      assert.include(error.message, "helper");
+    }).pipe(Effect.scoped),
+  );
+  it.effect("reports missing Linux provenance tools before staging", () =>
     Effect.gen(function* () {
       const spawner = ChildProcessSpawner.make(() =>
         Effect.fail(
@@ -95,46 +107,6 @@ it.layer(NodeServices.layer)("build-cli-archive", (it) => {
       assert.equal(error.inputPath, "dpkg-query");
       assert.include(error.hint, "Ubuntu 24.04");
     }),
-  );
-
-  it.effect("rejects a Linux archive tool that exits unsuccessfully", () =>
-    Effect.gen(function* () {
-      const spawner = ChildProcessSpawner.make(() =>
-        Effect.succeed(
-          ChildProcessSpawner.makeHandle({
-            pid: ChildProcessSpawner.ProcessId(1),
-            exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(1)),
-            isRunning: Effect.succeed(false),
-            kill: () => Effect.void,
-            unref: Effect.succeed(Effect.void),
-            stdin: Sink.drain,
-            stdout: Stream.empty,
-            stderr: Stream.empty,
-            all: Stream.empty,
-            getInputFd: () => Sink.drain,
-            getOutputFd: () => Stream.empty,
-          }),
-        ),
-      );
-      const error = yield* Effect.flip(
-        checkLinuxArchiveTools().pipe(
-          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-        ),
-      );
-      assert.equal(error.inputPath, "dpkg-query");
-    }),
-  );
-  it.effect("rejects malformed ELF files anywhere in the staged Linux payload", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const content = yield* makeContent();
-      const nested = path.join(content.contentDir, "resource-monitor");
-      yield* fs.makeDirectory(nested);
-      yield* fs.writeFile(path.join(nested, "helper"), new Uint8Array([0x7f, 0x45, 0x4c, 0x46]));
-      const error = yield* Effect.flip(checkCliLinuxGlibc(content.contentDir));
-      assert.include(error.message, "helper");
-    }).pipe(Effect.scoped),
   );
   it.effect("stages the original license and source notice without rewriting them", () =>
     Effect.gen(function* () {

@@ -14,6 +14,8 @@ import { ASSISTANT_CITATION_MAX_TEXT_LENGTH, type AssistantCitation } from "@hya
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
 import { useWorkspaceSettledContentWidth } from "../layout/workspace-content-width";
 import { useVisibleSecondClock } from "./use-visible-second-clock";
+import { useYokaiThreadProfiles } from "../../state/yokai-thread-profiles";
+import { yokaiThreadKey } from "../../state/yokai-thread-profiles.logic";
 import {
   ThreadMarkdownVideo,
   ThreadMediaRetainContext,
@@ -1976,6 +1978,8 @@ function renderFeedEntry(
     | "workspaceRoot"
     | "worktreeSetup"
   > & {
+    readonly yokaiName: string | null;
+    readonly yokaiColor: string | null;
     /** The fold row of the turn the worktree setup handed off to. */
     readonly setupFoldRowId: string | null;
     readonly setupDetailsOpen: boolean;
@@ -2670,6 +2674,9 @@ function renderFeedEntry(
     }
 
     const enterAnimated = isFreshTimestamp(message.createdAt);
+    const isYokaiMessage =
+      !!props.yokaiName &&
+      (!message.projectedItem || message.projectedItem.sourceThreadId === props.threadId);
     return (
       <Animated.View
         className={cn(
@@ -2677,9 +2684,23 @@ function renderFeedEntry(
             ? "mb-5 px-1"
             : "mb-1 px-1",
           hasWideBlock && "w-full",
+          isYokaiMessage && props.yokaiColor && "rounded-lg px-3 py-2",
         )}
+        style={
+          isYokaiMessage && props.yokaiColor
+            ? { backgroundColor: `${props.yokaiColor}1f` }
+            : undefined
+        }
         {...(enterAnimated ? { entering: FadeIn.duration(220) } : {})}
       >
+        {isYokaiMessage ? (
+          <Text
+            accessibilityRole="header"
+            className="mb-1 font-hyakki-medium text-xs text-foreground-secondary"
+          >
+            {props.yokaiName}
+          </Text>
+        ) : null}
         {renderedText.trim().length > 0 ? (
           <MarkdownImageAvailableWidthContext value={props.markdownContentWidth}>
             <AssistantMarkdownContent
@@ -3108,6 +3129,9 @@ function PerfContentMark(props: { readonly probe: PerfProbe; readonly thread: st
 
 export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const gt = useGT();
+  const yokai = useYokaiThreadProfiles().get(yokaiThreadKey(props.environmentId, props.threadId));
+  const yokaiName = yokai?.name ?? null;
+  const yokaiColor = yokai?.chatColor ?? null;
   const m = useMessages();
   const formatMessageTime = useMessageTimeFormatter();
   const { listRef, onIsAtEndChange, onHeaderMaterialVisibilityChange } = props;
@@ -3750,6 +3774,8 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const openSetupDetails = () => setSetupDetailsThreadId(props.threadId);
   const listAppearanceData = {
     gt,
+    yokaiName,
+    yokaiColor,
     setupDetailsOpen,
     disclosureLayout,
     reduceMotion,
@@ -4227,6 +4253,8 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             />
           ) : null}
           {renderFeedEntry(info, {
+            yokaiName,
+            yokaiColor,
             m,
             userMessageGrouping: info.item.userMessageGrouping,
             formatMessageTime,

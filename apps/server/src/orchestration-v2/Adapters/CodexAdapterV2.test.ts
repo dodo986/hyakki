@@ -1,3 +1,4 @@
+import { CODE_INTELLIGENCE_INSTRUCTIONS } from "@hyakki/provider-core/server/runtimeInstructions";
 import { historyResponseItems } from "@hyakki/provider-core/server/handoffBudget";
 import { makeProviderFailure } from "@hyakki/provider-core/server/failure";
 import {
@@ -157,6 +158,22 @@ describe("CodexAdapterV2 assistant message streaming", () => {
 });
 
 describe("CodexAdapterV2 runtime policy", () => {
+  it.effect("sends Yokai instructions as application context, separate from the user message", () =>
+    Effect.gen(function* () {
+      const params = yield* CodexAdapterV2.buildCodexTurnStartParams({
+        nativeThreadId: "yokai-thread",
+        codexInput: [{ type: "text", text: "Find a source" }],
+        runtimePolicy: { runtimeMode: "full-access", interactionMode: "default", cwd: null },
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+        yokaiInstructions: "Always cite primary sources.",
+      });
+      assert.deepEqual(params.additionalContext?.hyakki_yokai, {
+        kind: "application",
+        value: "Always cite primary sources.",
+      });
+      assert.deepEqual(params.input, [{ type: "text", text: "Find a source" }]);
+    }),
+  );
   it.effect.each([undefined, false, true])(
     "selects native collaboration modes without prompt overrides with hasHyakkiMcp=%s",
     (hasHyakkiMcp) =>
@@ -708,6 +725,7 @@ function codexReplayPreamble(input: {
   readonly nativeTurnId: string;
   readonly prompt: string;
   readonly sentPrompt?: string;
+  readonly nativeCodeContext?: boolean;
   readonly effort?: string;
   readonly interactionMode?: "plan" | "default";
   readonly turnPolicy?: Pick<
@@ -812,6 +830,13 @@ function codexReplayPreamble(input: {
           approvalsReviewer: "user",
           sandboxPolicy: { type: "dangerFullAccess" },
           ...input.turnPolicy,
+          ...(input.nativeCodeContext
+            ? {
+                additionalContext: {
+                  hyakki_code: { kind: "application", value: CODE_INTELLIGENCE_INSTRUCTIONS },
+                },
+              }
+            : {}),
           summary: "auto",
           ...(input.effort === undefined ? {} : { effort: input.effort }),
           collaborationMode: {
@@ -1188,6 +1213,8 @@ describe("CodexAdapterV2 session initialize", () => {
     transcript: CodexReplay.CodexAppServerReplayTranscript,
     beforeEmitInbound?: CodexReplay.CodexAppServerReplayDriver["beforeEmitInbound"],
     compatibility?: CodexAdapterV2.CodexAdapterV2Options["compatibility"],
+    issueProwlRunCapability?: CodexAdapterV2.CodexAdapterV2Options["issueProwlRunCapability"],
+    onThreadStart?: (params: unknown) => void,
   ) =>
     Effect.gen(function* () {
       const driver = yield* CodexReplay.makeReplayDriver(
@@ -1200,6 +1227,7 @@ describe("CodexAdapterV2 session initialize", () => {
         settings: DEFAULT_CODEX_SETTINGS,
         environment: {},
         ...(compatibility === undefined ? {} : { compatibility }),
+        ...(issueProwlRunCapability === undefined ? {} : { issueProwlRunCapability }),
         clientFactory: {
           open: (openInput) =>
             Layer.build(CodexReplay.layerReplayWithDriver(driver)).pipe(
@@ -1213,6 +1241,7 @@ describe("CodexAdapterV2 session initialize", () => {
                     request: (method, params) =>
                       Effect.sync(() => {
                         if (method === "initialize") initializeRequests++;
+                        if (method === "thread/start") onThreadStart?.(params);
                       }).pipe(Effect.andThen(client.request(method, params))),
                   }) satisfies CodexClient.CodexAppServerClient["Service"],
               ),
@@ -1254,6 +1283,102 @@ describe("CodexAdapterV2 session initialize", () => {
 
   const replayPreamble = (nativeThreadId: string) =>
     codexReplayPreamble({ nativeThreadId, nativeTurnId: "unused", prompt: "unused" });
+
+  it.effect(
+    "binds Codex code savings to the thread and revokes the capability when its session closes",
+    () =>
+      Effect.gen(function* () {
+        const issued: unknown[] = [];
+        const starts: unknown[] = [];
+        let revoked = 0;
+        yield* Effect.gen(function* () {
+          const session = yield* openReplaySession(
+            makeCodexReplayTranscript({
+              scenario: "prowl-capability",
+              entries: [
+                ...replayPreamble("prowl-native").slice(0, 5),
+                ...replayPreamble("prowl-native-2")
+                  .slice(3, 5)
+                  .map((entry) => withReplayRequestId(entry, 3)),
+              ].map((entry) => {
+                if (
+                  entry.type !== "expect_outbound" ||
+                  entry.label !== "thread/start" ||
+                  !Predicate.isObject(entry.frame)
+                )
+                  return entry;
+                const suffix =
+                  entry.frame.id === 2 ? "thread-prowl-capability" : "thread-prowl-second";
+                return {
+                  ...entry,
+                  frame: {
+                    ...entry.frame,
+                    params: {
+                      config: {
+                        ...CodexAdapterV2.CODEX_THREAD_CONFIG,
+                        "shell_environment_policy.set.HYAKKI_PROWL_RUN_CAPABILITY_FILE": `/private/${suffix}`,
+                      },
+                    },
+                  },
+                };
+              }),
+            }),
+            undefined,
+            undefined,
+            (identity) =>
+              Effect.sync(() => {
+                issued.push(identity);
+                return {
+                  path: `/private/${identity.threadId}`,
+                  revoke: Effect.sync(() => {
+                    revoked++;
+                  }),
+                };
+              }),
+            (params) => starts.push(params),
+          );
+          yield* session.ensureThread("thread-prowl-capability");
+          yield* session.ensureThread("thread-prowl-second");
+          assert.deepEqual(issued, [
+            {
+              threadId: "thread-prowl-capability",
+              providerInstanceId: CodexAdapterV2.CODEX_DEFAULT_INSTANCE_ID,
+              providerKind: "codex",
+            },
+            {
+              threadId: "thread-prowl-second",
+              providerInstanceId: CodexAdapterV2.CODEX_DEFAULT_INSTANCE_ID,
+              providerKind: "codex",
+            },
+          ]);
+          assert.equal(
+            Reflect.get(
+              Reflect.get(starts[0] as object, "config"),
+              "shell_environment_policy.set.HYAKKI_PROWL_RUN_CAPABILITY_FILE",
+            ),
+            "/private/thread-prowl-capability",
+          );
+          assert.equal(
+            Reflect.get(
+              Reflect.get(starts[1] as object, "config"),
+              "shell_environment_policy.set.HYAKKI_PROWL_RUN_CAPABILITY_FILE",
+            ),
+            "/private/thread-prowl-second",
+          );
+          assert.equal(revoked, 0);
+        }).pipe(Effect.scoped);
+        assert.equal(revoked, 2);
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
+  );
 
   it.effect("sends one initialize when two threads start on a fresh session at once", () =>
     Effect.gen(function* () {
@@ -1763,7 +1888,10 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       );
       const clientFactory: CodexAdapterV2.CodexAppServerClientFactoryShape = {
         open: (openInput) =>
-          Layer.build(CodexReplay.layerReplayWithDriver(driver)).pipe(
+          Effect.sync(() =>
+            assert.equal(openInput.environment.HYAKKI_HOME, serverConfig.baseDir),
+          ).pipe(
+            Effect.andThen(Layer.build(CodexReplay.layerReplayWithDriver(driver))),
             Effect.mapError(
               (cause) =>
                 new ProviderAdapter.ProviderAdapterOpenSessionError({
@@ -3034,7 +3162,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
               url: "http://127.0.0.1:43123/mcp",
               tool_timeout_sec: 3_900,
               http_headers: { Authorization: "Bearer secret-codex-token" },
-              disabled_tools: ["hyakki_thread_wait", "delegate_task"],
+              disabled_tools: ["hyakki_thread_wait", "delegate_task", "hyakki_code_search"],
             },
             "mcp_servers.hyakki-direct": {
               url: "http://127.0.0.1:43123/mcp",
@@ -9493,7 +9621,24 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       const transcript = makeCodexReplayTranscript({
         scenario: `codex-limit-${scenario.name}`,
         entries: [
-          ...codexReplayPreamble({ nativeThreadId, nativeTurnId, prompt: "Continue." }),
+          ...codexReplayPreamble({
+            nativeThreadId,
+            nativeTurnId,
+            prompt: "Continue.",
+            nativeCodeContext: true,
+            turnPolicy: {
+              approvalPolicy: {
+                granular: {
+                  mcp_elicitations: true,
+                  request_permissions: false,
+                  rules: false,
+                  sandbox_approval: false,
+                  skill_approval: false,
+                },
+              },
+              sandboxPolicy: { type: "dangerFullAccess" },
+            },
+          }),
           ...("usedBefore" in scenario
             ? [
                 {

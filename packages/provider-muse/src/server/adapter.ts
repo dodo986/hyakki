@@ -2149,6 +2149,12 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
         const adopted = continuation ? wake : undefined;
         const effort = continuation ? undefined : yield* selectionEffort(turnInput.modelSelection);
         const parts = compact || continuation ? [] : yield* prompt(turnInput.message);
+        const memory = ProviderAdapter.yokaiMemoryContext(
+          turnInput.appContext,
+          turnInput.message.text,
+        );
+        if (!compact && !continuation && memory !== undefined)
+          parts.unshift({ type: "text", text: memory });
         const targetModel = continuation
           ? undefined
           : yield* resolveModel(turnInput.modelSelection);
@@ -2255,7 +2261,11 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
                         },
                         reasoningEffort: effort,
                         runtimePolicy: turnInput.runtimePolicy,
-                      }) + `\n\n${HYAKKI_CREDENTIAL_INSTRUCTIONS}`,
+                      }) +
+                      `\n\n${HYAKKI_CREDENTIAL_INSTRUCTIONS}` +
+                      (turnInput.yokaiInstructions
+                        ? `\n\n<yokai_instructions>\n${turnInput.yokaiInstructions}\n</yokai_instructions>`
+                        : ""),
                   },
                   ...parts,
                 ],

@@ -68,6 +68,8 @@ import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as FeedbackStore from "../feedback/FeedbackStore.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
+import * as YokaiMemoryService from "../yokai/YokaiMemoryService.ts";
+import * as YokaiMemories from "../persistence/YokaiMemories.ts";
 
 export const layerEventInfrastructure = Layer.mergeAll(
   OrchestrationEventStore.layer,
@@ -179,6 +181,7 @@ const layerRunExecutionServiceProvided = RunExecutionService.layer.pipe(
       layerProviderEventIngestorProvided,
       TurnItemPositionStore.layer,
       ThreadCommandExecutor.layer,
+      YokaiMemoryService.layer.pipe(Layer.provide(YokaiMemories.layer)),
     ),
   ),
 );

@@ -12,6 +12,16 @@ function completed(input: unknown, output?: unknown): HyakkiToolSummaryCall {
 }
 
 describe("summarizeHyakkiToolCalls", () => {
+  it("describes Yokai table activity without including table data", () => {
+    expect(
+      summarizeHyakkiToolCalls("yokai-table-read", [
+        completed({ sql: "SELECT secret FROM tasks" }, { rows: [["private"]] }),
+      ]).label,
+    ).toBe("Read Yokai tables");
+    expect(
+      summarizeHyakkiToolCalls("yokai-memory-write", [completed({ content: "private" }, {})]).label,
+    ).toBe("Updated Yokai memories");
+  });
   it("counts only Gmail messages returned by completed reads, including an empty list", () => {
     const input = { vaultTitle: "Private account", limit: 5 };
     const messages = [{ from: "Private sender", subject: "Private subject", snippet: "Private" }];

@@ -398,6 +398,32 @@ const hooksCommand = Command.make("hooks", {
   ),
 );
 
+const rotateHookCommand = Command.make("rotate-hook", {
+  ...projectLocationFlags,
+  workflow: Argument.String("workflow").pipe(Argument.withDescription("Workflow name.")),
+  hook: Argument.String("hook").pipe(Argument.withDescription("Webhook name.")),
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription(
+    "Replace a webhook path; its previous address stops working immediately.",
+  ),
+  Command.withHandler((flags) =>
+    withThreadTools(
+      flags,
+      Effect.fn("cli.workflow.rotateHook")(function* (tools) {
+        const { hooks } = yield* tools.call(
+          "hyakki_workflow",
+          { action: "rotate_hook", workflow: flags.workflow, hook: flags.hook },
+          HooksResult,
+        );
+        if (flags.json) return yield* printJson(hooks);
+        for (const hook of hooks)
+          yield* Console.log(`${hook.workflow}  ${hook.name}  ${hook.path}`);
+      }),
+    ).pipe(reportThreadErrors),
+  ),
+);
+
 const StoreResult = Schema.Struct({
   entries: Schema.Array(Schema.Struct({ key: Schema.String, value: Schema.Json })),
 });
@@ -492,6 +518,7 @@ export const workflowCommand = Command.make("workflow").pipe(
     withdrawCommand,
     questionsCommand,
     hooksCommand,
+    rotateHookCommand,
     storeCommand,
   ]),
 );

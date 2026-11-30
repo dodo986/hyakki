@@ -747,6 +747,7 @@ export const ThreadListV2PendingRow = memo(function ThreadListV2PendingRow(props
 
 export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   readonly thread: EnvironmentThreadShell;
+  readonly yokai?: { readonly name: string; readonly role: string } | undefined;
   readonly variant: "card" | "slim";
   readonly hasQueuedMessages?: boolean;
   readonly snoozed?: boolean;
@@ -898,7 +899,11 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     props.snoozeWakeLabelText === undefined ? undefined : m(props.snoozeWakeLabelText);
   const rowAccessibilityLabel = threadListV2RowAccessibilityLabel(
     {
-      title: thread.title,
+      title: props.yokai
+        ? props.yokai.name
+          ? `${gt("Yokai")}, ${props.yokai.name}`
+          : gt("Yokai")
+        : thread.title,
       variant,
       woke: showsWoke,
       // Working and waiting rows show only an icon and a duration, so name them for speech.
@@ -1379,11 +1384,22 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       ? primaryAction.swipeHint
       : primaryAction.swipeSnoozeHint;
 
-  const titleTextInset = props.project ? projectIconSize + 8 : 0;
+  const titleTextInset = props.project || props.yokai ? projectIconSize + 8 : 0;
   const cardContent = (
     <>
       <View className="flex-row items-start gap-2">
-        {props.project ? (
+        {props.yokai ? (
+          <View
+            className="items-center justify-center rounded-full bg-primary/15"
+            style={{ width: projectIconSize, height: titleLineHeight }}
+          >
+            <SymbolView
+              name="robot"
+              size={projectIconSize * 0.7}
+              tintColorClassName="accent-primary"
+            />
+          </View>
+        ) : props.project ? (
           <View className="justify-center" style={{ height: titleLineHeight }}>
             <ProjectFavicon
               environmentId={thread.environmentId}
@@ -1416,7 +1432,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
               : undefined
           }
         >
-          {thread.title}
+          {props.yokai ? props.yokai.name || gt("Yokai") : thread.title}
         </Text>
         <View className="flex-row items-center gap-1.5" style={{ minHeight: titleLineHeight }}>
           {props.hasQueuedMessages ? <QueuedMessageIcon selected={selected} /> : null}
@@ -1506,6 +1522,31 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
           )}
         </View>
       </View>
+      {props.yokai ? (
+        <View className="mt-1 flex-row items-center gap-1" style={{ paddingLeft: titleTextInset }}>
+          <Text
+            className={cn(
+              "text-xs font-hyakki-medium",
+              selected ? selectedThreadRowColors.foregroundClassName : "text-primary-text",
+            )}
+          >
+            {gt("Yokai")}
+          </Text>
+          {props.yokai.role ? (
+            <Text
+              className={cn(
+                "min-w-0 flex-1 text-xs",
+                selected
+                  ? selectedThreadRowColors.mutedForegroundClassName
+                  : "text-foreground-muted",
+              )}
+              numberOfLines={1}
+            >
+              {props.yokai.role}
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
       {props.searchMatch ? (
         <View className="mt-1" style={{ paddingLeft: titleTextInset }}>
           <ThreadSearchMatchExcerpt
@@ -1703,7 +1744,18 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
             sidebarPane && "px-3",
           )}
         >
-          {props.project ? (
+          {props.yokai ? (
+            <View
+              className="items-center justify-center rounded-full bg-primary/15"
+              style={{ width: projectIconSize, height: projectIconSize }}
+            >
+              <SymbolView
+                name="robot"
+                size={projectIconSize * 0.7}
+                tintColorClassName="accent-primary"
+              />
+            </View>
+          ) : props.project ? (
             <View className="opacity-40">
               <ProjectFavicon
                 environmentId={thread.environmentId}
@@ -1726,8 +1778,20 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
               )}
               numberOfLines={1}
             >
-              {thread.title}
+              {props.yokai ? props.yokai.name || gt("Yokai") : thread.title}
             </Text>
+            {props.yokai ? (
+              <Text
+                className={cn(
+                  "text-xs font-hyakki-medium",
+                  selected ? selectedThreadRowColors.mutedForegroundClassName : "text-primary-text",
+                )}
+                numberOfLines={1}
+              >
+                {gt("Yokai")}
+                {props.yokai.role ? ` · ${props.yokai.role}` : ""}
+              </Text>
+            ) : null}
             {providerNameLabel ? (
               <Text
                 className={cn(

@@ -172,6 +172,19 @@ it("matches shellMust, not shellMustNot, against a command's argv lists as a com
 });
 
 const bash = (command: string) => ({ tool: "Bash", input: { command } });
+it("requires the first matching shell command to precede discovery commands", () => {
+  const expect = {
+    shellBefore: [{ first: "code review-guide", before: "git (status|diff)|\\brg\\b" }],
+  };
+  const run = (commands: string[]) => ({
+    calls: commands.map((command, step) => ({ ...bash(command), step })),
+    text: "",
+    stopReason: "end_turn",
+  });
+  assert.equal(failed(expect, run(["hyakki code review-guide", "git diff"])).length, 0);
+  assert.equal(failed(expect, run(["git diff", "hyakki code review-guide"])).length, 1);
+  assert.equal(failed(expect, run(["git diff"])).length, 1);
+});
 const write = (file_path: string, content: string, failed = false) => ({
   tool: "Write",
   input: { file_path, content },

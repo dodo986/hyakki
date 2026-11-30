@@ -19,6 +19,14 @@ import { WS_METHODS } from "./rpc.ts";
 
 /** Incremental client enforcement; the server still authorizes every request. */
 export const CLIENT_GUARDED_RPC_SCOPES = {
+  [WS_METHODS.yokaiOniTeams]: AuthSettingsWriteScope,
+  [WS_METHODS.yokaiOniConnect]: AuthSettingsWriteScope,
+  [WS_METHODS.yokaiOniMessages]: AuthSettingsWriteScope,
+  [WS_METHODS.yokaiOniDisconnect]: AuthSettingsWriteScope,
+  [WS_METHODS.yokaiComputerControl]: AuthOrchestrationOperateScope,
+  [WS_METHODS.yokaiPutMemory]: AuthSettingsWriteScope,
+  [WS_METHODS.yokaiRemoveMemory]: AuthSettingsWriteScope,
+  [WS_METHODS.yokaiRemoveTable]: AuthOrchestrationOperateScope,
   [WS_METHODS.providerAuthRemoveMethod]: AuthProvidersManageScope,
   // An MCP sign-in stores a credential for the agent, as an account sign-in does.
   [WS_METHODS.providerMcpSignInStart]: AuthProvidersManageScope,
@@ -91,7 +99,9 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.secretsAnswerRequest]: AuthOrchestrationOperateScope,
   [WS_METHODS.workflowsAnswer]: AuthOrchestrationOperateScope,
   [WS_METHODS.workflowsResume]: AuthOrchestrationOperateScope,
+  [WS_METHODS.workflowsStart]: AuthOrchestrationOperateScope,
   [WS_METHODS.workflowsCancel]: AuthOrchestrationOperateScope,
+  [WS_METHODS.workflowsGetHook]: AuthOrchestrationOperateScope,
   // The server runs this file: saving it is running code there, as a terminal does.
   [WS_METHODS.workflowsSaveDefinition]: AuthTerminalOperateScope,
   [WS_METHODS.workflowsDeleteDefinition]: AuthTerminalOperateScope,

@@ -11,8 +11,103 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
 import * as ThreadMetadataMcpService from "../../ThreadMetadataMcpService.ts";
+import * as YokaiMemoryService from "../../../yokai/YokaiMemoryService.ts";
+import * as YokaiTablesService from "../../../yokai/YokaiTablesService.ts";
+
+const yokaiTables = Effect.gen(function* () {
+  const scope = yield* McpInvocationContext.McpInvocationContext;
+  const caller = yield* McpInvocationContext.requireThreadScope(scope, "Yokai tables");
+  const service = yield* YokaiTablesService.YokaiTablesService;
+  const threadId = caller.thread.threadId;
+  const yokaiId = yield* service.ownerForThread(threadId).pipe(Effect.mapError(tableFailure));
+  return { service, yokaiId, threadId };
+});
+const tableFailure = (error: { readonly detail: string }) =>
+  new OrchestratorMcpFailure({ code: "invalid_request", message: error.detail });
+
+const yokaiMemory = Effect.gen(function* () {
+  const scope = yield* McpInvocationContext.McpInvocationContext;
+  const caller = yield* McpInvocationContext.requireThreadScope(scope, "Yokai memories");
+  const service = yield* YokaiMemoryService.YokaiMemoryService;
+  const yokaiId = yield* service.ownerForThread(caller.thread.threadId).pipe(
+    Effect.mapError(
+      (error) =>
+        new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message:
+            error.reason === "not-found"
+              ? "This conversation is not linked to a Yokai."
+              : error.message,
+        }),
+    ),
+  );
+  return { service, yokaiId, threadId: caller.thread.threadId };
+});
+
+const memoryFailure = (error: { readonly message: string }) =>
+  new OrchestratorMcpFailure({ code: "invalid_request", message: error.message });
 
 const handlers = {
+  yokai_list_tables: McpToolAccess.readsAsCaller(({ query }) =>
+    Effect.gen(function* () {
+      const { service, yokaiId, threadId } = yield* yokaiTables;
+      const tables = yield* service.list(yokaiId, threadId).pipe(Effect.mapError(tableFailure));
+      const filter = query?.trim().toLowerCase();
+      return {
+        tables: filter
+          ? tables.filter((table) => table.name.toLowerCase().includes(filter))
+          : tables,
+      };
+    }),
+  ),
+  yokai_query_table: McpToolAccess.readsAsCaller((input) =>
+    Effect.gen(function* () {
+      const { service, yokaiId, threadId } = yield* yokaiTables;
+      return yield* service
+        .run({ ...input, yokaiId, mode: "read" }, threadId)
+        .pipe(Effect.mapError(tableFailure));
+    }),
+  ),
+  yokai_write_table: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const { service, yokaiId, threadId } = yield* yokaiTables;
+      return yield* service
+        .run({ ...input, yokaiId, mode: "write" }, threadId)
+        .pipe(Effect.mapError(tableFailure));
+    }),
+  ),
+  yokai_list_memories: McpToolAccess.readsAsCaller(({ query }) =>
+    Effect.gen(function* () {
+      const { service, yokaiId, threadId } = yield* yokaiMemory;
+      const memories = yield* service.list(yokaiId, threadId).pipe(Effect.mapError(memoryFailure));
+      const search = query?.trim().toLowerCase();
+      return {
+        memories: search
+          ? memories.filter((memory) => memory.content.toLowerCase().includes(search))
+          : memories,
+      };
+    }),
+  ),
+  yokai_save_memory: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const { service, yokaiId, threadId } = yield* yokaiMemory;
+      return {
+        memories: yield* service
+          .put({ yokaiId, ...input, agentThreadId: threadId })
+          .pipe(Effect.mapError(memoryFailure)),
+      };
+    }),
+  ),
+  yokai_forget_memory: McpToolAccess.actsAsCaller(({ id }) =>
+    Effect.gen(function* () {
+      const { service, yokaiId, threadId } = yield* yokaiMemory;
+      return {
+        memories: yield* service
+          .remove({ yokaiId, id, agentThreadId: threadId })
+          .pipe(Effect.mapError(memoryFailure)),
+      };
+    }),
+  ),
   orchestrator_capabilities: McpToolAccess.reads((input) =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;

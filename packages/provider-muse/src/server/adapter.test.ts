@@ -510,6 +510,22 @@ describe("MuseAdapterV2", () => {
       assert.equal(revoked, 1);
     }).pipe(Effect.provide(testLayer)),
   );
+  it.effect("includes Yokai memories as external context in the agent prompt", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakeMuse();
+      const harness = yield* makeHarness(fake);
+      yield* harness.runtime.startTurn({
+        ...(yield* turnInput(harness.providerThread, 1, harness.policy)),
+        appContext: [{ key: "yokai_memories", text: '["Prefers citations."]' }],
+      });
+      const turn = yield* fake.takeCall("turn/start");
+      assert.match(JSON.stringify(turn.params.input), /external_yokai_memories/);
+      assert.match(JSON.stringify(turn.params.input), /Prefers citations/);
+      assert.match(JSON.stringify(turn.params.input), /--thread with.*thread-muse-test/);
+      assert.match(JSON.stringify(turn.params.input), /--base-dir with/);
+      assert.match(JSON.stringify(turn.params.input), /code find/);
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
   it.effect("connects the thread's MCP credential on native start and resume", () =>
     Effect.gen(function* () {
       const sessions = yield* McpProviderSessions.McpProviderSessions;

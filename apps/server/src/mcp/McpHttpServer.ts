@@ -79,6 +79,13 @@ import * as AttachmentHandlers from "./toolkits/attachment/handlers.ts";
 import { ThreadToolkit } from "./toolkits/thread/tools.ts";
 import { WorkflowToolkit } from "./toolkits/workflow/tools.ts";
 import * as WorkflowHandlers from "./toolkits/workflow/handlers.ts";
+import {
+  ComputerScreenshot,
+  YokaiComputerScreenshotToolkit,
+  YokaiComputerToolkit,
+} from "./toolkits/computer/tools.ts";
+import * as YokaiComputerHandlers from "./toolkits/computer/handlers.ts";
+import * as YokaiComputerService from "../yokai/YokaiComputerService.ts";
 import * as ThreadHandlers from "./toolkits/thread/handlers.ts";
 import * as ThreadMetadataMcpService from "./ThreadMetadataMcpService.ts";
 import * as McpSessionRegistry from "./McpSessionRegistry.ts";
@@ -996,6 +1003,31 @@ const registerDeviceScreenshot = Effect.fn("McpHttpServer.registerDeviceScreensh
   );
 });
 
+const registerYokaiComputerScreenshot = Effect.fn("McpHttpServer.registerYokaiComputerScreenshot")(
+  function* () {
+    const computer = yield* YokaiComputerService.YokaiComputerService;
+    const threads = yield* ThreadManagementService.ThreadManagementService;
+    const built = yield* decodeAsAdvertised(YokaiComputerScreenshotToolkit);
+    yield* registerImageTool(
+      ComputerScreenshot,
+      (payload) =>
+        built
+          .handle("yokai_computer_screenshot", payload)
+          .pipe(Stream.unwrap, Stream.run(Sink.last()), Effect.flatMap(Effect.fromOption)),
+      (effect) =>
+        effect.pipe(
+          Effect.provideService(YokaiComputerService.YokaiComputerService, computer),
+          Effect.provideService(ThreadManagementService.ThreadManagementService, threads),
+        ),
+      "screenshot",
+      (error) =>
+        isOrchestratorMcpFailure(error)
+          ? error.message
+          : (parameterValidationMessage(error) ?? "Yokai computer screenshot failed."),
+    );
+  },
+);
+
 const isOrchestratorMcpFailure = Schema.is(OrchestratorMcpFailure);
 const isDeviceToolError = Schema.is(DeviceToolError);
 
@@ -1452,6 +1484,14 @@ export const layerOrchestratorToolkit = toolkitRegistration(
 
 export const layerThreadToolkit = toolkitRegistration(ThreadToolkit, ThreadHandlers.layer);
 const layerWorkflowToolkit = toolkitRegistration(WorkflowToolkit, WorkflowHandlers.layer);
+const layerYokaiComputerToolkit = toolkitRegistration(
+  YokaiComputerToolkit,
+  YokaiComputerHandlers.layer,
+);
+export const layerYokaiComputerScreenshot = imageToolRegistration(
+  registerYokaiComputerScreenshot(),
+  YokaiComputerHandlers.layerScreenshot,
+);
 
 export const layerMessageToolkit = toolkitRegistration(MessageToolkit, MessageHandlers.layer);
 
@@ -1549,6 +1589,8 @@ export const layerTools = Layer.mergeAll(
   layerOrchestratorToolkit,
   layerThreadToolkit,
   layerWorkflowToolkit,
+  layerYokaiComputerToolkit,
+  layerYokaiComputerScreenshot,
   layerAttachmentToolkit,
   layerProjectRegistration,
   layerFeedbackToolkit,

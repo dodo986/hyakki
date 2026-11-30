@@ -41,6 +41,7 @@ import * as Stream from "effect/Stream";
 import * as SynchronizedRef from "effect/SynchronizedRef";
 
 import * as McpInvocationContext from "./McpInvocationContext.ts";
+import * as PreviewManager from "../preview/Manager.ts";
 
 const HOST_RESPONSE_GRACE_MS = 1_000;
 
@@ -364,6 +365,7 @@ const classifyResponseError = (
 
 export const make = Effect.gen(function* PreviewAutomationBrokerMake() {
   const random = yield* SecureRandom.SecureRandom;
+  const previewManager = yield* Effect.serviceOption(PreviewManager.PreviewManager);
   const state = yield* SynchronizedRef.make<BrokerState>({
     clients: new Map(),
     assignments: new Map(),
@@ -627,6 +629,45 @@ export const make = Effect.gen(function* PreviewAutomationBrokerMake() {
       pending.delete(requestId);
       return { ...next, pending };
     });
+    let operationInput = input.input;
+    const freshOpen =
+      input.operation === "open" &&
+      typeof input.input === "object" &&
+      input.input !== null &&
+      "reuseExistingTab" in input.input &&
+      input.input.reuseExistingTab === false;
+    if (Option.isSome(previewManager) && !freshOpen) {
+      const checked = yield* Effect.gen(function* () {
+        const expected = yield* previewManager.value.yokaiProfileForThread(
+          input.scope.thread.threadId,
+        );
+        if (expected === undefined) return true;
+        if (requestContext.tabId === undefined && input.operation === "open") {
+          operationInput = {
+            ...(typeof input.input === "object" && input.input !== null ? input.input : {}),
+            reuseExistingTab: false,
+          };
+          return true;
+        }
+        if (requestContext.tabId === undefined) return false;
+        const { sessions } = yield* previewManager.value.list({
+          threadId: input.scope.thread.threadId,
+        });
+        const selected = sessions.find((session) => session.tabId === requestContext.tabId);
+        return selected?.profileId === expected;
+      }).pipe(Effect.orElseSucceed(() => false));
+      if (!checked) {
+        yield* removePending;
+        return yield* new PreviewAutomationExecutionError({
+          ...requestContext,
+          remoteTag: "YokaiBrowserProfileMismatch",
+          remoteMessageLength: 0,
+          cause: "Yokai browser profile mismatch",
+          reason:
+            "This tab uses a different browser profile, or its profile could not be verified. Open a new tab with reuseExistingTab=false.",
+        });
+      }
+    }
     const awaitResponse = Effect.fn("PreviewAutomationBroker.awaitResponse")(function* () {
       const offered = yield* SynchronizedRef.modifyEffect(state, (current) => {
         // Serialize generation checks and offers with queue closure; routes can outlive eviction.
@@ -646,7 +687,7 @@ export const make = Effect.gen(function* PreviewAutomationBrokerMake() {
             tabIdExplicit: input.tabId !== undefined,
             agentSessionId: hostAssignmentKey(input.scope),
             operation: input.operation,
-            input: input.input,
+            input: operationInput,
             timeoutMs,
           },
         }).pipe(Effect.map((offered) => [offered, current] as const));

@@ -157,7 +157,6 @@ it("rejects dynamic, wrong-architecture, and malformed Linux Prowl ELF files", (
   assert.isFalse(validateStaticLinuxProwlElf(elf.subarray(0, 80), "amd64"));
 });
 
-const isWindowsPackagedPayloadValidationError = Schema.is(WindowsPackagedPayloadValidationError);
 const encodeModuleUrl = Schema.encodeEffect(Schema.fromJsonString(Schema.String));
 const decodePackageVersion = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.Struct({ version: Schema.String })),
@@ -354,6 +353,8 @@ const makePackagedAppFixture = Effect.fn("test.makePackagedAppFixture")(function
   return { stageDistDir } as const;
 });
 
+const isWindowsPackagedPayloadValidationError = Schema.is(WindowsPackagedPayloadValidationError);
+
 it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
   it.effect("reports a missing target musl compiler before Linux packaging", () =>
     Effect.gen(function* () {
@@ -379,7 +380,8 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         Effect.provide(dependencies),
         Effect.flip,
       );
-      if (!("missing" in error)) return assert.fail(`Unexpected error: ${String(error)}`);
+      assert.equal(error._tag, "LinuxDesktopBuildPrerequisitesMissingError");
+      if (error._tag !== "LinuxDesktopBuildPrerequisitesMissingError") return;
       assert.include(error.missing, "musl");
       assert.match(error.message, /musl-tools/);
     }),
