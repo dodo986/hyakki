@@ -11,6 +11,7 @@ import {
   ArrowLeftIcon,
   ArrowRightIcon,
   CirclePlayIcon,
+  FolderIcon,
   GhostIcon,
   GitForkIcon,
   SplitIcon,
@@ -1499,7 +1500,11 @@ export default function WorkflowCanvasBuilder({
                               {node.tasks.slice(0, 3).map((task) => (
                                 <span key={task.id} className="flex min-w-0 items-start gap-2">
                                   <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-md bg-background text-primary shadow-sm">
-                                    <GhostIcon className="size-3" />
+                                    {task.project === undefined ? (
+                                      <GhostIcon className="size-3" />
+                                    ) : (
+                                      <FolderIcon className="size-3" />
+                                    )}
                                   </span>
                                   <span className="min-w-0">
                                     <span className="block truncate text-xs font-medium text-foreground">
@@ -1533,7 +1538,12 @@ export default function WorkflowCanvasBuilder({
                             </span>
                           )}
                           <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-                            <Icon className="size-3 shrink-0" />
+                            {(node.kind === "agent" || node.kind === "condition") &&
+                            node.project !== undefined ? (
+                              <FolderIcon className="size-3 shrink-0" />
+                            ) : (
+                              <Icon className="size-3 shrink-0" />
+                            )}
                             {node.kind === "agent" || node.kind === "condition" ? (
                               <CanvasTargetSelect
                                 ariaLabel={node.kind === "agent" ? gt("Runs in") : gt("Decided by")}
