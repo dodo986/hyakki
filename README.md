@@ -15,9 +15,17 @@ It works with Claude Code, Codex, Cursor, OpenCode, Grok Build, Antigravity, Kir
 - **Git built in.** Each thread can work in its own worktree. Review the diff, then commit, push, and open a pull request with one button.
 - **Open.** The source code is MIT licensed.
 
-## Build from source
+## Install on Linux
 
-Hyakki has no published releases yet. Build it with the [development runbook](./docs/operations/00_development.md#first-checkout); the [architecture overview](./docs/internals/01_architecture.md) explains how it fits together.
+Once a Linux release is published, install the CLI with:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Ryoku-dev/hyakki/main/scripts/install.sh | sh
+```
+
+Run `hyakki` to start the server and open the web app. Linux desktop AppImages will also be available from [GitHub Releases](https://github.com/Ryoku-dev/hyakki/releases). Download an AppImage, make it executable with `chmod +x Hyakki-*.AppImage`, and run it.
+
+There are no published releases yet, so the installer requires a configured release mirror until the first release is published. For now, use the [development runbook](./docs/operations/00_development.md#first-checkout) to build from source.
 
 Hyakki needs one agent that is installed and signed in. For example, install [Claude Code](https://claude.com/product/claude-code) and run `claude auth login`, or install [Codex CLI](https://developers.openai.com/codex/cli) and run `codex login`. [Provider setup](./docs/user/install.md#providers) has the steps for each agent.
 

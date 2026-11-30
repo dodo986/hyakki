@@ -43,22 +43,24 @@ fail() {
 # ANSI stays on stderr, so `curl ... | sh` still gets progress.
 interactive=false
 if [ -t 2 ] && [ "${TERM:-}" != dumb ]; then interactive=true; fi
-reset= bold= muted= accent= green=
+reset= bold= muted= accent= green= brand=
 if "$interactive" && [ -z "${NO_COLOR:-}" ]; then
   reset="$(printf '\033[0m')"; bold="$(printf '\033[1m')"
   muted="$(printf '\033[2m')"; accent="$(printf '\033[94m')"; green="$(printf '\033[32m')"
+  brand="$(printf '\033[38;5;180m')"
 fi
 step() {
   if "$interactive"; then printf '\r\033[2K  %s%s%s' "$muted" "$1" "$reset" >&2
   else printf '  %s\n' "$1" >&2; fi
 }
 if "$interactive"; then
-  printf '\n%s' "$bold" >&2
-  printf '  %s\n' '██████████ ████████ ' >&2
-  printf '  %s\n' '    ███       ▄██▀       Hyakki' >&2
-  printf '  %s%s     %sCLI installer%s\n' '    ███       ████▄ ' "$reset" "$muted" "$reset$bold" >&2
-  printf '  %s\n' '    ███    ▄     ███' >&2
-  printf '  %s\n' '    ███    ███████▀ ' >&2
+  printf '\n  %sRyoku%s\n\n%s%s' "$muted" "$reset" "$bold" "$brand" >&2
+  printf '  %s\n' '██   ██  ██    ██   █████   ██   ██  ██   ██  ██' >&2
+  printf '  %s\n' '██   ██   ██  ██   ██   ██  ██  ██   ██  ██   ██' >&2
+  printf '  %s\n' '███████    ████    ███████  █████    █████    ██' >&2
+  printf '  %s\n' '██   ██     ██     ██   ██  ██  ██   ██  ██   ██' >&2
+  printf '  %s\n' '██   ██     ██     ██   ██  ██   ██  ██   ██  ██' >&2
+  printf '\n  %sCLI installer%s\n' "$muted" "$reset" >&2
   printf '%s\n' "$reset" >&2
 fi
 step "Finding your release..."
