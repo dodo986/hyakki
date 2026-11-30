@@ -2550,6 +2550,15 @@ export class InvalidStaticProwlEngineError extends Schema.TaggedError<InvalidSta
   }
 }
 
+function readGoModuleDir(downloadJson: string): string {
+  try {
+    const dir: unknown = JSON.parse(downloadJson).Dir;
+    return typeof dir === "string" ? dir : "";
+  } catch {
+    return "";
+  }
+}
+
 export const stageProwlEngine = Effect.fn("stageProwlEngine")(function* (input: {
   readonly repoRoot: string;
   readonly stageResourcesDir: string;
@@ -2575,13 +2584,14 @@ export const stageProwlEngine = Effect.fn("stageProwlEngine")(function* (input: 
   const buildIdentity = NodeCrypto.randomUUID();
   let linuxCgoFlags: string | undefined;
   if (input.platform === "linux") {
+    // `go list -m` prints no Dir until the module is downloaded, as on a fresh CI runner.
     const moduleInfo = yield* spawnAndCollectOutput(
-      ChildProcess.make("go", ["list", "-m", "-f", "{{.Dir}}", "github.com/mattn/go-sqlite3"], {
+      ChildProcess.make("go", ["mod", "download", "-json", "github.com/mattn/go-sqlite3"], {
         cwd: source,
         extendEnv: true,
       }),
     );
-    const moduleDir = moduleInfo.stdout.trim();
+    const moduleDir = moduleInfo.exitCode === 0 ? readGoModuleDir(moduleInfo.stdout) : "";
     if (moduleInfo.exitCode !== 0 || moduleDir === "") {
       return yield* new BuildCommandFailedError({
         command: "locate the bundled SQLite header for the static musl Prowl engine",
