@@ -3,7 +3,13 @@ import type { EnvironmentId, ScheduledTask, YokaiProfile } from "@hyakki/contrac
 import { Link, useNavigate } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
 import { T, useGT, Var, useLocale, useMessages } from "gt-react";
-import { ChevronLeftIcon, ChevronRightIcon, PlusIcon, WorkflowIcon } from "lucide-react";
+import {
+  CalendarClockIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  PlusIcon,
+  WorkflowIcon,
+} from "lucide-react";
 import { useState } from "react";
 
 import { isElectron } from "~/env";
@@ -399,7 +405,14 @@ export function SchedulePage() {
                   >
                     <WorkflowIcon className="size-4" />
                   </span>
-                ) : null}
+                ) : (
+                  <span
+                    aria-hidden="true"
+                    className="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground"
+                  >
+                    <CalendarClockIcon className="size-4" />
+                  </span>
+                )}
                 <span className="flex min-w-0 flex-col">
                   <span className="truncate text-sm">{run.title}</span>
                   <span className="truncate text-xs text-muted-foreground">
