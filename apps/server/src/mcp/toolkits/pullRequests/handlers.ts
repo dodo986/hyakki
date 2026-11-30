@@ -966,10 +966,12 @@ const make = Effect.gen(function* () {
         };
       }),
     ),
-    list_thread_pull_requests: McpToolAccess.reads((input) =>
-      requireThread(PullRequestListFailedError, input.threadId).pipe(
-        Effect.map((thread) => listThreadPullRequests(thread, input.cursor, input.states)),
-      ),
+    list_thread_pull_requests: McpToolAccess.readsThreads(
+      (input) => [input.threadId],
+      (input) =>
+        requireThread(PullRequestListFailedError, input.threadId).pipe(
+          Effect.map((thread) => listThreadPullRequests(thread, input.cursor, input.states)),
+        ),
     ),
     watch_pull_request: writesThread((input) => setWatching(input, true)),
     unwatch_pull_request: writesThread((input) => setWatching(input, false)),

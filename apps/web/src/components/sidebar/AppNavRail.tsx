@@ -4,6 +4,7 @@ import {
   CalendarClockIcon,
   ChartNoAxesColumnIcon,
   GhostIcon,
+  LayoutDashboardIcon,
   SettingsIcon,
   SquareTerminalIcon,
   StoreIcon,
@@ -23,6 +24,7 @@ import { appSectionForPath, type AppSection } from "./appSection";
 import { isAppModalPage, isSidebarUtilityPage } from "./mainAppLocation";
 
 const SECTION_HOME: Record<AppSection, string> = {
+  dashboard: "/dashboard",
   code: "/",
   yokais: "/yokais",
   workflows: "/workflows",
@@ -68,7 +70,7 @@ function RailButton({
   );
 }
 
-/** The always-visible column that switches between Code, Yokais, Workflows, Schedule and more. */
+/** The always-visible column that switches between Dashboard, Code, Yokais, Workflows and more. */
 export function AppNavRail({ section }: { section: AppSection }) {
   const gt = useGT();
   const navigate = useNavigate();
@@ -98,6 +100,7 @@ export function AppNavRail({ section }: { section: AppSection }) {
   };
 
   const sections: ReadonlyArray<{ id: AppSection; label: string; icon: ReactNode }> = [
+    { id: "dashboard", label: gt("Dashboard"), icon: <LayoutDashboardIcon /> },
     {
       id: "code",
       label: gt("Code", { $context: "navigation: coding threads" }),

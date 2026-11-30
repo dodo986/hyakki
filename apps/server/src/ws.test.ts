@@ -74,6 +74,7 @@ import * as YokaiFilesService from "./yokai/YokaiFilesService.ts";
 import * as YokaiComputerService from "./yokai/YokaiComputerService.ts";
 import * as YokaiUsageService from "./yokai/YokaiUsageService.ts";
 import * as YokaiTablesService from "./yokai/YokaiTablesService.ts";
+import * as YokaiTeamRoom from "./yokai/YokaiTeamRoom.ts";
 import { RpcGroup, RpcMessage, RpcServer } from "effect/rpc";
 import * as RpcTest from "effect/rpc/RpcTest";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -840,6 +841,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(YokaiFilesService.YokaiFilesService)({}),
   Layer.mock(YokaiUsageService.YokaiUsageService)({}),
   Layer.mock(YokaiTablesService.YokaiTablesService)({}),
+  Layer.mock(YokaiTeamRoom.YokaiTeamRoom)({}),
   Layer.mock(DocumentText.DocumentText)({}),
   Layer.mock(ServerSecretStore.ServerSecretStore)({}),
   Layer.mock(SecretCheck.SecretCheck)({}),

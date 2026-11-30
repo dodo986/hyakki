@@ -135,6 +135,7 @@ import * as YokaiMemoryService from "./yokai/YokaiMemoryService.ts";
 import * as YokaiTablesService from "./yokai/YokaiTablesService.ts";
 import * as YokaiMemories from "./persistence/YokaiMemories.ts";
 import * as YokaiFilesService from "./yokai/YokaiFilesService.ts";
+import * as YokaiTeamRoom from "./yokai/YokaiTeamRoom.ts";
 import * as YokaiConversationFiles from "./persistence/YokaiConversationFiles.ts";
 import * as YokaiConversationUsage from "./persistence/YokaiConversationUsage.ts";
 import * as YokaiUsageService from "./yokai/YokaiUsageService.ts";
@@ -1007,6 +1008,7 @@ const layerMakeRoutes = Layer.mergeAll(
       YokaiFilesService.layer.pipe(Layer.provide(YokaiConversationFiles.layer)),
       YokaiUsageService.layer.pipe(Layer.provide(YokaiConversationUsage.layer)),
       YokaiTablesService.layer,
+      YokaiTeamRoom.layer,
     ).pipe(Layer.provide(layerServerSettings)),
   ),
   Layer.provide(layerServerSettings),

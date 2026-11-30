@@ -101,6 +101,32 @@ describe("Yokai profiles", () => {
     const removed = applyServerSettingsPatch(edited, { removeYokai: "one" });
     expect(applyServerSettingsPatch(removed, { editYokai: profile }).yokais).toEqual([]);
   });
+  it("saves, edits and deletes Yokai teams, and a removed Yokai leaves its teams", () => {
+    const yokai = (id: string) => ({
+      id,
+      name: id,
+      role: "",
+      instructions: "",
+      description: "",
+      projectId: ProjectId.make("project"),
+      threadId: null,
+      modelSelection: null,
+    });
+    const withYokais = applyServerSettingsPatch(
+      applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, { upsertYokai: yokai("kappa") }),
+      { upsertYokai: yokai("tengu") },
+    );
+    const team = { id: "night", name: "Night", purpose: "", memberIds: ["kappa", "tengu", "gone"] };
+    const created = applyServerSettingsPatch(withYokais, { upsertYokaiTeam: team });
+    expect(created.yokaiTeams).toEqual([{ ...team, memberIds: ["kappa", "tengu"] }]);
+    const renamed = applyServerSettingsPatch(created, {
+      upsertYokaiTeam: { ...team, name: "Day", memberIds: ["kappa", "tengu"] },
+    });
+    expect(renamed.yokaiTeams.map(({ name }) => name)).toEqual(["Day"]);
+    const left = applyServerSettingsPatch(renamed, { removeYokai: "tengu" });
+    expect(left.yokaiTeams[0]?.memberIds).toEqual(["kappa"]);
+    expect(applyServerSettingsPatch(left, { removeYokaiTeam: "night" }).yokaiTeams).toEqual([]);
+  });
   it("updates one profile without overwriting another and removes only the requested profile", () => {
     const first = {
       id: "one",

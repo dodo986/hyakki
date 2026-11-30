@@ -67,6 +67,7 @@ import {
   CalendarClockIcon,
   ChartNoAxesColumnIcon,
   GhostIcon,
+  LayoutDashboardIcon,
   StoreIcon,
   CheckIcon,
   ChevronRightIcon,
@@ -1805,6 +1806,16 @@ function OpenCommandPaletteDialog(props: {
   }
 
   actionItems.push(
+    {
+      kind: "action",
+      value: "action:dashboard",
+      searchTerms: ["dashboard", "overview", "home", "running", "activity", "tokens", "prowl"],
+      title: gt("Open dashboard"),
+      icon: <LayoutDashboardIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await navigate({ to: "/dashboard" });
+      },
+    },
     {
       kind: "action",
       value: "action:yokais",

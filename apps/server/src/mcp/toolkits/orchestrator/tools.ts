@@ -51,6 +51,9 @@ import {
   YokaiMessageTeammateInput,
   YokaiMessageTeammateResult,
   YokaiTeammatesResult,
+  YokaiTeamPostToolInput,
+  YokaiTeamReadToolInput,
+  YokaiTeamRoomToolResult,
 } from "@hyakki/contracts";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as Schema from "effect/Schema";
@@ -66,6 +69,7 @@ import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
 import * as ThreadMetadataMcpService from "../../ThreadMetadataMcpService.ts";
 import * as YokaiMemoryService from "../../../yokai/YokaiMemoryService.ts";
 import * as YokaiTablesService from "../../../yokai/YokaiTablesService.ts";
+import * as YokaiTeamRoom from "../../../yokai/YokaiTeamRoom.ts";
 
 const dependencies = [
   McpInvocationContext.McpInvocationContext,
@@ -180,7 +184,7 @@ const YokaiForgetMemoryTool = Tool.make("yokai_forget_memory", {
 
 const YokaiListTeammatesTool = Tool.make("yokai_list_teammates", {
   description:
-    "List the other Yokais on this server: id, name, role, and description of what each does. Only available in a Yokai conversation.",
+    "List your teammates, the Yokais in your teams: id, name, role, and description of what each does. Only available in a Yokai conversation.",
   success: YokaiTeammatesResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return",
@@ -191,7 +195,7 @@ const YokaiListTeammatesTool = Tool.make("yokai_list_teammates", {
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 const YokaiMessageTeammateTool = Tool.make("yokai_message_teammate", {
   description:
-    "Send work or an answer to another Yokai. It arrives as a new message in their conversation, starting one if needed. Returns at once; their answer arrives later as a new message here, so do not wait or poll.",
+    "Send work or an answer to one teammate (a Yokai in one of your teams). It arrives as a new message in their conversation, starting one if needed. Returns at once; their answer arrives later as a new message here, so do not wait or poll. To talk with the whole team, use yokai_team_post.",
   parameters: YokaiMessageTeammateInput,
   success: YokaiMessageTeammateResult,
   failure: OrchestratorMcpFailure,
@@ -201,6 +205,36 @@ const YokaiMessageTeammateTool = Tool.make("yokai_message_teammate", {
   .annotate(Tool.Title, "Message a Yokai teammate")
   .annotate(Tool.Destructive, false)
   .annotate(Tool.OpenWorld, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
+const yokaiTeamDependencies = [
+  McpInvocationContext.McpInvocationContext,
+  ThreadManagementService.ThreadManagementService,
+  YokaiTeamRoom.YokaiTeamRoom,
+];
+const YokaiTeamReadTool = Tool.make("yokai_team_read", {
+  description:
+    "Read your Yokai team's room: its purpose, members, shared folder, and latest messages. Only available in a Yokai conversation.",
+  parameters: YokaiTeamReadToolInput,
+  success: YokaiTeamRoomToolResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies: yokaiTeamDependencies,
+})
+  .annotate(Tool.Title, "Read Yokai team room")
+  .annotate(Tool.Readonly, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+const YokaiTeamPostTool = Tool.make("yokai_team_post", {
+  description:
+    "Post in your Yokai team's room, which the user and every member read. Other members are woken with it, so post to plan together, split work, and report results, not to acknowledge. Returns the latest messages.",
+  parameters: YokaiTeamPostToolInput,
+  success: YokaiTeamRoomToolResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies: yokaiTeamDependencies,
+})
+  .annotate(Tool.Title, "Post in Yokai team room")
+  .annotate(Tool.Destructive, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const OrchestratorCapabilitiesTool = Tool.make("orchestrator_capabilities", {
@@ -529,6 +563,8 @@ export const OrchestratorToolkit = Toolkit.make(
   YokaiForgetMemoryTool,
   YokaiListTeammatesTool,
   YokaiMessageTeammateTool,
+  YokaiTeamReadTool,
+  YokaiTeamPostTool,
   OrchestratorCapabilitiesTool,
   DelegateTaskTool,
   TaskStatusTool,

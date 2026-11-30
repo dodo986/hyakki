@@ -943,8 +943,20 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
           ];
     },
   );
+  // A schedule's next time moves each time it fires, so it is read with each list.
+  const scheduled = Effect.forEach(summaries, (summary) => {
+    const definition = latest(summary.name)![0];
+    const schedules = definition.triggers.filter((trigger) => trigger.kind === "schedule");
+    if (schedules.length === 0) return Effect.succeed(summary);
+    return Effect.forEach(schedules, (trigger) =>
+      Effect.map(store.triggerNext(stateId(definition, trigger)), (nextAt) => ({
+        schedule: trigger.schedule,
+        ...(nextAt === undefined ? {} : { nextAt }),
+      })),
+    ).pipe(Effect.map((list) => ({ ...summary, schedules: list })));
+  });
   const snapshot = Effect.all({
-    workflows: Effect.succeed(summaries),
+    workflows: scheduled,
     runs: Effect.map(store.runs(undefined), (rows) => rows.map(toRun)),
     questions,
   });

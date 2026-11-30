@@ -41,6 +41,7 @@ import * as MilestoneEvents from "../milestones/MilestoneEvents.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import { threadIsolation } from "./threadIsolation.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as PullRequestWatchService from "../pullRequest/PullRequestWatchService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
@@ -305,11 +306,13 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       linkedEnvironments: settings.linkedEnvironmentsEnabled,
       agentFeedback: settings.agentFeedback.mode,
       workflows: settings.workflowsEnabled,
+      teams: { yokais: settings.yokais, yokaiTeams: settings.yokaiTeams },
     })),
     Effect.orElseSucceed(() => ({
       linkedEnvironments: false,
       agentFeedback: "off" as const,
       workflows: false,
+      teams: { yokais: [], yokaiTeams: [] },
     })),
   );
   const pullRequests = yield* Effect.serviceOption(PullRequestService.PullRequestService);
@@ -354,6 +357,23 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
             Effect.orElseSucceed(() => undefined),
           ),
   });
+  // A thread's lineage and workflow run never change, so only Yokai membership is read per request.
+  const familyOfThread = yield* Cache.make({
+    capacity: 1_000,
+    timeToLive: Duration.minutes(1),
+    lookup: (threadId: ThreadId) =>
+      Option.isNone(projections)
+        ? Effect.succeed(null)
+        : Effect.gen(function* () {
+            const caller = yield* projections.value.getThreadShell(threadId);
+            if (caller === null) return null;
+            const root =
+              caller.lineage.rootThreadId === caller.id
+                ? caller
+                : yield* projections.value.getThreadShell(caller.lineage.rootThreadId);
+            return { caller, root };
+          }).pipe(Effect.orElseSucceed(() => null)),
+  });
   const authenticateRequest = Effect.fn("McpHttpServer.authenticateRequest")(function* (
     request: HttpServerRequest.HttpServerRequest,
   ) {
@@ -384,13 +404,19 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     const asked = withModeLimit(withSenderThread(invocation, request), request);
     if (asked === undefined) return invalidModeLimit;
     const limited = McpInvocationContext.withRuntimeModeCeiling(asked, runtimeModeCeiling);
-    const { linkedEnvironments, agentFeedback, workflows } = yield* settingsFlags;
+    const { linkedEnvironments, agentFeedback, workflows, teams } = yield* settingsFlags;
     if (limited.client?.linked === true && !linkedEnvironments) return linkedEnvironmentsOff;
     const origin = Option.getOrUndefined(Option.map(requestUrl(request), (url) => url.origin));
     const forge =
       limited.thread === undefined
         ? undefined
         : yield* Cache.get(forgeOfThread, limited.thread.threadId);
+    const family =
+      limited.thread === undefined
+        ? null
+        : yield* Cache.get(familyOfThread, limited.thread.threadId);
+    const isolation =
+      family === null ? undefined : threadIsolation(teams, family.caller, family.root);
     return {
       ...limited,
       linkedEnvironments,
@@ -398,6 +424,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       workflows,
       origin,
       ...(forge === undefined ? {} : { forge }),
+      ...(isolation === undefined ? {} : { isolation }),
     };
   });
   // Untraced: a span here would wrap the tool call; the HTTP server span already covers it.

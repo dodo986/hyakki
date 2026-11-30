@@ -2856,6 +2856,7 @@ export const CLAUDE_READ_ONLY_HYAKKI_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = 
   "mcp__hyakki__yokai_query_table",
   "mcp__hyakki__yokai_list_memories",
   "mcp__hyakki__yokai_list_teammates",
+  "mcp__hyakki__yokai_team_read",
   "mcp__hyakki__list_scheduled_tasks",
   "mcp__hyakki__hyakki_background_wait",
   "mcp__hyakki__hyakki_thread_list",

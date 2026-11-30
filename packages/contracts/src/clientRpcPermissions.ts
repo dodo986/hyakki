@@ -27,6 +27,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.yokaiPutMemory]: AuthSettingsWriteScope,
   [WS_METHODS.yokaiRemoveMemory]: AuthSettingsWriteScope,
   [WS_METHODS.yokaiRemoveTable]: AuthOrchestrationOperateScope,
+  [WS_METHODS.yokaiTeamRoomPost]: AuthOrchestrationOperateScope,
   [WS_METHODS.providerAuthRemoveMethod]: AuthProvidersManageScope,
   // An MCP sign-in stores a credential for the agent, as an account sign-in does.
   [WS_METHODS.providerMcpSignInStart]: AuthProvidersManageScope,

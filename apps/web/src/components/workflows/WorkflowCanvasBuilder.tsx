@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 import {
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useRef,
   useState,
@@ -41,13 +42,14 @@ import {
 } from "react";
 
 import { requestConfirmDialog } from "../../confirmDialog";
-import { randomUUID } from "../../lib/utils";
+import { isMacPlatform, randomUUID } from "../../lib/utils";
 import { useProjects } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { Kbd } from "../ui/kbd";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Textarea } from "../ui/textarea";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -61,6 +63,7 @@ import {
   compileCanvas,
   canInsertCanvasKind,
   canInsertOnCanvasEdge,
+  canvasNodeGap,
   canvasRunInput,
   canvasScheduleMode,
   canvasYokaiChoices,
@@ -150,7 +153,9 @@ export default function WorkflowCanvasBuilder({
   const targetName = (target: CanvasAgentTarget) => {
     const name = canvasTargetName(target, targets);
     if (name === null) return gt("Choose where it runs");
-    return target.project === undefined ? name : gt("New thread in {project}", { project: name });
+    return target.project === undefined
+      ? name
+      : gt("New conversation in {project}", { project: name });
   };
   const canSave = useAtomValue(
     serverEnvironment.saveWorkflowDefinition.permissionAtom(environmentId),
@@ -207,6 +212,7 @@ export default function WorkflowCanvasBuilder({
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
   const [nameMissing, setNameMissing] = useState(false);
   const nameInput = useRef<HTMLInputElement>(null);
   const [hookPath, setHookPath] = useState<string | null>(null);
@@ -321,12 +327,45 @@ export default function WorkflowCanvasBuilder({
     enableBeforeUnload: () => dirty,
   });
 
+  const stepKinds = [
+    {
+      kind: "agent",
+      label: gt("Agent step"),
+      description: gt("An agent does a task in a new thread or a Yokai."),
+      Icon: GhostIcon,
+    },
+    {
+      kind: "approval",
+      label: gt("Approval"),
+      description: gt("Wait for you to approve before going on."),
+      Icon: ShieldCheckIcon,
+    },
+    {
+      kind: "parallel",
+      label: gt("Parallel"),
+      description: gt("Several agents work at the same time."),
+      Icon: GitForkIcon,
+    },
+    {
+      kind: "condition",
+      label: gt("Condition"),
+      description: gt("An agent answers yes or no to pick a path."),
+      Icon: SplitIcon,
+    },
+  ] as const;
+  const nodeTitle = (node: CanvasNode) =>
+    node.kind === "start"
+      ? gt("Start")
+      : node.kind === "end"
+        ? gt("Finish")
+        : node.name || stepKinds.find((item) => item.kind === node.kind)!.label;
   const update = (next: CanvasWorkflow, record = true) => {
     if (record) setHistory((current) => canvasHistory.record(current, graph));
     draftRevision.current += 1;
     setGraph(next);
     setDirty(JSON.stringify(next) !== JSON.stringify(savedGraph.current));
     setMessage(null);
+    setProblem(null);
     setHookPath(null);
   };
   const updateNode = (node: CanvasNode, record = true) =>
@@ -355,6 +394,7 @@ export default function WorkflowCanvasBuilder({
     );
     setDirty(JSON.stringify(result.value) !== JSON.stringify(savedGraph.current));
     setMessage(null);
+    setProblem(null);
     setHookPath(null);
     draftRevision.current += 1;
   };
@@ -443,9 +483,11 @@ export default function WorkflowCanvasBuilder({
     const id = randomUUID();
     const x = 0;
     const y = 0;
+    // Named after its kind, as its card reads, so an unnamed step does not block saving.
+    const name = stepKinds.find((item) => item.kind === kind)!.label;
     const node: CanvasNode =
       kind === "agent"
-        ? { ...defaultTarget, id, kind, x, y, name: "", brief: "" }
+        ? { ...defaultTarget, id, kind, x, y, name, brief: "" }
         : kind === "condition"
           ? {
               ...defaultTarget,
@@ -453,7 +495,7 @@ export default function WorkflowCanvasBuilder({
               kind,
               x,
               y,
-              name: "",
+              name,
               rule: "",
               yes: { ...defaultTarget, brief: "" },
               no: { ...defaultTarget, brief: "" },
@@ -464,13 +506,13 @@ export default function WorkflowCanvasBuilder({
                 kind,
                 x,
                 y,
-                name: "",
+                name,
                 tasks: [
                   { ...defaultTarget, id: randomUUID(), brief: "" },
                   { ...defaultTarget, id: randomUUID(), brief: "" },
                 ],
               }
-            : { id, kind, x, y, name: "", question: "" };
+            : { id, kind, x, y, name, question: "" };
     const next = edge
       ? insertCanvasNodeOnEdge(graph, edge, node)
       : insertCanvasNode(graph, after, node);
@@ -536,6 +578,23 @@ export default function WorkflowCanvasBuilder({
     draftRevision.current += 1;
     setDirty(false);
     setMessage(null);
+    setProblem(null);
+  };
+  /** Select a step, open its settings and scroll it into view, to show what it needs. */
+  const reveal = (id: string) => {
+    setSelected(id);
+    setShowSettings(true);
+    const node = graph.nodes.find((item) => item.id === id);
+    const viewport = canvasViewport.current;
+    if (!node || !viewport) return;
+    viewport.scrollTo(
+      revealCanvasNode(node, zoom, {
+        left: viewport.scrollLeft,
+        top: viewport.scrollTop,
+        width: viewport.clientWidth,
+        height: viewport.clientHeight,
+      }),
+    );
   };
   const saveNow = async () => {
     if (!connected || !canSave || busy || !query.data) return;
@@ -546,16 +605,30 @@ export default function WorkflowCanvasBuilder({
     }
     const missing = missingCanvasYokai(graph, new Set(choices.map((yokai) => yokai.threadId!)));
     if (missing) {
-      setSelected(missing.id);
-      setShowSettings(true);
-      setMessage(gt("This Yokai is no longer available. Choose another for this step."));
+      reveal(missing.id);
+      setProblem(gt("This Yokai is no longer available. Choose another for this step."));
       return;
     }
     const incomplete = incompleteCanvasNode(graph);
     if (incomplete) {
-      setSelected(incomplete.id);
-      setShowSettings(true);
-      setMessage(gt("Finish this step before saving: give it a name, a task, and where it runs."));
+      reveal(incomplete.id);
+      const step = nodeTitle(incomplete);
+      const gap = canvasNodeGap(graph, incomplete);
+      setProblem(
+        gap === "name"
+          ? gt("Give this step a name in Step name, then save.")
+          : gap === "target"
+            ? gt("Choose where “{step}” runs, then save.", { step })
+            : gap === "question"
+              ? gt("Write the question for “{step}”, then save.", { step })
+              : gap === "rule"
+                ? gt("Write the decision rule for “{step}”, then save.", { step })
+                : gap === "outcome"
+                  ? gt("Give each outcome of “{step}” a task and where it runs, then save.", {
+                      step,
+                    })
+                  : gt("Write the task for “{step}”, then save.", { step }),
+      );
       return;
     }
     const savedRevision = draftRevision.current;
@@ -569,7 +642,7 @@ export default function WorkflowCanvasBuilder({
       source = compileCanvas(namedGraph);
     } catch (error) {
       const detail = error instanceof Error ? error.message : "";
-      setMessage(
+      setProblem(
         detail === "Choose a loop repeat limit between 1 and 1000."
           ? gt("Choose a loop repeat limit between 1 and 1000.")
           : detail === "Step names cannot end with an iteration number when a workflow has loops."
@@ -581,7 +654,7 @@ export default function WorkflowCanvasBuilder({
     if (source === baseline) {
       savedGraph.current = graph;
       setDirty(false);
-      setMessage(gt("Saved"));
+      setMessage(null);
       return;
     }
     const name =
@@ -596,11 +669,17 @@ export default function WorkflowCanvasBuilder({
       nameInput.current?.focus();
       return;
     }
-    if (
-      (file === null && query.data.files.some((candidate) => candidate.name === name)) ||
-      changedElsewhere
-    ) {
-      setMessage(
+    if (file === null && query.data.files.some((candidate) => candidate.name === name)) {
+      setProblem(
+        gt("A workflow named “{name}” already exists. Give this one another name.", {
+          name: graph.name.trim(),
+        }),
+      );
+      nameInput.current?.focus();
+      return;
+    }
+    if (changedElsewhere) {
+      setProblem(
         gt("This workflow file changed or already exists. Open it from Definitions before saving."),
       );
       return;
@@ -609,12 +688,12 @@ export default function WorkflowCanvasBuilder({
     const result = await save({ environmentId, input: { name, source, expectedSource: baseline } });
     setBusy(false);
     if (result._tag === "Failure") {
-      if (!isAtomCommandInterrupted(result)) setMessage(String(squashAtomCommandFailure(result)));
+      if (!isAtomCommandInterrupted(result)) setProblem(String(squashAtomCommandFailure(result)));
       return;
     }
     if (!result.value.changed) {
-      setMessage(
-        result.value.problems.map((problem) => problem.message).join("\n") ||
+      setProblem(
+        result.value.problems.map((item) => item.message).join("\n") ||
           gt("Could not save changes. Try again."),
       );
       return;
@@ -652,10 +731,21 @@ export default function WorkflowCanvasBuilder({
     setDirty(draftRevision.current !== savedRevision);
     setMessage(
       result.value.problems.length > 0
-        ? result.value.problems.map((problem) => problem.message).join("\n")
-        : gt("Saved"),
+        ? result.value.problems.map((item) => item.message).join("\n")
+        : null,
     );
   };
+  const saveShortcut = useEffectEvent((event: KeyboardEvent) => {
+    const mac = isMacPlatform(navigator.platform);
+    if (event.key.toLowerCase() !== "s" || !(mac ? event.metaKey : event.ctrlKey)) return;
+    event.preventDefault();
+    void saveNow();
+  });
+  // oxlint-disable-next-line hyakki/no-unreasoned-state-sync -- Cmd/Ctrl+S saves wherever focus is, including the canvas background.
+  useEffect(() => {
+    window.addEventListener("keydown", saveShortcut);
+    return () => window.removeEventListener("keydown", saveShortcut);
+  }, []);
   const runNow = async () => {
     if (!connected || !canRun || !file || dirty || changedElsewhere || busy) return;
     setBusy(true);
@@ -715,38 +805,6 @@ export default function WorkflowCanvasBuilder({
   const canvasHeight = loopEdges.length
     ? Math.max(height, loopBottom + (loopEdges.length - 1) * 48 + 70)
     : height;
-  const stepKinds = [
-    {
-      kind: "agent",
-      label: gt("Agent step"),
-      description: gt("An agent does a task in a new thread or a Yokai."),
-      Icon: GhostIcon,
-    },
-    {
-      kind: "approval",
-      label: gt("Approval"),
-      description: gt("Wait for you to approve before going on."),
-      Icon: ShieldCheckIcon,
-    },
-    {
-      kind: "parallel",
-      label: gt("Parallel"),
-      description: gt("Several agents work at the same time."),
-      Icon: GitForkIcon,
-    },
-    {
-      kind: "condition",
-      label: gt("Condition"),
-      description: gt("An agent answers yes or no to pick a path."),
-      Icon: SplitIcon,
-    },
-  ] as const;
-  const nodeTitle = (node: CanvasNode) =>
-    node.kind === "start"
-      ? gt("Start")
-      : node.kind === "end"
-        ? gt("Finish")
-        : node.name || stepKinds.find((item) => item.kind === node.kind)!.label;
   const stepKindItems = (after: string, edge: WorkflowGraphEdge | undefined, close: () => void) =>
     stepKinds.map(({ kind, label, description, Icon }) => (
       <button
@@ -871,20 +929,42 @@ export default function WorkflowCanvasBuilder({
           </TipButton>
         </div>
         <div className="flex-1" />
-        {dirty ? (
-          <span className="text-xs text-muted-foreground">
-            <T>Unsaved changes</T>
-          </span>
-        ) : null}
-        <Button
-          size="sm"
-          variant={file === null || dirty ? "default" : "outline"}
-          disabled={!connected || !canSave || busy || !query.data || (file !== null && !dirty)}
-          onClick={() => void saveNow()}
-        >
-          <SaveIcon />
-          <T>Save</T>
-        </Button>
+        <span role="status" className="text-xs text-muted-foreground">
+          {!canSave
+            ? gt("Read-only")
+            : !query.data
+              ? query.error
+                ? gt("Could not load workflows")
+                : gt("Loading…")
+              : dirty
+                ? gt("Unsaved changes")
+                : file !== null
+                  ? gt("Saved")
+                  : null}
+        </span>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                size="sm"
+                variant={file === null || dirty ? "default" : "outline"}
+                disabled={
+                  !connected || !canSave || busy || !query.data || (file !== null && !dirty)
+                }
+                onClick={() => void saveNow()}
+              />
+            }
+          >
+            <SaveIcon />
+            <T>Save</T>
+          </TooltipTrigger>
+          <TooltipPopup>
+            <span className="flex items-center gap-2">
+              {gt("Save")}
+              <Kbd>{isMacPlatform(navigator.platform) ? "⌘S" : "Ctrl+S"}</Kbd>
+            </span>
+          </TooltipPopup>
+        </Tooltip>
         <Tooltip>
           <TooltipTrigger
             render={
@@ -969,6 +1049,10 @@ export default function WorkflowCanvasBuilder({
           className="border-b px-4 py-2 text-sm text-destructive-foreground"
         >
           <T>Name the workflow to save it.</T>
+        </p>
+      ) : problem ? (
+        <p role="alert" className="border-b px-4 py-2 text-sm text-destructive-foreground">
+          {problem}
         </p>
       ) : message ? (
         <p role="status" className="border-b px-4 py-2 text-sm text-muted-foreground">
@@ -1455,7 +1539,7 @@ export default function WorkflowCanvasBuilder({
                                 ariaLabel={node.kind === "agent" ? gt("Runs in") : gt("Decided by")}
                                 target={node}
                                 choices={targets}
-                                className="min-w-0 max-w-full cursor-pointer truncate rounded-sm border-0 bg-transparent p-0 text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                                inline
                                 onFocus={() => setSelected(node.id)}
                                 onChange={(target) => updateNode(withCanvasTarget(node, target))}
                               />
@@ -1696,6 +1780,25 @@ export default function WorkflowCanvasBuilder({
                   />
                   <span>
                     <T>Pass each reply to the next step</T>
+                  </span>
+                </label>
+                <label className="flex items-start gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={graph.oneThread === true}
+                    onChange={(event) => update({ ...graph, oneThread: event.target.checked })}
+                    className="mt-1"
+                  />
+                  <span className="space-y-1">
+                    <span className="block">
+                      <T>Steps share one conversation</T>
+                    </span>
+                    <span className="block text-xs text-muted-foreground">
+                      <T>
+                        Later steps in a project continue the conversation the first one starts, so
+                        they see the earlier work. Yokai steps and parallel work keep their own.
+                      </T>
+                    </span>
                   </span>
                 </label>
                 {graph.edges.some((edge) => edge.loop) ? (

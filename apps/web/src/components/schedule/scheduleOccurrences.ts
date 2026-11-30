@@ -1,4 +1,4 @@
-import type { ScheduledTask } from "@hyakki/contracts";
+import type { ScheduledTask, WorkflowSchedule } from "@hyakki/contracts";
 
 export interface ScheduleOccurrence {
   readonly at: number;
@@ -7,6 +7,23 @@ export interface ScheduleOccurrence {
 
 type ScheduleTaskTimes = Pick<ScheduledTask, "schedule" | "enabled" | "createdAt"> &
   Partial<Pick<ScheduledTask, "nextRunAt">>;
+
+/**
+ * A workflow schedule as a task's times. Its past runs are not known here, so nothing before
+ * `now`, or before its next time, is drawn.
+ */
+export function workflowScheduleTimes(
+  { schedule, nextAt }: WorkflowSchedule,
+  now: number,
+): ScheduleTaskTimes {
+  const next = nextAt === undefined ? Number.NaN : Date.parse(nextAt);
+  return {
+    schedule,
+    enabled: true,
+    createdAt: new Date(Number.isNaN(next) ? now : Math.max(now, next)).toISOString(),
+    ...(nextAt === undefined ? {} : { nextRunAt: nextAt }),
+  };
+}
 
 // ponytail: an interval of at least an hour yields at most 24 rows a day, so the 42-day month grid
 // needs at most 1008 per task; shorter intervals collapse to one chip per day.

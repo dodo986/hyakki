@@ -1,5 +1,6 @@
 import * as YokaiMemoryService from "../yokai/YokaiMemoryService.ts";
 import * as YokaiTablesService from "../yokai/YokaiTablesService.ts";
+import * as YokaiTeamRoom from "../yokai/YokaiTeamRoom.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -577,6 +578,7 @@ const boxToolkitLayer = (thread: BoxThread) => {
     McpHttpServer.layerOrchestratorToolkit.pipe(
       Layer.provide(Layer.mock(YokaiMemoryService.YokaiMemoryService)({})),
       Layer.provide(Layer.mock(YokaiTablesService.YokaiTablesService)({})),
+      Layer.provide(Layer.mock(YokaiTeamRoom.YokaiTeamRoom)({})),
     ),
     McpHttpServer.layerProjectRegistration,
   ).pipe(
@@ -708,6 +710,7 @@ const makeLaptop = (
     const layerHere = McpHttpServer.layerOrchestratorToolkit.pipe(
       Layer.provide(Layer.mock(YokaiMemoryService.YokaiMemoryService)({})),
       Layer.provide(Layer.mock(YokaiTablesService.YokaiTablesService)({})),
+      Layer.provide(Layer.mock(YokaiTeamRoom.YokaiTeamRoom)({})),
       Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
       Layer.provideMerge(
         RemoteDelegation.layer.pipe(

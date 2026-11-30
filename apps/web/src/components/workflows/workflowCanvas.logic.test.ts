@@ -919,4 +919,178 @@ describe("visual workflow definitions", () => {
       incompleteCanvasNode(workflowTemplate("answer-issues", "project-1", () => `id-${next++}`)),
     ).toBeUndefined();
   });
+
+  describe("steps sharing one conversation", () => {
+    type Node = CanvasWorkflow["nodes"][number];
+    const inProject = { threadId: "", project: "project-1" };
+    const agent = (id: string, target: object = inProject): Node =>
+      ({ id, kind: "agent", x: 0, y: 0, name: id, brief: `Do ${id}`, ...target }) as Node;
+    const chain = (nodes: ReadonlyArray<Node>, oneThread?: boolean): CanvasWorkflow => {
+      const all: Node[] = [
+        { id: "start", kind: "start", x: 0, y: 0 },
+        ...nodes,
+        { id: "end", kind: "end", x: 0, y: 0 },
+      ];
+      return {
+        name: "shared",
+        version: 1,
+        schedule: "",
+        ...(oneThread === undefined ? {} : { oneThread }),
+        nodes: all,
+        edges: all.slice(1).map((node, index) => ({ from: all[index]!.id, to: node.id })),
+      };
+    };
+    /** Runs the compiled source, recording where each agent step was sent. */
+    const placements = (source: string) => {
+      const placed: Record<string, string> = {};
+      let started = 0;
+      const Hyakki = {
+        workflow: (_name: string, _options: unknown, run: () => Generator) => {
+          const iterator = run();
+          while (!iterator.next().done) {
+            /* drain the synchronous test effects */
+          }
+        },
+        *agent(
+          key: string,
+          options: { project?: string; thread?: { threadId: string }; returns?: unknown },
+        ) {
+          yield* [];
+          const threadId = options.thread?.threadId ?? `new-${started++}`;
+          placed[key] = options.thread ? `continues ${threadId}` : `starts ${threadId}`;
+          return { value: options.returns ? true : "reply", thread: { threadId } };
+        },
+      };
+      const Effect = {
+        fn: (run: () => Generator) => run,
+        *all(items: ReadonlyArray<Generator>) {
+          const out: unknown[] = [];
+          for (const item of items) out.push(yield* item);
+          return out;
+        },
+      };
+      new Function("Hyakki", "Effect", "Schema", "Option", source)(
+        Hyakki,
+        Effect,
+        { Boolean: {}, Struct: () => ({}) },
+        {},
+      );
+      return placed;
+    };
+
+    it("leaves graphs without the setting unchanged", () => {
+      const flow = chain([agent("a"), agent("b")]);
+      const source = compileCanvas(flow);
+      expect(source.match(/project: "project-1"/g)).toHaveLength(2);
+      expect(source).not.toContain(".thread");
+      expect(readCanvas(source)).toEqual(flow);
+      expect(placements(source)).toEqual({ a: "starts new-0", b: "starts new-1" });
+      expect(newCanvasWorkflow().oneThread).toBe(true);
+    });
+
+    it("continues the first project thread in later steps and decisions", () => {
+      const flow = chain(
+        [
+          agent("yokai", { threadId: "kappa" }),
+          agent("a"),
+          agent("b"),
+          {
+            id: "check",
+            kind: "condition",
+            x: 0,
+            y: 0,
+            name: "Check",
+            rule: "Done?",
+            ...inProject,
+            yes: { ...inProject, brief: "Ship" },
+            no: { threadId: "kappa", brief: "Ask" },
+          },
+          agent("c", { threadId: "", project: "project-2" }),
+        ],
+        true,
+      );
+      const source = compileCanvas(flow);
+      expect(source).toContain("thread: reply_2.thread");
+      expect(readCanvas(source)).toEqual(flow);
+      expect(placements(source)).toEqual({
+        yokai: "continues kappa",
+        a: "starts new-0",
+        b: "continues new-0",
+        "check/decision": "continues new-0",
+        "check/yes": "continues new-0",
+        c: "continues new-0",
+      });
+    });
+
+    it("keeps parallel work in threads of its own", () => {
+      const source = compileCanvas(
+        chain(
+          [
+            {
+              id: "both",
+              kind: "parallel",
+              x: 0,
+              y: 0,
+              name: "Both",
+              tasks: [
+                { id: "one", ...inProject, brief: "One" },
+                { id: "two", ...inProject, brief: "Two" },
+              ],
+            },
+            agent("a"),
+            agent("b"),
+          ],
+          true,
+        ),
+      );
+      expect(placements(source)).toEqual({
+        "both/one": "starts new-0",
+        "both/two": "starts new-1",
+        a: "starts new-2",
+        b: "continues new-2",
+      });
+    });
+
+    it("shares the conversation across branches decided at run time", () => {
+      const branched: CanvasWorkflow = {
+        ...chain([agent("a")], true),
+        nodes: [
+          { id: "start", kind: "start", x: 0, y: 0 },
+          agent("a", { threadId: "kappa" }),
+          {
+            id: "check",
+            kind: "condition",
+            x: 0,
+            y: 0,
+            name: "Check",
+            rule: "Done?",
+            ...inProject,
+            yes: { ...inProject, brief: "" },
+            no: { ...inProject, brief: "" },
+          },
+          agent("yes"),
+          agent("no"),
+          { id: "end", kind: "end", x: 0, y: 0 },
+        ],
+        edges: [
+          { from: "start", to: "a" },
+          { from: "a", to: "check" },
+          { from: "check", to: "yes", branch: "yes" },
+          { from: "check", to: "no", branch: "no" },
+          { from: "yes", to: "end" },
+          { from: "no", to: "end" },
+        ],
+      };
+      const source = compileCanvas(branched);
+      expect(readCanvas(source)).toEqual(branched);
+      expect(placements(source)).toEqual({
+        a: "continues kappa",
+        "check/decision": "starts new-0",
+        yes: "continues new-0",
+      });
+      const separate = compileCanvas({ ...branched, oneThread: false });
+      expect(separate).not.toContain("thread ??=");
+      expect(placements(separate)).toMatchObject({ yes: "starts new-1" });
+    });
+  });
 });

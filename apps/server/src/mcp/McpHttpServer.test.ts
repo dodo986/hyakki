@@ -1,5 +1,6 @@
 import * as YokaiMemoryService from "../yokai/YokaiMemoryService.ts";
 import * as YokaiTablesService from "../yokai/YokaiTablesService.ts";
+import * as YokaiTeamRoom from "../yokai/YokaiTeamRoom.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -667,6 +668,7 @@ it.effect(
         McpHttpServer.toolkitRegistration(OrchestratorToolkit, OrchestratorHandlers.layer).pipe(
           Layer.provide(Layer.mock(YokaiMemoryService.YokaiMemoryService)({})),
           Layer.provide(Layer.mock(YokaiTablesService.YokaiTablesService)({})),
+          Layer.provide(Layer.mock(YokaiTeamRoom.YokaiTeamRoom)({})),
           Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
           Layer.provide(
             Layer.mergeAll(
@@ -2131,8 +2133,9 @@ it.effect(
               Layer.mock(ProjectionStore.ProjectionStoreV2)({
                 getThreadShell: (threadId) =>
                   Effect.succeed({
+                    ...McpToolAccessTestkit.liveThreadShell(threadId),
                     projectId: ProjectId.make(threadId.replace("thread-", "project-")),
-                  } as never),
+                  }),
               }),
               NodeServices.layer,
               NodeCrypto.layer,

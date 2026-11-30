@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { type EnvironmentId, ProjectId, ProviderInstanceId } from "@hyakki/contracts";
 import { T, useGT } from "gt-react";
+import { FolderIcon, GhostIcon } from "lucide-react";
 
 import { useEnvironmentSettings } from "../../hooks/useSettings";
 import { getCustomModelOptionsByInstance } from "../../modelSelection";
@@ -13,6 +14,15 @@ import { serverEnvironment } from "../../state/server";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { SETTINGS_PICKER_TRIGGER_CLASSNAME } from "../settings/settingsLayout";
 import { Button } from "../ui/button";
+import {
+  Select,
+  SelectGroup,
+  SelectGroupLabel,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "../ui/select";
 import type { CanvasAgentTarget } from "./workflowCanvas.logic";
 
 export type CanvasTargetChoices = {
@@ -21,6 +31,7 @@ export type CanvasTargetChoices = {
     readonly id: string;
     readonly name: string;
     readonly threadId: string | null;
+    readonly chatColor?: string | null;
   }>;
 };
 
@@ -38,14 +49,15 @@ export function CanvasTargetSelect({
   target,
   choices,
   onChange,
-  className,
+  inline = false,
   ariaLabel,
   onFocus,
 }: {
   readonly target: CanvasAgentTarget;
   readonly choices: CanvasTargetChoices;
   readonly onChange: (target: CanvasAgentTarget) => void;
-  readonly className: string;
+  /** Sits in a step's card on the canvas instead of in a form. */
+  readonly inline?: boolean;
   readonly ariaLabel: string;
   readonly onFocus?: () => void;
 }) {
@@ -55,44 +67,82 @@ export function CanvasTargetSelect({
       ? `project:${target.project}`
       : target.threadId
         ? `yokai:${target.threadId}`
-        : "";
+        : null;
+  const project = choices.projects.find((item) => item.id === target.project);
+  const yokai = choices.yokais.find((item) => item.threadId === target.threadId);
   return (
-    <select
-      aria-label={ariaLabel}
+    <Select
       value={value}
-      className={className}
-      onPointerDown={(event) => event.stopPropagation()}
-      onFocus={onFocus}
-      onChange={(event) => {
-        const [kind, id = ""] = event.currentTarget.value.split(/:(.*)/s);
+      onValueChange={(next) => {
+        if (!next) return;
+        const [kind, id = ""] = next.split(/:(.*)/s);
         onChange(
           kind === "project"
             ? { threadId: "", project: id, ...(target.model ? { model: target.model } : {}) }
-            : { threadId: kind === "yokai" ? id : "" },
+            : { threadId: id },
         );
       }}
     >
-      <option value="">{gt("Choose where it runs")}</option>
-      {choices.projects.length > 0 ? (
-        <optgroup label={gt("New agent thread in")}>
-          {choices.projects.map((project) => (
-            <option key={project.id} value={`project:${project.id}`}>
-              {gt("New thread in {project}", { project: project.title })}
-            </option>
-          ))}
-        </optgroup>
-      ) : null}
-      {choices.yokais.length > 0 ? (
-        <optgroup label={gt("Continue a Yokai")}>
-          {choices.yokais.map((yokai) => (
-            <option key={yokai.id} value={`yokai:${yokai.threadId}`}>
-              {yokai.name}
-            </option>
-          ))}
-        </optgroup>
-      ) : null}
-    </select>
+      <SelectTrigger
+        aria-label={ariaLabel}
+        variant={inline ? "ghost" : "default"}
+        size={inline ? "xs" : "default"}
+        className={inline ? "min-w-0 max-w-full" : undefined}
+        onPointerDown={(event) => event.stopPropagation()}
+        onFocus={onFocus}
+      >
+        <SelectValue placeholder={gt("Choose where it runs")}>
+          {project ? (
+            <span className="flex min-w-0 items-center gap-1.5">
+              {inline ? null : <FolderIcon />}
+              <span className="truncate">{project.title}</span>
+            </span>
+          ) : yokai ? (
+            <span className="flex min-w-0 items-center gap-1.5">
+              {inline ? null : <YokaiMark color={yokai.chatColor} />}
+              <span className="truncate">{yokai.name}</span>
+            </span>
+          ) : null}
+        </SelectValue>
+      </SelectTrigger>
+      <SelectPopup alignItemWithTrigger={false}>
+        {choices.projects.length > 0 ? (
+          <SelectGroup>
+            <SelectGroupLabel>
+              <T>New conversation in a project</T>
+            </SelectGroupLabel>
+            {choices.projects.map((item) => (
+              <SelectItem key={item.id} value={`project:${item.id}`}>
+                <span className="flex min-w-0 items-center gap-2">
+                  <FolderIcon />
+                  <span className="truncate">{item.title}</span>
+                </span>
+              </SelectItem>
+            ))}
+          </SelectGroup>
+        ) : null}
+        {choices.yokais.length > 0 ? (
+          <SelectGroup>
+            <SelectGroupLabel>
+              <T>Yokai</T>
+            </SelectGroupLabel>
+            {choices.yokais.map((item) => (
+              <SelectItem key={item.id} value={`yokai:${item.threadId}`}>
+                <span className="flex min-w-0 items-center gap-2">
+                  <YokaiMark color={item.chatColor} />
+                  <span className="truncate">{item.name}</span>
+                </span>
+              </SelectItem>
+            ))}
+          </SelectGroup>
+        ) : null}
+      </SelectPopup>
+    </Select>
   );
+}
+
+function YokaiMark({ color }: { readonly color: string | null | undefined }) {
+  return <GhostIcon style={color ? { color } : undefined} />;
 }
 
 /** The model a new thread starts with; unset follows the project's default. */
@@ -173,16 +223,15 @@ export function CanvasTargetFields({
 }) {
   return (
     <>
-      <label className="block space-y-2 text-sm">
-        <span>{label}</span>
+      <div className="space-y-2 text-sm">
+        <span className="block">{label}</span>
         <CanvasTargetSelect
           ariaLabel={label}
           target={target}
           choices={choices}
           onChange={onChange}
-          className="h-9 w-full rounded-md border bg-background px-2 text-sm"
         />
-      </label>
+      </div>
       {target.project !== undefined ? (
         <CanvasModelField
           environmentId={environmentId}

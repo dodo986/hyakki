@@ -1,6 +1,7 @@
 import { analyzeWorkflowGraph, type WorkflowGraphEdge } from "./workflowGraph";
 import {
   canvasTargetCode,
+  canvasConversation,
   compileBranchCanvas,
   distinctCanvasYokais,
   hasCanvasTarget,
@@ -75,6 +76,8 @@ export type CanvasWorkflow = {
   readonly weekdays?: ReadonlyArray<number>;
   readonly labelRuns?: boolean;
   readonly passResults?: boolean;
+  /** Later agent steps continue the first new project thread, so they see the earlier work. */
+  readonly oneThread?: boolean;
   readonly loopLimit?: number;
   readonly nodes: ReadonlyArray<CanvasNode>;
   readonly edges: ReadonlyArray<WorkflowGraphEdge>;
@@ -92,6 +95,7 @@ export function newCanvasWorkflow(yokai?: {
     schedule: "",
     labelRuns: true,
     passResults: true,
+    oneThread: true,
     nodes: [
       { id: "start", kind: "start", x: 80, y: 180 },
       ...(yokai
@@ -905,11 +909,15 @@ export function compileCanvas(graph: CanvasWorkflow): string {
       ? `${literal(brief + "\n\nWebhook request body:\n")} + request.body`
       : literal(brief);
   };
+  const conversation = canvasConversation(graph.oneThread === true);
   const steps = ordered.flatMap((node) => {
     if (node.kind === "agent") {
       const index = ordered.indexOf(node);
+      const starts = conversation.starts(node);
+      const target = conversation.target(node);
+      if (starts) conversation.started(`reply_${index}.thread`);
       return [
-        `    ${needsOutput(index) ? `const reply_${index} = ` : ""}yield* Hyakki.agent(${literal(node.stepKey ?? node.id)}, { brief: ${briefFor(node.brief, index)}, ${canvasTargetCode(node)} });`,
+        `    ${needsOutput(index) || starts ? `const reply_${index} = ` : ""}yield* Hyakki.agent(${literal(node.stepKey ?? node.id)}, { brief: ${briefFor(node.brief, index)}, ${target} });`,
       ];
     }
     if (node.kind === "approval") {
@@ -921,19 +929,26 @@ export function compileCanvas(graph: CanvasWorkflow): string {
     if (node.kind === "condition") {
       const key = node.stepKey ?? node.id;
       const index = ordered.indexOf(node);
-      const capture = needsOutput(index);
       const priorIndex = precedingResponseIndex(ordered, index);
       const prior =
         ordered[priorIndex]?.kind === "parallel"
           ? `reply_${priorIndex}.map((result) => result.value).join("\\n\\n")`
           : `reply_${priorIndex}.value`;
+      const decider = conversation.target(node);
+      if (conversation.starts(node)) conversation.started(`decision_${index}.thread`);
+      // Either outcome may start the conversation, so it is shared only when both would.
+      const starts = conversation.starts(node.yes) && conversation.starts(node.no);
+      const yes = conversation.target(node.yes);
+      const no = conversation.target(node.no);
+      if (starts) conversation.started(`reply_${index}.thread`);
+      const capture = needsOutput(index) || starts;
       return [
-        `    const decision_${index} = yield* Hyakki.agent(${literal(`${key}/decision`)}, { brief: ${literal(node.rule + "\n\nPrevious Yokai response:\n")} + ${prior}, ${canvasTargetCode(node)}, returns: Schema.Boolean });`,
+        `    const decision_${index} = yield* Hyakki.agent(${literal(`${key}/decision`)}, { brief: ${literal(node.rule + "\n\nPrevious Yokai response:\n")} + ${prior}, ${decider}, returns: Schema.Boolean });`,
         ...(capture ? [`    let reply_${index};`] : []),
         `    if (decision_${index}.value) {`,
-        `      ${capture ? `reply_${index} = ` : ""}yield* Hyakki.agent(${literal(`${key}/yes`)}, { brief: ${literal(node.yes.brief + "\n\nPrevious Yokai response:\n")} + ${prior}, ${canvasTargetCode(node.yes)} });`,
+        `      ${capture ? `reply_${index} = ` : ""}yield* Hyakki.agent(${literal(`${key}/yes`)}, { brief: ${literal(node.yes.brief + "\n\nPrevious Yokai response:\n")} + ${prior}, ${yes} });`,
         `    } else {`,
-        `      ${capture ? `reply_${index} = ` : ""}yield* Hyakki.agent(${literal(`${key}/no`)}, { brief: ${literal(node.no.brief + "\n\nPrevious Yokai response:\n")} + ${prior}, ${canvasTargetCode(node.no)} });`,
+        `      ${capture ? `reply_${index} = ` : ""}yield* Hyakki.agent(${literal(`${key}/no`)}, { brief: ${literal(node.no.brief + "\n\nPrevious Yokai response:\n")} + ${prior}, ${no} });`,
         `    }`,
       ];
     }
@@ -954,24 +969,26 @@ export function compileCanvas(graph: CanvasWorkflow): string {
   return `${marker}${encodeURIComponent(JSON.stringify(graph))}\nHyakki.workflow(${literal(graph.name.trim())}, { version: ${graph.version}, ${options} },\n  Effect.fn(function* (${mode === "webhook" ? "request" : ""}) {\n${steps.join("\n")}\n  }),\n);\n`;
 }
 
+/** What a step still needs before it can run, or null when it is ready. */
+export function canvasNodeGap(graph: CanvasWorkflow, node: CanvasNode) {
+  if (node.kind === "start" || node.kind === "end") return null;
+  if (!node.name.trim()) return "name";
+  if (node.kind === "approval") return node.question.trim() ? null : "question";
+  const targets = node.kind === "parallel" ? node.tasks : [node];
+  if (!targets.every(hasCanvasTarget)) return "target";
+  if (node.kind === "agent") return node.brief.trim() ? null : "task";
+  if (node.kind === "parallel")
+    return node.tasks.every((task) => task.brief.trim()) ? null : "task";
+  if (!node.rule.trim()) return "rule";
+  const branched = graph.edges.some((edge) => edge.from === node.id && edge.branch !== undefined);
+  return branched || [node.yes, node.no].every((side) => side.brief.trim() && hasCanvasTarget(side))
+    ? null
+    : "outcome";
+}
+
 /** The first step still missing something it needs to run, so the editor can point at it. */
 export function incompleteCanvasNode(graph: CanvasWorkflow) {
-  const branched = (id: string) =>
-    graph.edges.some((edge) => edge.from === id && edge.branch !== undefined);
-  return graph.nodes.find((node) => {
-    if (node.kind === "start" || node.kind === "end") return false;
-    if (!node.name.trim()) return true;
-    if (node.kind === "agent") return !node.brief.trim() || !hasCanvasTarget(node);
-    if (node.kind === "approval") return !node.question.trim();
-    if (node.kind === "parallel")
-      return node.tasks.some((task) => !task.brief.trim() || !hasCanvasTarget(task));
-    return (
-      !node.rule.trim() ||
-      !hasCanvasTarget(node) ||
-      (!branched(node.id) &&
-        [node.yes, node.no].some((side) => !side.brief.trim() || !hasCanvasTarget(side)))
-    );
-  });
+  return graph.nodes.find((node) => canvasNodeGap(graph, node) !== null);
 }
 
 export const canvasScheduleMode = (graph: CanvasWorkflow) =>

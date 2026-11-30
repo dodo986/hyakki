@@ -1,5 +1,6 @@
 import * as YokaiMemoryService from "../yokai/YokaiMemoryService.ts";
 import * as YokaiTablesService from "../yokai/YokaiTablesService.ts";
+import * as YokaiTeamRoom from "../yokai/YokaiTeamRoom.ts";
 import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -168,6 +169,7 @@ const makeLaptopWith = (
     const layerHere = McpHttpServer.layerOrchestratorToolkit.pipe(
       Layer.provide(Layer.mock(YokaiMemoryService.YokaiMemoryService)({})),
       Layer.provide(Layer.mock(YokaiTablesService.YokaiTablesService)({})),
+      Layer.provide(Layer.mock(YokaiTeamRoom.YokaiTeamRoom)({})),
       Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
       Layer.provideMerge(PeerLinkRequests.layer),
       Layer.provide(Layer.mock(PeerForwarding.PeerForwarding)({})),

@@ -31,6 +31,7 @@ import {
 } from "./linkOrigin.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import { resolveInteractionMode, resolveRuntimeMode } from "./delegatedTaskModes.ts";
+import { assertNotIsolated, assertReaches } from "./threadIsolation.ts";
 import {
   assertBroadestAccess,
   assertFullAccess,
@@ -153,6 +154,35 @@ export const reads = <P, A, E, R>(handle: (params: P) => Effect.Effect<A, E, R>)
     () => Effect.void,
   );
 
+/** Reads the threads `threads` names, which an isolated caller must reach. */
+export const readsThreads = <P, A, E, R>(
+  threads: (params: P) => ReadonlyArray<ThreadId | undefined>,
+  handle: (params: P) => Effect.Effect<A, E, R>,
+) =>
+  declare(
+    (params: P) =>
+      Effect.gen(function* () {
+        const caller = yield* loadCaller();
+        yield* assertReachesAll(caller, threads(params));
+        return yield* handle(params);
+      }),
+    () => Effect.void,
+  );
+
+const assertReachesAll = Effect.fnUntraced(function* (
+  caller: Caller,
+  threadIds: ReadonlyArray<ThreadId | undefined>,
+) {
+  if (caller.scope.isolation === undefined) return;
+  for (const threadId of threadIds) {
+    if (threadId === undefined || threadId === caller.scope.thread?.threadId) continue;
+    const target = yield* caller.threads
+      .getThreadShell(threadId)
+      .pipe(Effect.mapError(unavailable));
+    if (target !== null && target.deletedAt === null) yield* assertReaches(caller.scope, target);
+  }
+});
+
 export const readsAsCaller = <P, A, E, R>(handle: (params: P) => Effect.Effect<A, E, R>) =>
   declare((params: P) => requireThreadCaller.pipe(Effect.flatMap(() => handle(params))), undefined);
 
@@ -236,6 +266,7 @@ export const writesThreads = <P, A, E, R>(
           if (target !== null && target.deletedAt === null) {
             yield* assertTargetWithinLimits(caller.limits, target);
             yield* assertSameLink(caller, target);
+            yield* assertReaches(caller.scope, target);
           }
         }
         // Modes can rise after this check; the orchestrator rechecks under lock and records refusal before handlers wrap errors.
@@ -282,6 +313,10 @@ export const startsThreads = <P, A, E, R>(
   },
   handle: (params: P, modes: StartedModes) => Effect.Effect<A, E, R>,
   linked: "stamped" | { readonly refused: string },
+  options?: {
+    /** Whether an isolated caller may start one, as for a scheduled task that wakes the caller itself. */
+    readonly isolatedCallers?: "allowed";
+  },
 ) => {
   const started = Effect.fn("McpToolAccess.started")(function* (caller: Caller, params: P) {
     const requested = modes(params);
@@ -299,6 +334,8 @@ export const startsThreads = <P, A, E, R>(
       Effect.gen(function* () {
         const caller = yield* writingCaller;
         if (linked !== "stamped") yield* assertNotLinked(caller, linked.refused);
+        if (options?.isolatedCallers !== "allowed")
+          yield* assertNotIsolated(caller.scope, "start threads outside it");
         return yield* handle(params, yield* started(caller, params));
       }),
     (params: P) => Effect.flatMap(writingCaller, (caller) => started(caller, params)),
@@ -481,6 +518,7 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
         const target = PeerForwarding.remoteTarget(scope, environmentId);
         if (target === undefined) return yield* here(params);
         if (scope.linkedEnvironments === false) return yield* PeerForwarding.linkedEnvironmentsOff;
+        yield* assertNotIsolated(scope, "reach linked environments");
         yield* (remote as RemoteCheck<typeof params>)(params);
         if (Option.isNone(forwarding)) return yield* linksUnavailable;
         const result = yield* forwarding.value.call(scope, tool, target, {

@@ -10,8 +10,10 @@ import {
 } from "@hyakki/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
@@ -19,6 +21,8 @@ import * as ProviderAdapter from "@hyakki/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import { allowedFolderPathsForThread } from "../workspace/YokaiFolderPolicy.ts";
+import * as ServerConfig from "../config.ts";
+import { yokaiTeamSharedFolder, yokaiTeamsForThread } from "../yokai/yokaiTeamFolders.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 
 export class RuntimePolicyResolveError extends Schema.TaggedError<RuntimePolicyResolveError>()(
@@ -147,6 +151,26 @@ export const layerFromProjectStore: Layer.Layer<
     const serverSettings = yield* ServerSettings.ServerSettingsService;
     const { managedPolicy } = serverSettings;
     const maxRuntimeMode = managedPolicy?.limits?.maxRuntimeMode;
+    // Optional so policies built without the server's files, as in tests, skip team folders.
+    const teamFiles = Option.all({
+      config: yield* Effect.serviceOption(ServerConfig.ServerConfig),
+      fileSystem: yield* Effect.serviceOption(FileSystem.FileSystem),
+      path: yield* Effect.serviceOption(Path.Path),
+    });
+    const teamFoldersFor = Effect.fn("RuntimePolicyV2.teamFolders")(function* (
+      settings: Parameters<typeof yokaiTeamsForThread>[0],
+      threadId: ThreadId,
+    ) {
+      if (Option.isNone(teamFiles)) return [];
+      const { config, fileSystem, path } = teamFiles.value;
+      return yield* Effect.forEach(yokaiTeamsForThread(settings, threadId), (team) => {
+        const folder = yokaiTeamSharedFolder(path, config.stateDir, team.id);
+        return fileSystem.makeDirectory(folder, { recursive: true }).pipe(
+          Effect.as([{ name: `Team ${team.name}`, path: folder, isGitRepository: false }]),
+          Effect.orElseSucceed(() => []),
+        );
+      }).pipe(Effect.map((folders) => folders.flat()));
+    });
     return RuntimePolicyV2.of({
       resolve: Effect.fn("RuntimePolicyV2.resolve")(function* (input) {
         yield* refuseAboveCeiling(managedPolicy, input.thread);
@@ -205,12 +229,24 @@ export const layerFromProjectStore: Layer.Layer<
               ),
             ),
           );
+        const teamFolders = yield* teamFoldersFor(settings, input.thread.id);
+        const folders = [...(workspace?.folders ?? []), ...teamFolders];
         return ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
           runtimeMode: providerRuntimeMode(input.thread.runtimeMode, supportedRuntimeModes),
           interactionMode: input.thread.interactionMode,
           cwd,
           ...(maxRuntimeMode === undefined ? {} : { maxRuntimeMode }),
-          ...(workspace === undefined || workspace.folders.length === 0 ? {} : { workspace }),
+          ...(folders.length === 0
+            ? {}
+            : {
+                workspace: {
+                  folders,
+                  extraRoots: [
+                    ...(workspace?.extraRoots ?? []),
+                    ...teamFolders.map((folder) => folder.path),
+                  ],
+                },
+              }),
         });
       }),
     });

@@ -13,6 +13,25 @@ export const canvasTargetCode = (target: CanvasAgentTarget) =>
     ? `thread: { threadId: ${literal(target.threadId)} }`
     : `project: ${literal(target.project)}${target.model ? `, model: ${JSON.stringify({ instanceId: target.model.instanceId, model: target.model.model })}` : ""}`;
 
+/**
+ * When steps share one conversation, the first new project thread becomes it and later project
+ * work continues that thread. `started` names the expression holding its `thread`.
+ */
+export function canvasConversation(shared: boolean) {
+  let thread: string | null = null;
+  return {
+    starts: (target: CanvasAgentTarget) =>
+      shared && thread === null && target.project !== undefined,
+    target: (target: CanvasAgentTarget) =>
+      shared && thread !== null && target.project !== undefined
+        ? `thread: ${thread}`
+        : canvasTargetCode(target),
+    started: (expression: string) => {
+      thread ??= expression;
+    },
+  };
+}
+
 /** Only a Yokai conversation is exclusive: two new threads never collide. */
 export const distinctCanvasYokais = (targets: ReadonlyArray<CanvasAgentTarget>) => {
   const yokais = targets.filter((target) => target.project === undefined);
@@ -115,6 +134,14 @@ export function compileBranchCanvas(graph: CanvasWorkflow, topology: Topology): 
         : `""`;
     return `${literal(value)} + (${context}${initial})`;
   };
+  const shared = graph.oneThread === true;
+  // Which step starts the conversation is only known at run time, so the thread is a variable.
+  const target = (item: CanvasAgentTarget) =>
+    shared && item.project !== undefined
+      ? `...(thread === undefined ? { ${canvasTargetCode(item)} } : { thread })`
+      : canvasTargetCode(item);
+  const keep = (reply: string, item: CanvasAgentTarget) =>
+    shared && item.project !== undefined ? [`thread ??= ${reply}.thread;`] : [];
   const code = topology.order.flatMap((id) => {
     const node = nodes.get(id)!;
     if (node.kind === "end") return [];
@@ -129,8 +156,11 @@ export function compileBranchCanvas(graph: CanvasWorkflow, topology: Topology): 
       );
     const stepKey = (key: string) => `${literal(key)}${hasLoops ? " + suffix" : ""}`;
     if (node.kind === "agent") {
+      const call = `yield* Hyakki.agent(${stepKey(node.stepKey ?? id)}, { brief: ${brief(node.brief, node.alwaysPassPrevious)}, ${target(node)} })`;
       lines.push(
-        `previous = (yield* Hyakki.agent(${stepKey(node.stepKey ?? id)}, { brief: ${brief(node.brief, node.alwaysPassPrevious)}, ${canvasTargetCode(node)} })).value;`,
+        ...(keep("reply", node).length > 0
+          ? [`const reply = ${call};`, ...keep("reply", node), "previous = reply.value;"]
+          : [`previous = (${call}).value;`]),
         "hadWork = true;",
       );
     } else if (node.kind === "approval") {
@@ -152,7 +182,8 @@ export function compileBranchCanvas(graph: CanvasWorkflow, topology: Topology): 
     } else if (node.kind === "condition") {
       const key = node.stepKey ?? id;
       lines.push(
-        `const decision = yield* Hyakki.agent(${stepKey(`${key}/decision`)}, { brief: ${literal(node.rule + "\n\nPrevious Yokai response:\n")} + previous, ${canvasTargetCode(node)}, returns: Schema.Boolean });`,
+        `const decision = yield* Hyakki.agent(${stepKey(`${key}/decision`)}, { brief: ${literal(node.rule + "\n\nPrevious Yokai response:\n")} + previous, ${target(node)}, returns: Schema.Boolean });`,
+        ...keep("decision", node),
       );
       const branch = topology.branches.get(id);
       if (branch) {
@@ -169,9 +200,22 @@ export function compileBranchCanvas(graph: CanvasWorkflow, topology: Topology): 
         );
       } else {
         const action = (side: "yes" | "no") =>
-          `Hyakki.agent(${stepKey(`${key}/${side}`)}, { brief: ${literal(node[side].brief + "\n\nPrevious Yokai response:\n")} + previous, ${canvasTargetCode(node[side])} })`;
+          `Hyakki.agent(${stepKey(`${key}/${side}`)}, { brief: ${literal(node[side].brief + "\n\nPrevious Yokai response:\n")} + previous, ${target(node[side])} })`;
+        const call = `yield* (decision.value ? ${action("yes")} : ${action("no")})`;
+        const yes = keep("reply", node.yes);
+        const no = keep("reply", node.no);
         lines.push(
-          `previous = (yield* (decision.value ? ${action("yes")} : ${action("no")})).value;`,
+          ...(yes.length + no.length > 0
+            ? [
+                `const reply = ${call};`,
+                ...(yes.length && no.length
+                  ? yes
+                  : yes.length
+                    ? [`if (decision.value) ${yes[0]}`]
+                    : [`if (!decision.value) ${no[0]}`]),
+                "previous = reply.value;",
+              ]
+            : [`previous = (${call}).value;`]),
           "hadWork = true;",
         );
       }
@@ -181,5 +225,5 @@ export function compileBranchCanvas(graph: CanvasWorkflow, topology: Topology): 
   });
   const start = graph.nodes.find((node: CanvasNode) => node.kind === "start")!;
   const end = graph.nodes.find((node: CanvasNode) => node.kind === "end")!;
-  return `// hyakki-canvas-v1 ${encodeURIComponent(JSON.stringify(graph))}\nHyakki.workflow(${literal(graph.name.trim())}, { version: ${graph.version}, ${options} },\n  Effect.fn(function* (${mode === "webhook" ? "request" : ""}) {\n${graph.labelRuns ? `    yield* Hyakki.title(${literal(graph.name.trim())});\n` : ""}    let current = ${literal(start.id)};\n    let previous;\n    let hadWork = false;\n${hasLoops ? "    const visits = Object.create(null);\n    const loopCounts = Object.create(null);\n" : ""}    while (current !== ${literal(end.id)}) {\n      switch (current) {\n${code.join("\n")}\n      }\n    }\n  }),\n);\n`;
+  return `// hyakki-canvas-v1 ${encodeURIComponent(JSON.stringify(graph))}\nHyakki.workflow(${literal(graph.name.trim())}, { version: ${graph.version}, ${options} },\n  Effect.fn(function* (${mode === "webhook" ? "request" : ""}) {\n${graph.labelRuns ? `    yield* Hyakki.title(${literal(graph.name.trim())});\n` : ""}    let current = ${literal(start.id)};\n    let previous;\n    let hadWork = false;\n${shared ? "    let thread;\n" : ""}${hasLoops ? "    const visits = Object.create(null);\n    const loopCounts = Object.create(null);\n" : ""}    while (current !== ${literal(end.id)}) {\n      switch (current) {\n${code.join("\n")}\n      }\n    }\n  }),\n);\n`;
 }

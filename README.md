@@ -15,10 +15,12 @@ It works with Claude Code, Codex, Cursor, OpenCode, Grok Build, Antigravity, Kir
 - **Desktop, web, and phone.** One server, and every client shows the same threads.
 - **Remote ready.** Run agents on any machine and connect over your local network or Tailscale.
 - **Git built in.** Each thread can work in its own worktree. Review the diff, then commit, push, and open a pull request with one button.
-- **Yokais.** Always-on agents with a role, memory, skills, tools, and their own computer and browser. Each keeps one ongoing conversation with you, runs routines on a schedule, and can hand work to its teammates. Oni teams group Yokais under a lead.
-- **Workflows.** Chain agents, approvals, conditions, and parallel steps on a canvas, start from a template, and run them by hand, on a schedule, or from a webhook. Runs survive restarts.
-- **Schedule.** See every scheduled task's upcoming runs on a day, week, or month calendar.
-- **Marketplace.** Connect apps your agents can read, add ready-made Yokais or share your own as templates, and browse the skills your agents already have.
+- **Yokais.** Always-on agents with a role, memory, skills, tools, and their own computer and browser. Each keeps one ongoing conversation with you, runs routines on a schedule, and only sees its own conversations. Oni teams group Yokais under a lead.
+- **Yokai teams.** Put Yokais in a team and they share a room and a folder of documents. Give the team a goal and its members discuss a plan with each other there, not as hidden subagents.
+- **Workflows.** Chain agents, approvals, conditions, and parallel steps on a canvas, start from a template, and run them by hand, on a schedule, or from a webhook. Steps share one conversation, so later steps see earlier work. Runs survive restarts.
+- **Schedule.** See every scheduled task's and workflow's upcoming runs on a day, week, or month calendar.
+- **Dashboard.** What is running now, what needs you, what runs next, tokens used, and tokens Prowl saved.
+- **Marketplace.** Connect apps your agents can read, add fully configured Yokais after reviewing their instructions and model, or share your own as templates, and browse the skills your agents already have.
 - **Open.** The source code is MIT licensed.
 
 ## Install on Linux

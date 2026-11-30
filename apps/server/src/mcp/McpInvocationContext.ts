@@ -16,6 +16,7 @@ import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import { formatThreadLink, hostedThreadLink } from "@hyakki/shared/threadLinks";
+import type { ThreadIsolation } from "./threadIsolation.ts";
 
 const ALL_MCP_CAPABILITIES = [
   "preview",
@@ -169,6 +170,7 @@ export interface McpInvocationScope {
   readonly origin?: string | undefined;
   /** False when the calling thread's project is on no forge Hyakki reads; `/mcp` reads it per request. */
   readonly forge?: boolean;
+  readonly isolation?: ThreadIsolation | undefined;
 }
 
 /**
