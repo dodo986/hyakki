@@ -1,9 +1,13 @@
 name: Build Linux release artifacts
 
-# Pushing a vX.Y.Z tag builds and publishes that release, which the installer then offers.
+# Every push to main is a release, numbered by scripts/next-release-version.mjs: x.y.1 to x.y.10
+# are nightlies (GitHub prereleases), and the push after x.y.10 is the stable x.(y+1).0, marked
+# latest, which the installer and the in-app Stable updates offer. The minor runs to 100 before
+# the major moves. Pushing a vX.Y.Z tag still builds and publishes that release as stable.
 # Running it by hand builds a version for review and can attach it to a draft release.
 on:
   push:
+    branches: [main]
     tags: ["v*.*.*"]
   workflow_dispatch:
     inputs:
@@ -20,8 +24,41 @@ on:
 permissions:
   contents: read
 
+# Releases go out one at a time, in push order, so each takes the next number.
+concurrency:
+  group: linux-release
+  cancel-in-progress: false
+
 jobs:
+  version:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.next.outputs.version }}
+      channel: ${{ steps.next.outputs.channel }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+          sparse-checkout: |
+            /scripts/next-release-version.mjs
+          sparse-checkout-cone-mode: false
+
+      # The tag is pushed only after the build passes, so a failed build does not use up a number.
+      - name: Number this push
+        id: next
+        run: |
+          set -euo pipefail
+          read -r version channel < <(node scripts/next-release-version.mjs $(git tag -l 'v*'))
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
+          echo "Release $version ($channel)"
+
   linux:
+    needs: version
+    if: ${{ !cancelled() && (needs.version.result == 'success' || needs.version.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -40,8 +77,10 @@ jobs:
           EVENT: ${{ github.event_name }}
           INPUT_VERSION: ${{ inputs.version }}
           REF_NAME: ${{ github.ref_name }}
+          PUSHED_VERSION: ${{ needs.version.outputs.version }}
         run: |
-          if [ "$EVENT" = push ]; then version="${REF_NAME#v}"; else version="$INPUT_VERSION"; fi
+          if [ -n "$PUSHED_VERSION" ]; then version="$PUSHED_VERSION"
+          elif [ "$EVENT" = push ]; then version="${REF_NAME#v}"; else version="$INPUT_VERSION"; fi
           echo "VERSION=$version" >> "$GITHUB_ENV"
 
       - name: Validate version
@@ -96,7 +135,16 @@ jobs:
           test -x "$root/prowl-engine/hyakki-prowl-engine"
           compgen -G 'release/*.AppImage' > /dev/null
           mkdir -p release-assets
-          cp "release-cli/$archive" release/*.AppImage release-assets/
+          # latest-linux.yml is the feed the desktop app's update check reads from the release.
+          # electron-builder writes it; if it ever does not, write the same fields here.
+          if [ ! -f release/latest-linux.yml ]; then
+            app="$(cd release && ls *.AppImage | head -n 1)"
+            sha512="$(openssl dgst -sha512 -binary "release/$app" | base64 -w0)"
+            size="$(stat -c %s "release/$app")"
+            printf 'version: %s\nfiles:\n  - url: %s\n    sha512: %s\n    size: %s\npath: %s\nsha512: %s\nreleaseDate: %s\n' \
+              "$VERSION" "$app" "$sha512" "$size" "$app" "$sha512" "'$(date -u +%Y-%m-%dT%H:%M:%S.000Z)'" > release/latest-linux.yml
+          fi
+          cp "release-cli/$archive" release/*.AppImage release/latest*.yml release-assets/
           (cd release-assets && sha256sum * > SHA256SUMS && sha256sum -c SHA256SUMS)
 
       - name: Upload release artifacts
@@ -108,8 +156,8 @@ jobs:
           compression-level: 0
 
   release:
-    if: ${{ github.event_name == 'push' || inputs.create_draft }}
-    needs: linux
+    if: ${{ !cancelled() && needs.linux.result == 'success' && (github.event_name == 'push' || inputs.create_draft) }}
+    needs: [version, linux]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -131,8 +179,10 @@ jobs:
           EVENT: ${{ github.event_name }}
           INPUT_VERSION: ${{ inputs.version }}
           REF_NAME: ${{ github.ref_name }}
+          PUSHED_VERSION: ${{ needs.version.outputs.version }}
         run: |
-          if [ "$EVENT" = push ]; then version="${REF_NAME#v}"; else version="$INPUT_VERSION"; fi
+          if [ -n "$PUSHED_VERSION" ]; then version="$PUSHED_VERSION"
+          elif [ "$EVENT" = push ]; then version="${REF_NAME#v}"; else version="$INPUT_VERSION"; fi
           echo "VERSION=$version" >> "$GITHUB_ENV"
 
       - name: Download verified build artifacts
@@ -144,9 +194,14 @@ jobs:
       - name: Verify tag, artifacts and release availability
         env:
           GH_TOKEN: ${{ github.token }}
+          PUSHED_VERSION: ${{ needs.version.outputs.version }}
         run: |
           set -euo pipefail
           tag="v$VERSION"
+          if [ -n "$PUSHED_VERSION" ]; then
+            git tag "$tag" "$GITHUB_SHA"
+            git push origin "refs/tags/$tag"
+          fi
           test "$(git rev-parse "refs/tags/$tag^{commit}")" = "$GITHUB_SHA" || {
             echo "The existing tag $tag must point to the selected commit." >&2
             exit 1
@@ -171,8 +226,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
+          CHANNEL: ${{ needs.version.outputs.channel || 'stable' }}
         run: |
-          if [ "$EVENT" = push ]; then
+          if [ "$EVENT" = push ] && [ "$CHANNEL" = nightly ]; then
+            gh release create "v$VERSION" release-assets/* --verify-tag --prerelease --latest=false --title "Hyakki $VERSION (nightly)" --generate-notes
+          elif [ "$EVENT" = push ]; then
             gh release create "v$VERSION" release-assets/* --verify-tag --latest --title "Hyakki $VERSION" --generate-notes
           else
             gh release create "v$VERSION" release-assets/* --draft --verify-tag --title "Hyakki $VERSION" --notes "Linux x64 preview artifacts for review."

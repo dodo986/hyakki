@@ -1,8 +1,24 @@
 # Release Runbook
 
-The **Build Linux release artifacts** GitHub Actions workflow is manually dispatched with a stable version such as `0.1.0`. It builds the Linux x64 AppImage and standalone CLI archive on Ubuntu 24.04, checks the CLI and bundled Prowl executable, and uploads the artifacts with `SHA256SUMS` to the workflow run.
+## Version numbers
 
-By default the workflow does not create a release. To prepare a draft, create the matching `v<version>` tag at the commit to build, dispatch the workflow for that commit, and select `create_draft`. The workflow checks the tag and refuses to replace an existing release. Review and test the draft artifacts before publishing. The standalone installer requires the CLI archive and `SHA256SUMS` on the published release.
+Every push to `main` (a merged pull request or a pushed commit) is a release. The **Build Linux release artifacts** workflow numbers it with `scripts/next-release-version.mjs`, tags the commit, builds the Linux x64 AppImage and standalone CLI archive on Ubuntu 24.04, and publishes them with `latest-linux.yml` and `SHA256SUMS`.
+
+- The patch counts nightlies: `x.y.1` to `x.y.10`. Each is a GitHub prerelease titled "(nightly)".
+- The push after `x.y.10` is the stable `x.(y+1).0`, published as the latest release. The installer, `hyakki update` and the desktop app's Stable updates offer only these.
+- The minor runs to 100: the push after `x.100.10` is `(x+1).0.0`.
+
+Pushes run one at a time in push order, so no two share a number. Pushing a `vX.Y.Z` tag yourself still builds and publishes that release as stable.
+
+The desktop app's **Check for updates** reads `latest-linux.yml` from the newest stable release of `Ryoku-dev/hyakki`.
+
+## Manual builds
+
+Dispatching the workflow by hand with a stable version such as `0.1.0` builds that version for review and uploads the artifacts to the workflow run. It does not create a release unless `create_draft` is selected: create the matching `v<version>` tag at the commit to build first. The workflow checks the tag and refuses to replace an existing release.
+
+## Mobile app
+
+The Hyakki mobile app (`apps/mobile`) is paused. Its `test` and `typecheck` scripts are renamed `test:paused` and `typecheck:paused`, so workspace runs and CI skip them, and no workflow builds it. Rename them back to resume. Compatibility with the T3 mobile app stays in the server (`packages/contracts/src/auth.ts` accepts its pairing token type).
 
 The workflow has not yet been verified on GitHub. It does not build or publish macOS, Windows, Linux ARM64, npm, mobile, or hosted web releases. Before enabling those targets, build and test them on their native platforms and configure their required signing and distribution credentials.
 
