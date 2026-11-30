@@ -232,7 +232,12 @@ export const AuthTokenExchangeRequest = Schema.Struct({
   grant_type: Schema.Literal(AuthTokenExchangeGrantType),
   subject_token: TrimmedNonEmptyString,
   /** An access token renews its own session, with a DPoP proof from the key it is bound to. */
-  subject_token_type: Schema.Literals([AuthEnvironmentBootstrapTokenType, AuthAccessTokenType]),
+  // Keep the upstream wire identifier valid for existing T3 mobile clients.
+  subject_token_type: Schema.Literals([
+    AuthEnvironmentBootstrapTokenType,
+    "urn:t3:params:oauth:token-type:environment-bootstrap",
+    AuthAccessTokenType,
+  ]),
   requested_token_type: Schema.Literal(AuthAccessTokenType),
   scope: Schema.optionalKey(TrimmedNonEmptyString),
   client_label: Schema.optionalKey(TrimmedNonEmptyString),
