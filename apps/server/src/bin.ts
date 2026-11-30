@@ -57,6 +57,9 @@ if (
     // Single executables host the launcher here; other builds start process-launcher.mjs directly.
     const { runProcessLauncher } = await import("./process/processLauncherWorker.ts");
     runProcessLauncher();
+  } else if (process.argv[2] === "__yokai-table-worker") {
+    const { runYokaiTableWorkerProcess } = await import("./yokai/YokaiTableWorkerProcess.ts");
+    runYokaiTableWorkerProcess();
   } else {
     const { runCliCommand } = await loadCliMain();
     await runCliCommand();

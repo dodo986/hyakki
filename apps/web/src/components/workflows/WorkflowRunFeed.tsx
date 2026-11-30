@@ -120,6 +120,13 @@ const elapsedOf = (beat: WorkflowBeat) =>
 const never = () => () => {};
 const noTick = () => 0;
 
+function canvasStepLabel(name: string, labels: { decision: string; yes: string; no: string }) {
+  const match = /^(.*) · [0-9a-f]{8}(?:\/(decision|yes|no))?$/i.exec(name);
+  if (!match) return name;
+  if (!match[2]) return match[1]!;
+  return `${match[1]} · ${labels[match[2]!.toLowerCase() as keyof typeof labels]}`;
+}
+
 /** The clock a run is told by: to the second while it is under way, to the minute after. */
 function useRunNowMs(live: boolean): number {
   const minute = useNowMs();
@@ -827,7 +834,7 @@ function TimelineRow({
           {lead === undefined ? null : <span className="self-center">{lead}</span>}
           <span
             className={cn(
-              "min-w-0 truncate text-sm",
+              "min-w-0 break-words text-sm leading-snug [overflow-wrap:anywhere]",
               live || selected || current ? "font-medium text-foreground" : "text-foreground/75",
             )}
           >
@@ -1263,6 +1270,11 @@ function WorkflowBeatRow({
   // questions drops it a moment before the step reports done.
   const needsYou = (under && (asks || beat.kind === "ask")) || agentAsks !== null;
   const model = shell === null ? null : formatModelSlugName(shell.modelSelection.model);
+  const stepName = canvasStepLabel(beat.name, {
+    decision: gt("Condition"),
+    yes: gt("If yes"),
+    no: gt("If no"),
+  });
   const verb = (() => {
     if (!under) return null;
     if (agentAsks !== null) return agentAsks;
@@ -1349,7 +1361,7 @@ function WorkflowBeatRow({
           <WorkflowChip name={beat.childRun?.workflow ?? beat.name} />
         ) : undefined
       }
-      name={beat.childRun?.title ?? beat.name}
+      name={beat.childRun?.title ?? stepName}
       note={beat.kind === "agent" && (under || said === null) ? model : null}
       verb={verb}
       verbTone={
@@ -1714,6 +1726,11 @@ function WorkflowAgentCard({
 }) {
   const gt = useGT();
   const m = useMessages();
+  const stepName = canvasStepLabel(beat.name, {
+    decision: gt("Condition"),
+    yes: gt("If yes"),
+    no: gt("If no"),
+  });
   const [all, setAll] = useState(false);
   const elsewhere = beat.thread !== null && beat.thread.environmentId !== null;
   const threadEnvironmentId =
@@ -1754,7 +1771,7 @@ function WorkflowAgentCard({
     .filter((part) => part !== null)
     .join(" · ");
   return (
-    <FeedCard label={beat.name}>
+    <FeedCard label={stepName}>
       <CardHead
         mark={
           provider === undefined ? (
@@ -1771,7 +1788,7 @@ function WorkflowAgentCard({
             />
           )
         }
-        name={beat.name}
+        name={stepName}
         sub={sub}
         action={
           beat.thread === null ? null : threadOpen.open === "unavailable" ? (

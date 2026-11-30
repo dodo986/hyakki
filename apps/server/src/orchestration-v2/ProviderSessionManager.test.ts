@@ -279,6 +279,7 @@ function makeThreadCreatedEvent(input: {
   readonly now: DateTime.Utc;
   readonly projectId?: ProjectId;
   readonly delegatedBy?: ThreadId;
+  readonly yokaiAccess?: { readonly browserAccess: boolean; readonly deviceAccess: boolean };
 }) {
   return Effect.gen(function* () {
     const projectId =
@@ -765,6 +766,7 @@ function layerTest(input: {
   );
   return Layer.mergeAll(
     layerTestStores,
+    ...(input.serverSettingsLayer === undefined ? [] : [input.serverSettingsLayer]),
     layerConfiguredEventSink,
     EffectOutbox.layer.pipe(Layer.provide(layerTestDatabase)),
     IdAllocator.layer,
@@ -855,6 +857,11 @@ function makeBrowserAccessProject(projectId: ProjectId): Project {
 
 function runBrowserAccessScenario(input: {
   readonly enableAgentBrowserAccess: boolean;
+  readonly yokaiAccess?: {
+    readonly browserAccess?: boolean;
+    readonly deviceAccess?: boolean;
+    readonly computerAccess?: boolean;
+  };
   readonly projectOverride: boolean;
   readonly deviceOverride?: boolean;
   readonly enableAgentDeviceAccess?: boolean;
@@ -913,6 +920,23 @@ function runBrowserAccessScenario(input: {
           projectServiceLayer: layerProjectService,
           serverSettingsLayer: ServerSettings.layerTest({
             enableAgentBrowserAccess: input.enableAgentBrowserAccess,
+            ...(input.yokaiAccess === undefined
+              ? {}
+              : {
+                  yokais: [
+                    {
+                      id: "access-test",
+                      name: "Test",
+                      role: "",
+                      description: "",
+                      instructions: "",
+                      projectId,
+                      threadId,
+                      modelSelection: null,
+                      ...input.yokaiAccess,
+                    },
+                  ],
+                }),
             ...(input.enableAgentDeviceAccess === undefined
               ? {}
               : { enableAgentDeviceAccess: input.enableAgentDeviceAccess }),
@@ -2874,6 +2898,123 @@ it.effect("ProviderSessionManagerV2 honors a project browser-access opt-out", ()
     });
     assert.isDefined(captured);
     assert.equal(captured?.browserToolsAvailable, false);
+  }),
+);
+
+it.effect("ProviderSessionManagerV2 applies Yokai access restrictions", () =>
+  Effect.gen(function* () {
+    const captured = yield* runBrowserAccessScenario({
+      enableAgentBrowserAccess: true,
+      projectOverride: true,
+      enableDeviceSupport: true,
+      enableAgentDeviceAccess: true,
+      deviceOverride: true,
+      yokaiAccess: { browserAccess: false, deviceAccess: false },
+    });
+    assert.equal(captured?.browserToolsAvailable, false);
+    assert.isFalse(captured?.capabilities?.has("device"));
+    const browserOnly = yield* runBrowserAccessScenario({
+      enableAgentBrowserAccess: true,
+      projectOverride: true,
+      enableDeviceSupport: true,
+      deviceOverride: true,
+      yokaiAccess: { browserAccess: true, deviceAccess: false },
+    });
+    assert.isTrue(browserOnly?.browserToolsAvailable);
+    assert.isFalse(browserOnly?.capabilities?.has("device"));
+    assert.isFalse(browserOnly?.capabilities?.has("computer"));
+    const computer = yield* runBrowserAccessScenario({
+      enableAgentBrowserAccess: false,
+      projectOverride: false,
+      yokaiAccess: { computerAccess: true },
+    });
+    assert.isTrue(computer?.capabilities?.has("computer"));
+  }),
+);
+
+it.effect("ProviderSessionManagerV2 does not let Yokai access override project restrictions", () =>
+  Effect.gen(function* () {
+    const captured = yield* runBrowserAccessScenario({
+      enableAgentBrowserAccess: true,
+      projectOverride: false,
+      enableDeviceSupport: true,
+      enableAgentDeviceAccess: true,
+      deviceOverride: false,
+      yokaiAccess: { browserAccess: true, deviceAccess: true },
+    });
+    assert.isFalse(captured?.browserToolsAvailable);
+    assert.isFalse(captured?.capabilities?.has("device"));
+  }),
+);
+
+it.effect("ProviderSessionManagerV2 applies Yokai access changes to a new session", () =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const mcpConfigs = yield* Ref.make<
+      ReadonlyArray<McpProviderSession.McpProviderSessionConfig | undefined>
+    >([]);
+    const threadId = ThreadId.make("thread-yokai-access-rotation");
+    yield* Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const registry = yield* McpSessionRegistry.McpSessionRegistry;
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const providerSessionId = yield* idAllocator.allocate.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+        threadId,
+      });
+      yield* eventSink.write({
+        events: [
+          yield* makeThreadCreatedEvent({ idAllocator, threadId, now: yield* DateTime.now }),
+        ],
+      });
+      yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+      const original = (yield* Ref.get(mcpConfigs)).at(-1)!;
+      const token = original.authorizationHeader.replace(/^Bearer\s+/, "");
+      assert.isTrue((yield* registry.resolve(token))?.capabilities.has("preview"));
+      yield* settings.updateSettings({ editYokai: { id: "access-test", browserAccess: false } });
+      yield* manager.close(providerSessionId);
+      const nextSessionId = yield* idAllocator.allocate.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+        threadId,
+      });
+      yield* manager.open({
+        threadId,
+        providerSessionId: nextSessionId,
+        modelSelection,
+        runtimePolicy,
+      });
+      const replacement = (yield* Ref.get(mcpConfigs)).at(-1)!;
+      const newToken = replacement.authorizationHeader.replace(/^Bearer\s+/, "");
+      assert.notEqual(newToken, token);
+      assert.isUndefined(yield* registry.resolve(token));
+      assert.isFalse((yield* registry.resolve(newToken))?.capabilities.has("preview"));
+      yield* manager.close(nextSessionId);
+    }).pipe(
+      Effect.provide(
+        layerTest({
+          state,
+          idleTimeoutMs: 1000,
+          mcpConfigs,
+          serverSettingsLayer: ServerSettings.layerTest({
+            enableAgentBrowserAccess: true,
+            yokais: [
+              {
+                id: "access-test",
+                name: "Test",
+                role: "",
+                description: "",
+                instructions: "",
+                projectId: ProjectId.make("test-project"),
+                threadId,
+                modelSelection: null,
+              },
+            ],
+          }),
+        }),
+      ),
+    );
   }),
 );
 

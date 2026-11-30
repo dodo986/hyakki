@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   activeWorkflowPaneTab,
+  builderEnvironment,
   closeWorkflowPaneTab,
   openWorkflowPaneTab,
   readWorkflowPane,
@@ -12,6 +13,13 @@ import {
 const issue = { kind: "issue", key: "i412" };
 const pullRequest = { kind: "pullRequest", key: "p418" };
 const transcript = { thread: "workflow:ab", env: "env-2" };
+
+it("keeps the builder bound to its environment while it disconnects", () => {
+  expect(builderEnvironment(true, "env-a", "env-a")).toBe("env-a");
+  expect(builderEnvironment(true, null, "env-a")).toBe("env-a");
+  expect(builderEnvironment(true, "env-b", "env-a")).toBe("env-a");
+  expect(builderEnvironment(false, null, "env-a")).toBeNull();
+});
 
 describe("the pane beside a run", () => {
   it("reads back from the address only what it can, once", () => {

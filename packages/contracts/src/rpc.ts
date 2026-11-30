@@ -1,4 +1,17 @@
+import {
+  OniConnectInput,
+  OniMessagesInput,
+  OniMessagesError,
+  OniTeamMessagesResult,
+  OniTeamSummariesResult,
+} from "./oniTeams.ts";
 import { LocalVaultInput, LocalVaultResult } from "./localVault.ts";
+import { YokaiMemory, YokaiMemoryContent, YokaiMemoryError, YokaiMemoryId } from "./yokaiMemory.ts";
+import { YokaiFileCursor, YokaiFilesError, YokaiFilesPage } from "./yokaiFiles.ts";
+import { YokaiUsageError, YokaiUsageSummary } from "./yokaiUsage.ts";
+import { YokaiTableInfo, YokaiTableQueryResult, YokaiTablesError } from "./yokaiTables.ts";
+import { YokaiComputerControl, YokaiComputerRpcError } from "./yokaiComputer.ts";
+import { ThreadId as YokaiFilesThreadId } from "./baseSchemas.ts";
 import {
   OrchestrationV2SearchThreadError,
   OrchestrationV2SearchThreadInput,
@@ -433,11 +446,14 @@ import {
   WorkflowDefinitionDeleteInput,
   WorkflowDefinitionFiles,
   WorkflowDefinitionGetInput,
+  WorkflowHook,
   WorkflowDefinitionSaveInput,
   WorkflowRunCancelInput,
   WorkflowRunDetail,
   WorkflowRunGetInput,
   WorkflowRunResumeInput,
+  WorkflowRunStartInput,
+  WorkflowRunStartResult,
   WorkflowRunsAbout,
   WorkflowRunsAboutInput,
   WorkflowCounts,
@@ -621,6 +637,19 @@ export const WS_METHODS = {
   peerLinksPairLink: "peerLinks.pairLink",
   serverGetSettings: "server.getSettings",
   serverUpdateSettings: "server.updateSettings",
+  yokaiOniTeams: "yokai.oniTeams",
+  yokaiOniConnect: "yokai.oniConnect",
+  yokaiOniMessages: "yokai.oniMessages",
+  yokaiOniDisconnect: "yokai.oniDisconnect",
+  yokaiListMemories: "yokai.listMemories",
+  yokaiListFiles: "yokai.listFiles",
+  yokaiComputerControl: "yokai.computerControl",
+  yokaiUsage: "yokai.usage",
+  yokaiListTables: "yokai.listTables",
+  yokaiPreviewTable: "yokai.previewTable",
+  yokaiRemoveTable: "yokai.removeTable",
+  yokaiPutMemory: "yokai.putMemory",
+  yokaiRemoveMemory: "yokai.removeMemory",
   serverDiscoverSourceControl: "server.discoverSourceControl",
   serverCheckSecretSource: "server.checkSecretSource",
   serverManageLocalVault: "server.manageLocalVault",
@@ -656,8 +685,10 @@ export const WS_METHODS = {
   workflowsAbout: "workflows.about",
   workflowsAnswer: "workflows.answer",
   workflowsResume: "workflows.resume",
+  workflowsStart: "workflows.start",
   workflowsCancel: "workflows.cancel",
   workflowsGetDefinition: "workflows.getDefinition",
+  workflowsGetHook: "workflows.getHook",
   workflowsSaveDefinition: "workflows.saveDefinition",
   workflowsDeleteDefinition: "workflows.deleteDefinition",
 
@@ -1055,6 +1086,88 @@ const WsServerUpdateSettingsRpc = Rpc.make(WS_METHODS.serverUpdateSettings, {
   }),
   success: ServerSettings,
   error: Schema.Union([ServerSettingsError, EnvironmentAuthorizationError]),
+});
+
+const WsYokaiOniTeamsRpc = Rpc.make(WS_METHODS.yokaiOniTeams, {
+  payload: Schema.Struct({}),
+  success: OniTeamSummariesResult,
+  error: Schema.Union([OniMessagesError, EnvironmentAuthorizationError]),
+});
+const WsYokaiOniConnectRpc = Rpc.make(WS_METHODS.yokaiOniConnect, {
+  payload: OniConnectInput,
+  success: OniTeamMessagesResult,
+  error: Schema.Union([OniMessagesError, EnvironmentAuthorizationError]),
+});
+const WsYokaiOniMessagesRpc = Rpc.make(WS_METHODS.yokaiOniMessages, {
+  payload: OniMessagesInput,
+  success: OniTeamMessagesResult,
+  error: Schema.Union([OniMessagesError, EnvironmentAuthorizationError]),
+});
+const WsYokaiOniDisconnectRpc = Rpc.make(WS_METHODS.yokaiOniDisconnect, {
+  payload: Schema.Struct({}),
+  success: Schema.Void,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsYokaiListMemoriesRpc = Rpc.make(WS_METHODS.yokaiListMemories, {
+  payload: Schema.Struct({ yokaiId: YokaiMemoryId }),
+  success: Schema.Array(YokaiMemory),
+  error: Schema.Union([YokaiMemoryError, EnvironmentAuthorizationError]),
+});
+const WsYokaiListFilesRpc = Rpc.make(WS_METHODS.yokaiListFiles, {
+  payload: Schema.Struct({
+    yokaiId: YokaiMemoryId,
+    threadId: YokaiFilesThreadId,
+    before: Schema.optionalKey(YokaiFileCursor),
+  }),
+  success: YokaiFilesPage,
+  error: Schema.Union([YokaiFilesError, EnvironmentAuthorizationError]),
+});
+const WsYokaiComputerControlRpc = Rpc.make(WS_METHODS.yokaiComputerControl, {
+  payload: Schema.Struct({
+    yokaiId: YokaiMemoryId,
+    threadId: YokaiFilesThreadId,
+    action: YokaiComputerControl,
+  }),
+  success: Schema.Json,
+  error: Schema.Union([YokaiComputerRpcError, EnvironmentAuthorizationError]),
+});
+const WsYokaiUsageRpc = Rpc.make(WS_METHODS.yokaiUsage, {
+  payload: Schema.Struct({ yokaiId: YokaiMemoryId, threadId: YokaiFilesThreadId }),
+  success: YokaiUsageSummary,
+  error: Schema.Union([YokaiUsageError, EnvironmentAuthorizationError]),
+});
+const WsYokaiListTablesRpc = Rpc.make(WS_METHODS.yokaiListTables, {
+  payload: Schema.Struct({ yokaiId: YokaiMemoryId }),
+  success: Schema.Array(YokaiTableInfo),
+  error: Schema.Union([YokaiTablesError, EnvironmentAuthorizationError]),
+});
+const WsYokaiPreviewTableRpc = Rpc.make(WS_METHODS.yokaiPreviewTable, {
+  payload: Schema.Struct({
+    yokaiId: YokaiMemoryId,
+    name: Schema.String.check(Schema.isMaxLength(16384)),
+  }),
+  success: YokaiTableQueryResult,
+  error: Schema.Union([YokaiTablesError, EnvironmentAuthorizationError]),
+});
+const WsYokaiRemoveTableRpc = Rpc.make(WS_METHODS.yokaiRemoveTable, {
+  payload: Schema.Struct({ yokaiId: YokaiMemoryId, table: YokaiTableInfo }),
+  success: Schema.Void,
+  error: Schema.Union([YokaiTablesError, EnvironmentAuthorizationError]),
+});
+const WsYokaiPutMemoryRpc = Rpc.make(WS_METHODS.yokaiPutMemory, {
+  payload: Schema.Struct({
+    yokaiId: YokaiMemoryId,
+    id: YokaiMemoryId,
+    content: YokaiMemoryContent,
+  }),
+  success: Schema.Array(YokaiMemory),
+  error: Schema.Union([YokaiMemoryError, EnvironmentAuthorizationError]),
+});
+const WsYokaiRemoveMemoryRpc = Rpc.make(WS_METHODS.yokaiRemoveMemory, {
+  payload: Schema.Struct({ yokaiId: YokaiMemoryId, id: YokaiMemoryId }),
+  success: Schema.Array(YokaiMemory),
+  error: Schema.Union([YokaiMemoryError, EnvironmentAuthorizationError]),
 });
 
 const WsServerDiscoverSourceControlRpc = Rpc.make(WS_METHODS.serverDiscoverSourceControl, {
@@ -2399,6 +2512,12 @@ const WsWorkflowsResumeRpc = Rpc.make(WS_METHODS.workflowsResume, {
   error: Schema.Union([WorkflowRequestError, EnvironmentAuthorizationError]),
 });
 
+const WsWorkflowsStartRpc = Rpc.make(WS_METHODS.workflowsStart, {
+  payload: WorkflowRunStartInput,
+  success: WorkflowRunStartResult,
+  error: Schema.Union([WorkflowRequestError, EnvironmentAuthorizationError]),
+});
+
 const WsWorkflowsCancelRpc = Rpc.make(WS_METHODS.workflowsCancel, {
   payload: WorkflowRunCancelInput,
   error: Schema.Union([WorkflowRequestError, EnvironmentAuthorizationError]),
@@ -2408,6 +2527,12 @@ const WsWorkflowsGetDefinitionRpc = Rpc.make(WS_METHODS.workflowsGetDefinition, 
   payload: WorkflowDefinitionGetInput,
   success: WorkflowDefinitionFiles,
   error: EnvironmentAuthorizationError,
+});
+
+const WsWorkflowsGetHookRpc = Rpc.make(WS_METHODS.workflowsGetHook, {
+  payload: Schema.Struct({ workflow: Schema.String, rotate: Schema.optionalKey(Schema.Boolean) }),
+  success: Schema.NullOr(WorkflowHook),
+  error: Schema.Union([WorkflowRequestError, EnvironmentAuthorizationError]),
 });
 
 const WsWorkflowsSaveDefinitionRpc = Rpc.make(WS_METHODS.workflowsSaveDefinition, {
@@ -2563,6 +2688,19 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetSettingsRpc,
   WsServerReclaimDatabaseSpaceRpc,
   WsServerUpdateSettingsRpc,
+  WsYokaiOniTeamsRpc,
+  WsYokaiOniConnectRpc,
+  WsYokaiOniMessagesRpc,
+  WsYokaiOniDisconnectRpc,
+  WsYokaiListMemoriesRpc,
+  WsYokaiListFilesRpc,
+  WsYokaiComputerControlRpc,
+  WsYokaiUsageRpc,
+  WsYokaiListTablesRpc,
+  WsYokaiPreviewTableRpc,
+  WsYokaiRemoveTableRpc,
+  WsYokaiPutMemoryRpc,
+  WsYokaiRemoveMemoryRpc,
   WsPeerLinksListRpc,
   WsPeerLinksNamesRpc,
   WsPeerLinksLinkRpc,
@@ -2607,8 +2745,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsWorkflowsAboutRpc,
   WsWorkflowsAnswerRpc,
   WsWorkflowsResumeRpc,
+  WsWorkflowsStartRpc,
   WsWorkflowsCancelRpc,
   WsWorkflowsGetDefinitionRpc,
+  WsWorkflowsGetHookRpc,
   WsWorkflowsSaveDefinitionRpc,
   WsWorkflowsDeleteDefinitionRpc,
   WsScheduledTasksSubscribeRpc,

@@ -86,6 +86,26 @@ const setup = Effect.fn("setup")(function* (
   return { fileSystem, at, directory, made, runtime: Layer.effectContext(made) };
 });
 
+it.effect("refuses a canvas save when its file changed or was created elsewhere", () =>
+  Effect.gen(function* () {
+    const { fileSystem, at, runtime } = yield* setup();
+    yield* Effect.gen(function* () {
+      const definitions = yield* WorkflowRuntime.WorkflowDefinitions;
+      const external = `${hold}\n// external edit\n`;
+      yield* fileSystem.writeFileString(at("hold.ts"), external);
+      const stale = yield* definitions.save("hold.ts", hold, hold);
+      assert.isFalse(stale.changed);
+      assert.equal(yield* fileSystem.readFileString(at("hold.ts")), external);
+      const collision = yield* definitions.save("hold.ts", hold, null);
+      assert.isFalse(collision.changed);
+      assert.equal(yield* fileSystem.readFileString(at("hold.ts")), external);
+      const current = yield* definitions.save("hold.ts", hold, external);
+      assert.isTrue(current.changed);
+      assert.equal(yield* fileSystem.readFileString(at("hold.ts")), hold);
+    }).pipe(Effect.provide(runtime), Effect.scoped);
+  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
 it.effect(
   "every file in the folder defines workflows, and a saved file is verified before it runs",
   () =>

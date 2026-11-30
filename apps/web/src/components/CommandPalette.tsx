@@ -64,7 +64,10 @@ import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
   ArrowLeftIcon,
   BugIcon,
+  CalendarClockIcon,
   ChartNoAxesColumnIcon,
+  GhostIcon,
+  StoreIcon,
   CheckIcon,
   ChevronRightIcon,
   CornerLeftUpIcon,
@@ -1800,6 +1803,39 @@ function OpenCommandPaletteDialog(props: {
       },
     });
   }
+
+  actionItems.push(
+    {
+      kind: "action",
+      value: "action:yokais",
+      searchTerms: ["yokais", "yokai", "agents", "bots", "always on", "teams", "oni"],
+      title: gt("Open Yokais"),
+      icon: <GhostIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await navigate({ to: "/yokais" });
+      },
+    },
+    {
+      kind: "action",
+      value: "action:schedule",
+      searchTerms: ["schedule", "calendar", "scheduled tasks", "routines", "upcoming runs"],
+      title: gt("Open schedule"),
+      icon: <CalendarClockIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await navigate({ to: "/schedule" });
+      },
+    },
+    {
+      kind: "action",
+      value: "action:marketplace",
+      searchTerms: ["marketplace", "apps", "connect", "agents", "templates", "skills", "store"],
+      title: gt("Open marketplace"),
+      icon: <StoreIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await navigate({ to: "/marketplace", search: { tab: "apps" } });
+      },
+    },
+  );
 
   actionItems.push({
     kind: "action",

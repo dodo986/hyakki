@@ -14,6 +14,7 @@ import type * as EffectAcpSchema from "effect-acp/compat";
 import * as NodeBuffer from "node:buffer";
 import * as HostProcess from "@hyakki/shared/HostProcess";
 import { gitForWindowsBash, SpawnExecutableResolution } from "@hyakki/shared/shell";
+import { isProwlSessionEnvironment } from "@hyakki/provider-core/server/instanceEnvironment";
 
 const MAX_LIVE_TERMINALS = 16;
 const MAX_UNRELEASED_TERMINALS = 64;
@@ -251,14 +252,24 @@ export const makeAcpClientTerminals = Effect.fn("makeAcpClientTerminals")(functi
             Object.entries(options.environment ?? (yield* HostProcess.Environment)).filter(
               ([name]) =>
                 !name.toUpperCase().startsWith("HYAKKI_ACP_MCP_") &&
-                name.toUpperCase() !== "HYAKKI_THREAD_ID",
+                name.toUpperCase() !== "HYAKKI_THREAD_ID" &&
+                name.toUpperCase() !== "HYAKKI_HOME" &&
+                !isProwlSessionEnvironment(name),
             ),
           );
           const sessionEnvironment = options.environmentForSession?.(request.sessionId);
           const environment = mergeEnvironments(isWindows, [
             Object.entries(inheritedEnvironment),
             Object.entries(sessionEnvironment ?? {}),
-            (request.env ?? []).map((variable) => [variable.name, variable.value] as const),
+            (request.env ?? [])
+              .filter(
+                (variable) =>
+                  !variable.name.toUpperCase().startsWith("HYAKKI_ACP_MCP_") &&
+                  variable.name.toUpperCase() !== "HYAKKI_THREAD_ID" &&
+                  variable.name.toUpperCase() !== "HYAKKI_HOME" &&
+                  !isProwlSessionEnvironment(variable.name),
+              )
+              .map((variable) => [variable.name, variable.value] as const),
           ]);
           // Agents that send shell source write bash; Node's shell on Windows is cmd.exe.
           const gitExecutable =

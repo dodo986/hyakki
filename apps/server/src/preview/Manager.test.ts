@@ -9,6 +9,8 @@ import { expect } from "vite-plus/test";
 
 import * as ServerConfig from "../config.ts";
 import * as PreviewManager from "./Manager.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import { ProjectId } from "@hyakki/contracts";
 
 const DRAIN_LIMIT = 100;
 
@@ -255,3 +257,65 @@ it.layer(layer)("PreviewManager", (it) => {
     }),
   );
 });
+
+it.effect(
+  "Yokai threads get stable distinct browser profiles even when the default is requested",
+  () =>
+    Effect.gen(function* () {
+      const manager = yield* PreviewManager.PreviewManager;
+      const first = yield* manager.open({
+        threadId: ThreadId.make("yokai-a"),
+        profileId: "default",
+      });
+      const again = yield* manager.open({ threadId: ThreadId.make("yokai-a") });
+      const second = yield* manager.open({
+        threadId: ThreadId.make("yokai-b"),
+        profileId: "default",
+      });
+      const normal = yield* manager.open({
+        threadId: ThreadId.make("ordinary"),
+        profileId: "default",
+      });
+      expect(first.profileId).toMatch(/^yokai-/);
+      expect(first.profileId).toBe(again.profileId);
+      expect(first.profileId).not.toBe(second.profileId);
+      expect(normal.profileId).toBe("default");
+      expect(yield* manager.yokaiProfileForThread(ThreadId.make("yokai-a"))).toBe(first.profileId);
+      expect(yield* manager.yokaiProfileForThread(ThreadId.make("ordinary"))).toBeUndefined();
+    }).pipe(
+      Effect.provide(
+        PreviewManager.layer.pipe(
+          Layer.provide(
+            ServerSettings.ServerSettingsService.layerTest({
+              yokais: [
+                {
+                  id: "a",
+                  name: "A",
+                  role: "",
+                  description: "",
+                  instructions: "",
+                  projectId: ProjectId.make("p"),
+                  threadId: ThreadId.make("yokai-a"),
+                  modelSelection: null,
+                },
+                {
+                  id: "b",
+                  name: "B",
+                  role: "",
+                  description: "",
+                  instructions: "",
+                  projectId: ProjectId.make("p"),
+                  threadId: ThreadId.make("yokai-b"),
+                  modelSelection: null,
+                },
+              ],
+            }),
+          ),
+          Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "hyakki-yokai-preview-" })),
+          Layer.provide(NodeCrypto.layer),
+          Layer.provide(NodeServices.layer),
+        ),
+      ),
+      Effect.scoped,
+    ),
+);

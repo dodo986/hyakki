@@ -5,6 +5,11 @@ import { Tool } from "effect/ai";
 import { advertisedJsonSchema } from "./advertisedJsonSchema.ts";
 import { ThemeToolkit } from "./toolkits/theme/tools.ts";
 
+it("advertises an empty parameter struct as an object", () => {
+  const tool = Tool.make("empty", { parameters: Schema.Struct({}) });
+  expect(advertisedJsonSchema(tool)).toMatchObject({ type: "object" });
+});
+
 it("drops JSON noise, merges tagged unions, and keeps null where it is required", () => {
   const Every = Schema.Struct({ ms: Schema.Int });
   const tool = Tool.make("example", {

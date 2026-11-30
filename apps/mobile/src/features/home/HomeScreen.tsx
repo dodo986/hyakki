@@ -1,4 +1,6 @@
 import { useGT, useMessages } from "gt-react-native";
+import { useYokaiThreadProfiles } from "../../state/yokai-thread-profiles";
+import { yokaiThreadKey } from "../../state/yokai-thread-profiles.logic";
 
 import { useContentTopInset } from "../../components/ui/useBarInset";
 import { usePaneRole } from "../../components/ui/Pane";
@@ -399,6 +401,7 @@ export function HomeScreen(props: HomeScreenProps) {
   } = useThreadListV2ShelfPreferences();
   const now = useThreadListNow(props.threads);
   const listEnvironments = useAtomValue(threadListEnvironmentsAtom);
+  const yokaiThreads = useYokaiThreadProfiles();
   const {
     providersByEnvironmentId,
     machineByEnvironmentId,
@@ -535,6 +538,7 @@ export function HomeScreen(props: HomeScreenProps) {
         fullSwipeWidth={fullSwipeWidth}
         onNewThreadOnBranch={props.onNewThreadOnBranch}
         thread={thread}
+        yokai={yokaiThreads.get(yokaiThreadKey(thread.environmentId, thread.id))}
         variant={item.item.variant}
         hasQueuedMessages={item.hasQueuedMessages}
         snoozed={item.item.snoozed}
@@ -611,6 +615,7 @@ export function HomeScreen(props: HomeScreenProps) {
     selectedThreadKey,
     threadSearchMatchByKey,
     workingShelfEnabled,
+    yokaiThreads,
   };
 
   const hasAnyThreads =

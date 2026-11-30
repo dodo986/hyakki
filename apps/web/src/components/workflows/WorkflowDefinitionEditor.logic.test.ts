@@ -1,6 +1,30 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { diskChange, staleAfterSave } from "./WorkflowDefinitionEditor.logic";
+import {
+  diskChange,
+  expectedDefinitionSource,
+  staleAfterSave,
+} from "./WorkflowDefinitionEditor.logic";
+
+it("compares a save with the version the editor actually saw", () => {
+  expect(
+    expectedDefinitionSource({ baseline: "A", stale: null, newFile: false, savedOnce: false }),
+  ).toBe("A");
+  expect(
+    expectedDefinitionSource({
+      baseline: "A",
+      stale: { source: "B" },
+      newFile: false,
+      savedOnce: false,
+    }),
+  ).toBe("B");
+  expect(
+    expectedDefinitionSource({ baseline: "", stale: null, newFile: true, savedOnce: false }),
+  ).toBeNull();
+  expect(
+    expectedDefinitionSource({ baseline: "A", stale: null, newFile: true, savedOnce: true }),
+  ).toBe("A");
+});
 
 describe("diskChange", () => {
   it.each([

@@ -1094,3 +1094,35 @@ it.effect("requires provider management to send /logout through chat", () =>
     ]);
   }).pipe(Effect.scoped),
 );
+
+it.effect("requires settings permission to read Oni team messages", () =>
+  Effect.gen(function* () {
+    const group = WsRpcGroup.omit(
+      ...[...WsRpcGroup.requests.keys()].filter(
+        (
+          tag,
+        ): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof WS_METHODS.yokaiOniMessages> =>
+          tag !== WS_METHODS.yokaiOniMessages,
+      ),
+    );
+    let calls = 0;
+    const handler = group.toLayerHandler(WS_METHODS.yokaiOniMessages, () =>
+      Effect.sync(() => {
+        calls++;
+        return { messages: [] };
+      }),
+    );
+    const makeClient = (...scopes: Parameters<typeof RpcAuthorization.layer>[0]) =>
+      RpcTest.makeClient(group).pipe(
+        Effect.provide(Layer.merge(handler, RpcAuthorization.layer(scopes))),
+      );
+    const reader = yield* makeClient(AuthOrchestrationReadScope);
+    expect(yield* reader[WS_METHODS.yokaiOniMessages]({}).pipe(Effect.flip)).toMatchObject({
+      requiredPermission: AuthSettingsWriteScope,
+    });
+    expect(calls).toBe(0);
+    const owner = yield* makeClient(AuthSettingsWriteScope);
+    yield* owner[WS_METHODS.yokaiOniMessages]({});
+    expect(calls).toBe(1);
+  }),
+);

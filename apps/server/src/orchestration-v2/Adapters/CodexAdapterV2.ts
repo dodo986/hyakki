@@ -1,3 +1,9 @@
+import { CODE_INTELLIGENCE_INSTRUCTIONS } from "@hyakki/provider-core/server/runtimeInstructions";
+import type * as ProviderHost from "@hyakki/provider-core/server/ProviderHost";
+import { withoutProwlCapability } from "../../prowl/ProwlEnvironment.ts";
+import * as ProwlBinary from "../../prowl/ProwlBinary.ts";
+import { writeProwlSandboxWorkspace } from "./ProwlSandboxWorkspace.ts";
+import { selectProwlWorkspace, type ProwlWorkspaceGuard } from "./ProwlWorkspaceGuard.ts";
 import { pipe } from "effect/Function";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import { brokenRuntimeError } from "../../provider/providerCompatibility.ts";
@@ -925,6 +931,7 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
     /** ChatGPT token sharing does not accept service tiers. */
     readonly omitServiceTier?: boolean;
     readonly appContext?: ProviderAdapter.ProviderAdapterV2TurnInput["appContext"];
+    readonly yokaiInstructions?: string;
     /** Set only for a model that offers Cyber Access; custom models never do. */
     readonly cyberAccess?: { readonly defaultProgram: string | undefined } | undefined;
     /** The user's `model_reasoning_summary` from the Codex config, when set. */
@@ -986,19 +993,23 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
               device: input.deviceToolsAvailable ?? false,
             },
           )
-        : undefined;
+        : { hyakki_code: { kind: "application" as const, value: CODE_INTELLIGENCE_INSTRUCTIONS } };
     // Its own entry, so the folder list reaches the model without Hyakki's MCP tools too.
     const workspaceInstructions = buildWorkspaceInstructions(input.runtimePolicy);
     const workspaceContext =
       workspaceInstructions === ""
         ? undefined
         : { hyakki_workspace: { kind: "application" as const, value: workspaceInstructions } };
+    const yokaiContext = input.yokaiInstructions
+      ? { hyakki_yokai: { kind: "application" as const, value: input.yokaiInstructions } }
+      : undefined;
     const additionalContext =
       hyakkiContext === undefined &&
       workspaceContext === undefined &&
+      yokaiContext === undefined &&
       Object.keys(appContext).length === 0
         ? undefined
-        : { ...hyakkiContext, ...workspaceContext, ...appContext };
+        : { ...hyakkiContext, ...workspaceContext, ...appContext, ...yokaiContext };
     return yield* decodeCodexTurnStartParams({
       threadId: input.nativeThreadId,
       input: input.codexInput,
@@ -1707,8 +1718,11 @@ function codexStdioMcpServerNames(mcpServers: unknown): ReadonlyArray<string> {
     .map(([name]) => name);
 }
 
-function codexThreadRuntimeParams(input: {
+export function codexThreadRuntimeParams(input: {
   readonly threadId: ThreadId | null;
+  readonly prowlCapabilityPath?: string | undefined;
+  readonly prowlSandboxWorkerPath?: string | undefined;
+  readonly prowlSandboxWorkspacePath?: string | undefined;
   readonly mcpSession: McpProviderSession.McpProviderSessionConfig | undefined;
   readonly stdioMcpServers?: ReadonlyArray<string>;
   readonly modelSelection?: { readonly model: string };
@@ -1737,6 +1751,22 @@ function codexThreadRuntimeParams(input: {
         ? {}
         : {
             [`shell_environment_policy.set.${PortScanner.AGENT_THREAD_ENV}`]: input.threadId,
+            "shell_environment_policy.set.HYAKKI_PROWL_SANDBOX_REQUIRED": "1",
+            ...(input.prowlCapabilityPath === undefined
+              ? {}
+              : {
+                  "shell_environment_policy.set.HYAKKI_PROWL_RUN_CAPABILITY_FILE":
+                    input.prowlCapabilityPath,
+                }),
+            ...(input.prowlSandboxWorkerPath === undefined ||
+            input.prowlSandboxWorkspacePath === undefined
+              ? {}
+              : {
+                  "shell_environment_policy.set.HYAKKI_PROWL_SANDBOX_WORKER":
+                    input.prowlSandboxWorkerPath,
+                  "shell_environment_policy.set.HYAKKI_PROWL_SANDBOX_WORKSPACE_FILE":
+                    input.prowlSandboxWorkspacePath,
+                }),
             // Codex starts the user's stdio MCP servers per thread, outside the shell policy.
             ...Object.fromEntries(
               (input.stdioMcpServers ?? []).map((name) => [
@@ -1751,7 +1781,7 @@ function codexThreadRuntimeParams(input: {
             // Override only Hyakki's servers so launch-argument MCP servers survive.
             [`mcp_servers.${CODEX_HYAKKI_MCP_SERVER}`]: {
               ...hyakkiServer,
-              disabled_tools: CODEX_DIRECT_ONLY_HYAKKI_TOOLS,
+              disabled_tools: [...CODEX_DIRECT_ONLY_HYAKKI_TOOLS, "hyakki_code_search"],
             },
             // Code Mode runs a blocking wait or delegate wait as a nested call, and the model
             // keeps polling it. A second, direct-only registration makes it a plain tool call.
@@ -2049,7 +2079,7 @@ export const createCodexAdapterV2 = Effect.fn("CodexAdapterV2.createCodexAdapter
   { instanceId, environment, enabled, config }: ProviderAdapterDriverCreateInput<CodexSettings>,
   hooks: Pick<
     CodexAdapterV2Options,
-    "onUsageLimits" | "resolveRuntime" | "compatibility" | "models"
+    "onUsageLimits" | "resolveRuntime" | "compatibility" | "models" | "issueProwlRunCapability"
   > = {},
 ) {
   const clientFactory = yield* CodexAppServerClientFactory;
@@ -2099,6 +2129,7 @@ export const createCodexAdapterV2 = Effect.fn("CodexAdapterV2.createCodexAdapter
 
 export interface CodexAdapterV2Options {
   readonly instanceId: ProviderInstanceId;
+  readonly issueProwlRunCapability?: ProviderHost.ProviderHost["Service"]["issueProwlRunCapability"];
   readonly settings: CodexSettings;
   readonly environment: NodeJS.ProcessEnv;
   readonly clientFactory: CodexAppServerClientFactoryShape;
@@ -2132,6 +2163,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
   const readMcpSession = (threadId: ThreadId | null) =>
     threadId === null ? Effect.undefined : mcpSessions.read(threadId);
   const { clientFactory, digest, fileSystem, idAllocator, serverConfig } = adapterOptions;
+  const path = yield* Path.Path;
   const continuationRequests = adapterOptions.continuationRequests;
 
   return ProviderAdapter.ProviderAdapterV2.of({
@@ -2147,6 +2179,98 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
     openSession: Effect.fn("CodexAdapterV2.openSession")(
       function* (input) {
         const scope = yield* Scope.Scope;
+        const sandboxWorkerPath = yield* ProwlBinary.ProwlBinary.pipe(
+          Effect.flatMap((binary) => binary.resolve),
+          Effect.provide(ProwlBinary.layerLive),
+          Effect.provideService(ServerConfig, serverConfig),
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+          Effect.provideService(Path.Path, path),
+          Effect.option,
+          Effect.map(Option.getOrUndefined),
+        );
+        const capabilityPermit = yield* Semaphore.make(1);
+        const workspaceGuards = new Map<ThreadId, ProwlWorkspaceGuard>();
+        const threadCapabilities = new Map<
+          ThreadId,
+          {
+            readonly path: string;
+            readonly revoke: Effect.Effect<void>;
+            readonly workspacePath?: string | undefined;
+          }
+        >();
+        const prowlCapabilityPath = (threadId: ThreadId | null) =>
+          capabilityPermit.withPermit(
+            Effect.gen(function* () {
+              if (threadId === null || adapterOptions.issueProwlRunCapability === undefined)
+                return undefined;
+              const existing = threadCapabilities.get(threadId);
+              if (existing !== undefined) return existing.path;
+              const capability = yield* adapterOptions.issueProwlRunCapability({
+                threadId,
+                providerInstanceId: adapterOptions.instanceId,
+                providerKind: "codex",
+              });
+              if (capability === undefined) return undefined;
+              const workspaceDirectory =
+                sandboxWorkerPath === undefined
+                  ? undefined
+                  : yield* fileSystem
+                      .makeTempDirectory({
+                        directory: serverConfig.stateDir,
+                        prefix: "prowl-workspace-",
+                      })
+                      .pipe(Effect.option, Effect.map(Option.getOrUndefined));
+              const workspacePath =
+                workspaceDirectory === undefined
+                  ? undefined
+                  : path.join(workspaceDirectory, "workspace.json");
+              threadCapabilities.set(threadId, { ...capability, workspacePath });
+              yield* Scope.addFinalizer(
+                scope,
+                capability.revoke.pipe(
+                  Effect.ensuring(
+                    workspaceDirectory === undefined
+                      ? Effect.void
+                      : fileSystem
+                          .remove(workspaceDirectory, { recursive: true, force: true })
+                          .pipe(Effect.ignore),
+                  ),
+                ),
+              );
+              return capability.path;
+            }).pipe(Effect.uninterruptible),
+          );
+        const refreshProwlWorkspace = Effect.fn("CodexAdapterV2.refreshProwlWorkspace")(function* (
+          threadId: ThreadId,
+          policy:
+            | Pick<ProviderAdapter.ProviderAdapterV2RuntimePolicy, "cwd" | "workspace">
+            | undefined,
+        ) {
+          yield* prowlCapabilityPath(threadId);
+          yield* capabilityPermit.withPermit(
+            Effect.gen(function* () {
+              const workspacePath = threadCapabilities.get(threadId)?.workspacePath;
+              if (workspacePath === undefined) return;
+              const selected = selectProwlWorkspace(
+                workspaceGuards.get(threadId) ?? { disabled: false },
+                policy,
+              );
+              yield* writeProwlSandboxWorkspace(workspacePath, selected.workspace).pipe(
+                Effect.provideService(FileSystem.FileSystem, fileSystem),
+                Effect.provideService(Path.Path, path),
+                Effect.mapError(
+                  (cause) =>
+                    new ProviderAdapter.ProviderAdapterProtocolError({
+                      driver: CODEX_PROVIDER,
+                      detail: "Could not refresh the sandboxed code intelligence workspace.",
+                      payload: cause,
+                    }),
+                ),
+              );
+              workspaceGuards.set(threadId, selected.guard);
+            }),
+          );
+        });
         const resolvedRuntime =
           adapterOptions.resolveRuntime === undefined
             ? undefined
@@ -2166,7 +2290,10 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
           providerSessionId: input.providerSessionId,
           runtimePolicy: input.runtimePolicy,
           settings: resolvedRuntime?.config ?? adapterOptions.settings,
-          environment: resolvedRuntime?.environment ?? adapterOptions.environment,
+          environment: {
+            ...withoutProwlCapability(resolvedRuntime?.environment ?? adapterOptions.environment),
+            HYAKKI_HOME: serverConfig.baseDir,
+          },
         });
         const codexZone = codexTimeZone(resolvedRuntime?.environment ?? adapterOptions.environment);
         const additionalContextByThread = yield* Ref.make(
@@ -8084,6 +8211,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             codexInput: ReadonlyArray<CodexSchema.V2TurnStartParams__UserInput>,
           ) {
             const threadId = yield* getNativeThreadId(turnInput.providerThread);
+            yield* refreshProwlWorkspace(turnInput.threadId, turnInput.runtimePolicy);
             // A thread can reach its first turn without ensureThread or resumeThread, like a fork.
             if (!appThreadByNativeThread.has(threadId)) {
               appThreadByNativeThread.set(threadId, turnInput.threadId);
@@ -8112,6 +8240,9 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               deviceToolsAvailable: mcpSession?.capabilities?.has("device") ?? false,
               omitServiceTier: adapterOptions.resolveRuntime !== undefined,
               ...(turnInput.appContext === undefined ? {} : { appContext: turnInput.appContext }),
+              ...(turnInput.yokaiInstructions === undefined
+                ? {}
+                : { yokaiInstructions: turnInput.yokaiInstructions }),
               ...(configuredReasoningSummary === undefined ? {} : { configuredReasoningSummary }),
             });
             const pendingTurn = { turnInput, hasPrompt: codexInput.length > 0 };
@@ -8330,12 +8461,21 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               Effect.all([
                 readMcpSession(providerThread.appThreadId),
                 readStdioMcpServers(undefined),
+                prowlCapabilityPath(providerThread.appThreadId),
               ]).pipe(
-                Effect.flatMap(([mcpSession, stdioMcpServers]) =>
+                Effect.flatMap(([mcpSession, stdioMcpServers, capabilityPath]) =>
                   resumeNativeThread(threadId, {
                     excludeTurns: true,
                     ...codexThreadRuntimeParams({
                       threadId: providerThread.appThreadId,
+                      ...(capabilityPath === undefined
+                        ? {}
+                        : { prowlCapabilityPath: capabilityPath }),
+                      prowlSandboxWorkerPath: sandboxWorkerPath,
+                      prowlSandboxWorkspacePath:
+                        providerThread.appThreadId === null
+                          ? undefined
+                          : threadCapabilities.get(providerThread.appThreadId)?.workspacePath,
                       mcpSession,
                       stdioMcpServers,
                     }),
@@ -8511,15 +8651,22 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 Effect.all([
                   mcpSessions.read(threadInput.threadId),
                   readStdioMcpServers(threadInput.runtimePolicy.cwd),
+                  prowlCapabilityPath(threadInput.threadId),
                 ]),
               ),
-              Effect.flatMap(([mcpSession, stdioMcpServers]) =>
+              Effect.flatMap(([mcpSession, stdioMcpServers, capabilityPath]) =>
                 client.request("thread/start", {
                   ...codexThreadRuntimeParams({
                     threadId: threadInput.threadId,
+                    ...(capabilityPath === undefined
+                      ? {}
+                      : { prowlCapabilityPath: capabilityPath }),
                     mcpSession,
                     stdioMcpServers,
                     modelSelection: threadInput.modelSelection,
+                    prowlSandboxWorkerPath: sandboxWorkerPath,
+                    prowlSandboxWorkspacePath: threadCapabilities.get(threadInput.threadId)
+                      ?.workspacePath,
                     runtimePolicy: threadInput.runtimePolicy,
                   }),
                   // Codex tags the child's MCP calls with thread_source "subagent".
@@ -8558,10 +8705,18 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               const nativeThreadId = yield* getNativeThreadId(threadInput.providerThread);
               const appThreadId = threadInput.threadId ?? threadInput.providerThread.appThreadId;
               if (appThreadId != null) appThreadByNativeThread.set(nativeThreadId, appThreadId);
+              if (appThreadId != null)
+                yield* refreshProwlWorkspace(appThreadId, threadInput.runtimePolicy);
               const resume = resumeNativeThread(nativeThreadId, {
                 excludeTurns: true,
                 ...codexThreadRuntimeParams({
                   threadId: appThreadId,
+                  prowlCapabilityPath: yield* prowlCapabilityPath(appThreadId),
+                  prowlSandboxWorkerPath: sandboxWorkerPath,
+                  prowlSandboxWorkspacePath:
+                    appThreadId == null
+                      ? undefined
+                      : threadCapabilities.get(appThreadId)?.workspacePath,
                   mcpSession: yield* readMcpSession(appThreadId),
                   stdioMcpServers: yield* readStdioMcpServers(threadInput.runtimePolicy?.cwd),
                   ...(threadInput.modelSelection === undefined
@@ -9574,6 +9729,15 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   excludeTurns: true,
                   ...codexThreadRuntimeParams({
                     threadId: threadInput.providerThread.appThreadId,
+                    prowlCapabilityPath: yield* prowlCapabilityPath(
+                      threadInput.providerThread.appThreadId,
+                    ),
+                    prowlSandboxWorkerPath: sandboxWorkerPath,
+                    prowlSandboxWorkspacePath:
+                      threadInput.providerThread.appThreadId == null
+                        ? undefined
+                        : threadCapabilities.get(threadInput.providerThread.appThreadId)
+                            ?.workspacePath,
                     mcpSession: yield* readMcpSession(threadInput.providerThread.appThreadId),
                     stdioMcpServers: yield* readStdioMcpServers(undefined),
                   }),
@@ -9622,6 +9786,10 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 ...(boundary.lastTurnId === undefined ? {} : { lastTurnId: boundary.lastTurnId }),
                 ...codexThreadRuntimeParams({
                   threadId: threadInput.targetThreadId,
+                  prowlCapabilityPath: yield* prowlCapabilityPath(threadInput.targetThreadId),
+                  prowlSandboxWorkerPath: sandboxWorkerPath,
+                  prowlSandboxWorkspacePath: threadCapabilities.get(threadInput.targetThreadId)
+                    ?.workspacePath,
                   mcpSession: yield* mcpSessions.read(threadInput.targetThreadId),
                   stdioMcpServers: yield* readStdioMcpServers(threadInput.runtimePolicy?.cwd),
                   ...(threadInput.modelSelection === undefined

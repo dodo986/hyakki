@@ -339,10 +339,17 @@ export class BuildCommandFailedError extends Schema.TaggedError<BuildCommandFail
 }
 
 export const LINUX_DESKTOP_BUILD_PREREQUISITES = [
+  { id: "go", description: "Go 1.26.4 or newer (Prowl engine)", packages: [] },
   { id: "cargo", description: "Rust compiler and Cargo", packages: ["cargo", "rustc"] },
   { id: "rust-target", description: "Requested Rust standard library", packages: [] },
   { id: "cc", description: "C/C++ build toolchain", packages: ["build-essential"] },
+  { id: "musl", description: "Target musl C compiler (Prowl engine)", packages: ["musl-tools"] },
   { id: "make", description: "Make", packages: ["build-essential"] },
+  {
+    id: "sqlite",
+    description: "SQLite development headers",
+    packages: ["libsqlite3-dev", "pkg-config"],
+  },
   {
     id: "libsecret",
     description: "libsecret development headers and pkg-config",
@@ -382,6 +389,9 @@ export class LinuxDesktopBuildPrerequisitesMissingError extends Schema.TaggedErr
       ...(this.missing.includes("rust-target")
         ? ["Add the requested Rust target with:", `  rustup target add ${this.rustTarget}`]
         : []),
+      ...(this.missing.includes("go")
+        ? ["Install Go 1.26.4 or newer from https://go.dev/dl/."]
+        : []),
       "",
       "For other distributions, see docs/operations/00_development.md#linux-appimage-prerequisites.",
       "Then rerun `vp run dist:desktop:linux`.",
@@ -390,6 +400,7 @@ export class LinuxDesktopBuildPrerequisitesMissingError extends Schema.TaggedErr
 }
 
 const MAC_DESKTOP_BUILD_PREREQUISITES = [
+  { id: "go", description: "Go 1.26.4 or newer (Prowl engine)" },
   { id: "rust", description: "Rust/Cargo and the requested Rust target" },
   { id: "clang", description: "Xcode Command Line Tools (clang)" },
   { id: "make", description: "Xcode Command Line Tools (make)" },
@@ -419,6 +430,9 @@ export class MacDesktopBuildPrerequisitesMissingError extends Schema.TaggedError
       "  xcode-select --install",
       "Install Rust from https://rustup.rs, then add the requested target(s):",
       `  rustup target add ${this.rustTargets.join(" ")}`,
+      ...(this.missing.includes("go")
+        ? ["Install Go 1.26.4 or newer from https://go.dev/dl/."]
+        : []),
       "",
       "Then rerun the desktop artifact command.",
     ].join("\n");
@@ -426,6 +440,7 @@ export class MacDesktopBuildPrerequisitesMissingError extends Schema.TaggedError
 }
 
 const WINDOWS_DESKTOP_BUILD_PREREQUISITES = [
+  { id: "go", description: "Go 1.26.4 or newer (Prowl engine)" },
   { id: "rust", description: "Rust/Cargo and the requested MSVC Rust target" },
   { id: "python", description: "Python 3 for node-gyp" },
   {
@@ -456,6 +471,9 @@ export class WindowsDesktopBuildPrerequisitesMissingError extends Schema.TaggedE
       `  rustup target add ${this.rustTarget}`,
       "Install Python 3 and the Visual Studio Build Tools components listed in",
       "docs/operations/00_development.md#windows-installer-prerequisites.",
+      ...(this.missing.includes("go")
+        ? ["Install Go 1.26.4 or newer from https://go.dev/dl/."]
+        : []),
       "",
       "Then rerun the desktop artifact command.",
     ].join("\n");
@@ -750,6 +768,7 @@ const WindowsPackagedPayloadValidationReason = Schema.Literals([
   "sidecar-invalid",
   "unpacked-native-missing",
   "resource-monitor-missing",
+  "prowl-engine-missing",
   "wsl-runtime-missing",
   "wsl-runtime-invalid",
   "file-limit-exceeded",
@@ -775,6 +794,9 @@ export class WindowsPackagedPayloadValidationError extends Schema.TaggedError<Wi
     }
     if (this.reason === "resource-monitor-missing") {
       return "Windows packaged payload is missing the resource monitor executable.";
+    }
+    if (this.reason === "prowl-engine-missing") {
+      return "Windows packaged payload is missing the Prowl engine executable.";
     }
     if (this.reason === "wsl-runtime-missing") {
       return "Windows packaged payload is missing the WSL runtime archive or SHA-256 sidecar.";
@@ -999,6 +1021,10 @@ export const DESKTOP_FILE_EXCLUSIONS = [
   "!apps/desktop/prod-resources/browser-secret/**/*",
   "!apps/desktop/prod-resources/apple-speech",
   "!apps/desktop/prod-resources/apple-speech/**/*",
+  "!apps/desktop/resources/prowl-engine",
+  "!apps/desktop/resources/prowl-engine/**/*",
+  "!apps/desktop/prod-resources/prowl-engine",
+  "!apps/desktop/prod-resources/prowl-engine/**/*",
   "!apps/desktop/prod-resources/windows-server",
   "!apps/desktop/prod-resources/windows-server/**/*",
   "!apps/desktop/prod-resources/wsl-runtime.tar.gz",
@@ -1102,6 +1128,10 @@ export const DESKTOP_EXTRA_RESOURCES = [
   {
     from: "apps/desktop/prod-resources/resource-monitor",
     to: "resource-monitor",
+  },
+  {
+    from: "apps/desktop/prod-resources/prowl-engine",
+    to: "prowl-engine",
   },
 ] as const;
 export const LINUX_CAPTURE_EXTRA_RESOURCES = [
@@ -1940,15 +1970,32 @@ export const preflightLinuxDesktopBuild = Effect.fn("preflightLinuxDesktopBuild"
   ).pipe(Config.withDefault(false));
   const needsRust = !reuseResourceMonitor || !reuseCaptureHelpers;
   const rustTarget = resolveResourceMonitorRustTargets("linux", arch)[0]!;
+  const hostPlatform = yield* HostProcess.Platform;
+  const hostArch = yield* HostProcess.Architecture;
+  const environment = yield* HostProcess.Environment;
+  const muslCompiler = resolveProwlCompiler({
+    platform: "linux",
+    target: arch === "arm64" ? "arm64" : "amd64",
+    hostPlatform,
+    hostArch,
+  });
 
   const checks = yield* Effect.all(
     {
+      go: desktopBuildProbeSucceeds(ChildProcess.make("go", ["version"]), "go"),
       cargo: needsRust
         ? desktopBuildProbeSucceeds(ChildProcess.make("cargo", ["--version"]), "cargo")
         : Effect.succeed(true),
       "rust-target": needsRust ? rustTargetIsInstalled(rustTarget) : Effect.succeed(true),
       cc: desktopBuildProbeSucceeds(ChildProcess.make("cc", ["--version"]), "cc"),
+      musl: environment.CC?.trim()
+        ? Effect.succeed(true)
+        : desktopBuildProbeSucceeds(ChildProcess.make(muslCompiler!, ["--version"]), muslCompiler!),
       make: desktopBuildProbeSucceeds(ChildProcess.make("make", ["--version"]), "make"),
+      sqlite: desktopBuildProbeSucceeds(
+        ChildProcess.make("pkg-config", ["--exists", "sqlite3"]),
+        "sqlite3",
+      ),
       libsecret: desktopBuildProbeSucceeds(
         ChildProcess.make("pkg-config", ["--exists", "libsecret-1"]),
         "libsecret",
@@ -1978,6 +2025,7 @@ export const preflightMacDesktopBuild = Effect.fn("preflightMacDesktopBuild")(fu
   );
   const checks = yield* Effect.all(
     {
+      go: desktopBuildProbeSucceeds(ChildProcess.make("go", ["version"]), "go"),
       rust: reuseResourceMonitor
         ? Effect.succeed(true)
         : Effect.all([
@@ -2036,6 +2084,7 @@ export const preflightWindowsDesktopBuild = Effect.fn("preflightWindowsDesktopBu
     const python = yield* resolvePythonForNodeGyp();
     const checks = yield* Effect.all(
       {
+        go: desktopBuildProbeSucceeds(ChildProcess.make("go", ["version"]), "go"),
         rust: reuseResourceMonitor
           ? Effect.succeed(true)
           : Effect.all([
@@ -2444,6 +2493,206 @@ export const stageResourceMonitor = Effect.fn("stageResourceMonitor")(function* 
   if (input.platform !== "win") {
     yield* fs.chmod(destinationPath, 0o755);
   }
+});
+
+export function resolveProwlCompiler(input: {
+  readonly platform: typeof BuildPlatform.Type;
+  readonly target: "amd64" | "arm64";
+  readonly hostPlatform: string;
+  readonly hostArch: string;
+  readonly cc?: string | undefined;
+}): string | undefined {
+  if (input.platform === "linux") {
+    if (input.cc?.trim()) return input.cc;
+    const nativeTarget = input.hostArch === "x64" ? "amd64" : input.hostArch;
+    if (input.hostPlatform === "linux" && nativeTarget === input.target) return "musl-gcc";
+    return input.target === "arm64" ? "aarch64-linux-musl-gcc" : "x86_64-linux-musl-gcc";
+  }
+  if (input.cc?.trim()) return undefined;
+  if (input.platform === "mac" && input.hostPlatform === "darwin")
+    return input.target === "arm64" ? "clang -arch arm64" : "clang -arch x86_64";
+  return undefined;
+}
+
+export function validateStaticLinuxProwlElf(bytes: Uint8Array, arch: "amd64" | "arm64"): boolean {
+  if (
+    bytes.byteLength < 64 ||
+    bytes[0] !== 0x7f ||
+    bytes[1] !== 0x45 ||
+    bytes[2] !== 0x4c ||
+    bytes[3] !== 0x46 ||
+    bytes[4] !== 2 ||
+    bytes[5] !== 1 ||
+    bytes[6] !== 1
+  )
+    return false;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (view.getUint16(16, true) !== 2 || view.getUint16(18, true) !== (arch === "amd64" ? 62 : 183))
+    return false;
+  const offset = view.getBigUint64(32, true);
+  const size = view.getUint16(54, true);
+  const count = view.getUint16(56, true);
+  if (size < 56 || count === 0 || offset + BigInt(size) * BigInt(count) > BigInt(bytes.byteLength))
+    return false;
+  for (let i = 0; i < count; i++) {
+    const type = view.getUint32(Number(offset) + size * i, true);
+    if (type === 2 || type === 3) return false;
+  }
+  return true;
+}
+
+export class InvalidStaticProwlEngineError extends Schema.TaggedError<InvalidStaticProwlEngineError>()(
+  "InvalidStaticProwlEngineError",
+  { enginePath: Schema.String, arch: Schema.String },
+) {
+  override get message(): string {
+    return `Prowl engine '${this.enginePath}' is not a statically linked Linux ${this.arch} ELF. Install a musl compiler for the target and rebuild.`;
+  }
+}
+
+export const stageProwlEngine = Effect.fn("stageProwlEngine")(function* (input: {
+  readonly repoRoot: string;
+  readonly stageResourcesDir: string;
+  readonly platform: typeof BuildPlatform.Type;
+  readonly arch: typeof BuildArch.Type;
+  readonly verbose: boolean;
+}) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const hostPlatform = yield* HostProcess.Platform;
+  const hostArch = yield* HostProcess.Architecture;
+  const environment = yield* HostProcess.Environment;
+  const source = path.join(input.repoRoot, "packages/prowl-engine");
+  const destination = path.join(input.stageResourcesDir, "prowl-engine");
+  const executable = input.platform === "win" ? "hyakki-prowl-engine.exe" : "hyakki-prowl-engine";
+  const goos = input.platform === "mac" ? "darwin" : input.platform === "win" ? "windows" : "linux";
+  const targets: ReadonlyArray<"amd64" | "arm64"> =
+    input.arch === "universal" ? ["arm64", "amd64"] : [input.arch === "x64" ? "amd64" : "arm64"];
+  const temporary = yield* fs.makeTempDirectoryScoped({ prefix: "hyakki-prowl-build-" });
+  yield* fs.remove(destination, { recursive: true, force: true }).pipe(Effect.ignore);
+  yield* fs.makeDirectory(destination, { recursive: true });
+  const binaries: string[] = [];
+  const buildIdentity = NodeCrypto.randomUUID();
+  let linuxCgoFlags: string | undefined;
+  if (input.platform === "linux") {
+    const moduleInfo = yield* spawnAndCollectOutput(
+      ChildProcess.make("go", ["list", "-m", "-f", "{{.Dir}}", "github.com/mattn/go-sqlite3"], {
+        cwd: source,
+        extendEnv: true,
+      }),
+    );
+    const moduleDir = moduleInfo.stdout.trim();
+    if (moduleInfo.exitCode !== 0 || moduleDir === "") {
+      return yield* new BuildCommandFailedError({
+        command: "locate the bundled SQLite header for the static musl Prowl engine",
+        exitCode: moduleInfo.exitCode || 1,
+        ...(moduleInfo.stderr.trim() ? { stderrTail: moduleInfo.stderr } : {}),
+      });
+    }
+    const includeDir = path.join(temporary, "musl-include");
+    yield* fs.makeDirectory(includeDir, { recursive: true });
+    yield* fs.copyFile(
+      path.join(moduleDir, "sqlite3-binding.h"),
+      path.join(includeDir, "sqlite3.h"),
+    );
+    const guard = path.join(includeDir, "require-musl.h");
+    yield* fs.writeFileString(
+      guard,
+      '#include <features.h>\n#ifdef __GLIBC__\n#error "Prowl release builds require a musl compiler, not glibc"\n#endif\n',
+    );
+    const cgoQuote = (arg: string) => {
+      if (!arg.includes("'")) return `'${arg}'`;
+      if (!arg.includes('"')) return `"${arg}"`;
+      throw new Error("Prowl build temporary path cannot contain both quote characters");
+    };
+    linuxCgoFlags = [
+      environment.CGO_CFLAGS ?? "",
+      "-I",
+      cgoQuote(includeDir),
+      "-include",
+      cgoQuote(guard),
+      "-Du_int8_t=uint8_t",
+      "-Du_int16_t=uint16_t",
+      "-Du_int64_t=uint64_t",
+    ].join(" ");
+  }
+  for (const goarch of targets) {
+    const binary = path.join(temporary, `${goarch}-${executable}`);
+    const compiler = resolveProwlCompiler({
+      platform: input.platform,
+      target: goarch,
+      hostPlatform,
+      hostArch,
+      cc: environment.CC,
+    });
+    const spawnCommand = yield* resolveSpawnCommand("go", [
+      "build",
+      "-tags",
+      "sqlite_fts5",
+      "-trimpath",
+      "-buildvcs=false",
+      "-ldflags",
+      `-X=github.com/neur0map/prowl/internal/index.buildIdentity=${buildIdentity}${input.platform === "linux" ? " -linkmode=external -extldflags=-static" : ""}`,
+      "-o",
+      binary,
+      "./cmd/hyakki-engine",
+    ]);
+    yield* runCommand(
+      ChildProcess.make(spawnCommand.command, spawnCommand.args, {
+        cwd: source,
+        env: {
+          CGO_ENABLED: "1",
+          GOOS: goos,
+          GOARCH: goarch,
+          ...(compiler === undefined ? {} : { CC: compiler }),
+          ...(linuxCgoFlags === undefined ? {} : { CGO_CFLAGS: linuxCgoFlags }),
+        },
+        extendEnv: true,
+        shell: spawnCommand.shell,
+      }),
+      {
+        label: `go build Prowl engine (${goos}/${goarch}${input.platform === "linux" ? `; requires target musl compiler ${compiler}` : ""})`,
+        verbose: input.verbose,
+      },
+    );
+    if (
+      input.platform === "linux" &&
+      !validateStaticLinuxProwlElf(yield* fs.readFile(binary), goarch)
+    ) {
+      return yield* new InvalidStaticProwlEngineError({ enginePath: binary, arch: goarch });
+    }
+    binaries.push(binary);
+  }
+  const target = path.join(destination, executable);
+  if (binaries.length === 1) yield* fs.copyFile(binaries[0]!, target);
+  else
+    yield* runCommand(ChildProcess.make("lipo", ["-create", ...binaries, "-output", target]), {
+      label: "lipo Prowl engine",
+      verbose: input.verbose,
+    });
+  if (input.platform !== "win") yield* fs.chmod(target, 0o755);
+  yield* fs.copyFile(path.join(source, "LICENSE"), path.join(destination, "LICENSE.prowl"));
+  yield* fs.copyFile(path.join(source, "NOTICE.md"), path.join(destination, "NOTICE.prowl.md"));
+  yield* fs.copyFile(
+    path.join(source, "third_party/gini/LICENSE"),
+    path.join(destination, "LICENSE.gini"),
+  );
+  yield* fs.copyFile(
+    path.join(source, "third_party/swift/LICENSE"),
+    path.join(destination, "LICENSE.swift-parser"),
+  );
+  yield* fs.copyFile(
+    path.join(source, "third_party/unicode_categories/LICENSE"),
+    path.join(destination, "LICENSE.unicode-categories"),
+  );
+  yield* fs.copyFile(
+    path.join(source, "third_party/unicode_norm_9/LICENSE"),
+    path.join(destination, "LICENSE.unicode-normalization"),
+  );
+  yield* fs.copyFile(
+    path.join(source, "third_party/unicode_norm_9/PATENTS"),
+    path.join(destination, "PATENTS.unicode-normalization"),
+  );
 });
 
 export const stageBrowserSecret = Effect.fn("stageBrowserSecret")(function* (input: {
@@ -3478,6 +3727,14 @@ export const validateWindowsPackagedPayload = Effect.fn(
     });
   }
 
+  if (!(yield* isFile(path.join(resourcesDir, "prowl-engine", "hyakki-prowl-engine.exe")))) {
+    return yield* new WindowsPackagedPayloadValidationError({
+      reason: "prowl-engine-missing",
+      packagedAppDir,
+      missingFiles: ["prowl-engine/hyakki-prowl-engine.exe"],
+    });
+  }
+
   const wslArchivePath = path.join(resourcesDir, WSL_RUNTIME_ARCHIVE_NAME);
   const wslArchiveHashPath = path.join(resourcesDir, WSL_RUNTIME_ARCHIVE_HASH_NAME);
   const [hasWslArchive, hasWslArchiveHash] = yield* Effect.all([
@@ -3551,7 +3808,12 @@ export const validateWindowsPackagedPayload = Effect.fn(
         ),
       );
     }
-    const requiredMembers = [`${stem}/hyakki`, `${stem}/client`, `${stem}/node_modules`];
+    const requiredMembers = [
+      `${stem}/hyakki`,
+      `${stem}/client`,
+      `${stem}/node_modules`,
+      `${stem}/prowl-engine/hyakki-prowl-engine`,
+    ];
     const missingMembers = requiredMembers.filter((member) => !members.includes(member));
     const ptyCandidates = [
       `${stem}/node_modules/node-pty/build/Release/pty.node`,
@@ -3608,6 +3870,27 @@ export class MacPackagedAppMissingError extends Schema.TaggedError<MacPackagedAp
   }
 }
 
+export class PackagedProwlEngineMissingError extends Schema.TaggedError<PackagedProwlEngineMissingError>()(
+  "PackagedProwlEngineMissingError",
+  { enginePath: Schema.String },
+) {
+  override get message(): string {
+    return `Packaged Prowl engine is missing or not executable: ${this.enginePath}`;
+  }
+}
+
+const verifyPackagedProwlEngine = Effect.fn("desktopArtifact.verifyPackagedProwlEngine")(function* (
+  asarPath: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const enginePath = path.join(path.dirname(asarPath), "prowl-engine", "hyakki-prowl-engine");
+  const stat = yield* fs.stat(enginePath).pipe(Effect.option);
+  if (Option.isNone(stat) || stat.value.type !== "File" || (stat.value.mode & 0o111) === 0) {
+    return yield* new PackagedProwlEngineMissingError({ enginePath });
+  }
+});
+
 export const validateMacPackagedPayload = Effect.fn("desktopArtifact.validateMacPackagedPayload")(
   function* (input: { readonly stageDistDir: string; readonly verbose?: boolean }) {
     const fs = yield* FileSystem.FileSystem;
@@ -3628,6 +3911,7 @@ export const validateMacPackagedPayload = Effect.fn("desktopArtifact.validateMac
     }
     for (const asarPath of asarPaths) {
       yield* verifyPackagedBundleIsSelfContained({ asarPath, verbose: input.verbose ?? false });
+      yield* verifyPackagedProwlEngine(asarPath);
     }
     yield* Effect.log(
       `[desktop-artifact] Validated macOS payload (${String(asarPaths.length)} app bundle(s)).`,
@@ -3657,6 +3941,7 @@ export const validateLinuxPackagedPayload = Effect.fn(
   }
   for (const asarPath of asarPaths) {
     yield* verifyPackagedBundleIsSelfContained({ asarPath, verbose: input.verbose ?? false });
+    yield* verifyPackagedProwlEngine(asarPath);
   }
   yield* Effect.log(
     `[desktop-artifact] Validated Linux payload (${String(asarPaths.length)} app bundle(s)).`,
@@ -3862,6 +4147,13 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     yield* fs.copy(distDirs.serverDist, path.join(stageAppDir, "apps/server/dist"));
   }
   yield* stageResourceMonitor({
+    repoRoot,
+    stageResourcesDir,
+    platform: options.platform,
+    arch: options.arch,
+    verbose: options.verbose,
+  });
+  yield* stageProwlEngine({
     repoRoot,
     stageResourcesDir,
     platform: options.platform,

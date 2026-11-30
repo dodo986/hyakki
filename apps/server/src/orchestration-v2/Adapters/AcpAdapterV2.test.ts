@@ -2848,9 +2848,10 @@ describe("AcpAdapterV2", () => {
           runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
           messageText: string,
           turnModelSelection: ModelSelection = modelSelection,
+          yokaiInstructions?: string,
         ) {
-          yield* runtime.startTurn(
-            makeTurnInput({
+          yield* runtime.startTurn({
+            ...makeTurnInput({
               threadId,
               providerThread,
               instanceId,
@@ -2860,7 +2861,8 @@ describe("AcpAdapterV2", () => {
               messageText,
               modelSelection: turnModelSelection,
             }),
-          );
+            ...(yokaiInstructions === undefined ? {} : { yokaiInstructions }),
+          });
           yield* runtime.events.pipe(
             Stream.takeUntil((event) => event.type === "turn.terminal"),
             Stream.runDrain,
@@ -2935,6 +2937,25 @@ describe("AcpAdapterV2", () => {
         });
         assert.equal(switchedModel.textBlockCount, 2);
         assert.include(switchedModel.prompt, "as composer-2");
+        const yokai = yield* runTurn(
+          8,
+          defaultPolicy,
+          "Find a source.",
+          modelSelection,
+          "Cite sources.",
+        );
+        assert.include(yokai.prompt, "<yokai_instructions>\nCite sources.\n</yokai_instructions>");
+        const changedYokai = yield* runTurn(
+          9,
+          defaultPolicy,
+          "Continue.",
+          modelSelection,
+          "Check dates.",
+        );
+        assert.include(
+          changedYokai.prompt,
+          "<yokai_instructions>\nCheck dates.\n</yokai_instructions>",
+        );
       }).pipe(Effect.provide(layerTest)),
   );
 
@@ -6940,6 +6961,30 @@ describe("AcpAdapterV2", () => {
         terminalOutput.output,
         "thread-acp-native-fork-target\nBearer target-thread-token",
       );
+      yield* runtime.startTurn(
+        makeTurnInput({
+          threadId: targetThreadId,
+          providerThread: forkedProviderThread,
+          instanceId,
+          runtimePolicy,
+          now: yield* DateTime.now,
+        }),
+      );
+      const targetPrompt = Option.getOrThrow(
+        yield* Stream.fromQueue(protocolEvents).pipe(
+          Stream.filter(
+            (event) =>
+              event.direction === "outgoing" && rawProtocolMethod(event) === "session/prompt",
+          ),
+          Stream.runHead,
+        ),
+      );
+      const instructions = rawProtocolPromptTextBlocks(targetPrompt).at(-1)?.text ?? "";
+      assert.include(instructions, `--thread with ${JSON.stringify(targetThreadId)}`);
+      assert.include(
+        instructions,
+        `--base-dir with ${JSON.stringify((yield* ProviderHost.ProviderHost).paths.baseDir)}`,
+      );
     }).pipe(Effect.provide(layerTest)),
   );
 
@@ -8119,6 +8164,10 @@ describe("AcpAdapterV2", () => {
         runtimeInputs[1]?.processEnvironment?.HYAKKI_THREAD_ID,
         "thread-acp-rollback-session-target",
       );
+      assert.equal(
+        runtimeInputs[1]?.processEnvironment?.HYAKKI_HOME,
+        (yield* ProviderHost.ProviderHost).paths.baseDir,
+      );
       const replacementMcpServer = runtimeInputs[1]?.mcpServers[0];
       const replacementMcpEnvironment =
         replacementMcpServer !== undefined &&
@@ -8174,6 +8223,14 @@ describe("AcpAdapterV2", () => {
       assert.lengthOf(prompts, 2);
       // The mock agent reuses its session id, so only the rollback reset resends these notes.
       assert.include(prompts[1]?.at(-1)?.text ?? "", "<runtime_info>");
+      assert.include(
+        prompts[1]?.at(-1)?.text ?? "",
+        `--thread with ${JSON.stringify(rollbackThreadId)}`,
+      );
+      assert.include(
+        prompts[1]?.at(-1)?.text ?? "",
+        `--base-dir with ${JSON.stringify((yield* ProviderHost.ProviderHost).paths.baseDir)}`,
+      );
     }).pipe(Effect.provide(layerTest)),
   );
 

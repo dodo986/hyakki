@@ -16,6 +16,8 @@ describe("buildCodexAdditionalContext", () => {
       "keeps every entry within Codex's per-entry cap with tools %j",
       (availability) => {
         const context = buildCodexAdditionalContext(runtime, availability);
+        NodeAssert.match(context.hyakki_code!.value, /code find/);
+        NodeAssert.doesNotMatch(context.hyakki_runtime!.value, /<hyakki_code>/);
 
         for (const [key, entry] of Object.entries(context)) {
           // Codex counts ceil(UTF-8 bytes / 4) tokens, excluding keys and wrappers.

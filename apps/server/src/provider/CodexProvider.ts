@@ -1,4 +1,5 @@
 import { resolveProviderProbeTimeoutMs } from "@hyakki/provider-core/server/snapshotProbe";
+import { withoutProwlCapability } from "../prowl/ProwlEnvironment.ts";
 import { pipe } from "effect/Function";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -608,7 +609,7 @@ export const codexAppServerEnvironment = (
   environment: NodeJS.ProcessEnv | undefined,
 ): NodeJS.ProcessEnv => ({
   CODEX_INTERNAL_ORIGINATOR_OVERRIDE: CODEX_CLIENT_NAME,
-  ...environment,
+  ...withoutProwlCapability(environment ?? {}),
 });
 
 export function buildCodexInitializeParams(): CodexSchema.V1InitializeParams {

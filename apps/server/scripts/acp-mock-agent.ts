@@ -115,8 +115,8 @@ const promptResponseText = process.env.HYAKKI_ACP_PROMPT_RESPONSE_TEXT;
 const promptDelayMs = Number(process.env.HYAKKI_ACP_PROMPT_DELAY_MS ?? "0");
 const terminalOutputBytes = Number(process.env.HYAKKI_ACP_EMIT_TERMINAL_OUTPUT_BYTES ?? "0");
 const supportsSessionLifecycle = process.env.HYAKKI_ACP_SESSION_LIFECYCLE === "1";
-const supportsAcpMcp = process.env.HYAKKI_ACP_MCP_ACP === "1";
-const supportsHttpMcp = process.env.HYAKKI_ACP_MCP_HTTP === "1";
+const supportsAcpMcp = process.env.HYAKKI_TEST_MCP_ACP === "1";
+const supportsHttpMcp = process.env.HYAKKI_TEST_MCP_HTTP === "1";
 const supportsV2Management = process.env.HYAKKI_ACP_V2_MANAGEMENT === "1";
 const failDeleteSession = process.env.HYAKKI_ACP_FAIL_DELETE_SESSION === "1";
 const advertisedAuthMethodId = process.env.HYAKKI_ACP_AUTH_METHOD_ID?.trim();
@@ -2188,6 +2188,15 @@ const program = Effect.gen(function* () {
   );
 
   yield* agent.handleUnknownExtRequest((method, params) => {
+    if (method === "_test/prowl-environment") {
+      return Effect.succeed(
+        Object.fromEntries(
+          Object.entries(process.env).filter(
+            ([name]) => name.toUpperCase() === "HYAKKI_PROWL_RUN_CAPABILITY_FILE",
+          ),
+        ),
+      );
+    }
     if (method === "_test/environment") {
       return Effect.succeed({
         inherited: process.env.HYAKKI_ACP_RUNTIME_AMBIENT === "sentinel",

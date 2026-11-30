@@ -9,6 +9,7 @@ import { T } from "gt-react";
 import { useEffect, useState } from "react";
 
 import ChatView from "./ChatView";
+import { YokaiDeletedConversation } from "./yokai/YokaiDeletedConversation";
 import { BackgroundThreadContext, HiddenThreadContext } from "./chat/backgroundThread";
 import { Button } from "./ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
@@ -19,6 +20,7 @@ import {
   useEnvironmentThreadRefs,
   useAnyEnvironmentHiding,
   useQuietThreadShell,
+  useServerConfigs,
 } from "../state/entities";
 import { environmentUnreachableAtom } from "../state/presentation";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -147,6 +149,17 @@ export function ThreadRouteView({
     environmentUnreachable,
   });
   const environmentHasAnyThreads = environmentThreadRefs.length > 0 || environmentHasDraftThreads;
+  const configs = useServerConfigs();
+  const settingsReady = target.kind !== "server" || configs.has(target.threadRef.environmentId);
+  const deletedYokai =
+    target.kind === "server" &&
+    renderState === "missing" &&
+    (unlistedThreadDetail.status === "deleted" ||
+      unlistedThread?.deletedAt != null ||
+      serverThreadShell?.deletedAt != null) &&
+    configs
+      .get(target.threadRef.environmentId)
+      ?.settings.yokais.some((profile) => profile.threadId === target.threadRef.threadId) === true;
 
   // oxlint-disable-next-line hyakki/no-unreasoned-state-sync -- clears pending file drops and navigates the router home once a server thread is confirmed missing
   useEffect(() => {
@@ -156,11 +169,20 @@ export function ThreadRouteView({
     if (renderState === "missing") {
       const { clearPendingFileDropsForThread } = useSidebarPendingFileDropStore.getState();
       clearPendingFileDropsForThread(target.threadRef);
-      if (environmentHasAnyThreads && !background) {
+      if (environmentHasAnyThreads && !background && settingsReady && !deletedYokai) {
         void navigate({ to: "/", replace: true });
       }
     }
-  }, [background, bootstrapComplete, environmentHasAnyThreads, navigate, renderState, target]);
+  }, [
+    background,
+    bootstrapComplete,
+    deletedYokai,
+    environmentHasAnyThreads,
+    navigate,
+    renderState,
+    settingsReady,
+    target,
+  ]);
 
   let view: React.ReactNode = null;
   let redirect: React.ReactNode = null;
@@ -218,6 +240,13 @@ export function ThreadRouteView({
     }
   } else if (renderState === "unreachable") {
     view = <UnreachableEnvironmentState />;
+  } else if (deletedYokai) {
+    view = (
+      <YokaiDeletedConversation
+        environmentId={target.threadRef.environmentId}
+        threadId={target.threadRef.threadId}
+      />
+    );
   } else if (hiddenByTagFilter) {
     redirect = <Navigate to="/" replace />;
   } else if (offShellBlocked) {

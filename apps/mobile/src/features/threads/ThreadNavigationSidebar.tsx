@@ -1,4 +1,5 @@
 import { useGT, useMessages } from "gt-react-native";
+import { StackActions, useNavigation } from "@react-navigation/native";
 import { useActiveNewTask } from "../../state/active-new-task";
 import { ThreadUndoNotice } from "../home/ThreadUndoNotice";
 import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
@@ -16,7 +17,7 @@ import { AnimatedLegendList } from "@legendapp/list/reanimated";
 import { THREAD_LIST_ROW_LAYOUT } from "./threadListAnimations";
 import { useAtomValue } from "@effect/atom-react";
 import { useMemo, useRef, useState } from "react";
-import { Platform, StyleSheet, View } from "react-native";
+import { Platform, Pressable, StyleSheet, View } from "react-native";
 import { GestureDetector, useNativeGesture } from "react-native-gesture-handler";
 import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
 import { FLOATING_TABS } from "../layout/workspace/floating-workspace-tabs";
@@ -81,6 +82,14 @@ import {
 } from "./threadListV2";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
+import { useYokaiThreadProfiles } from "../../state/yokai-thread-profiles";
+import {
+  yokaiHistoryFilters,
+  yokaiThreadKey,
+  yokaisNeedingSetup,
+} from "../../state/yokai-thread-profiles.logic";
+import { environmentServerConfigsAtom } from "../../state/server";
+import { useOpenYokaiConversation } from "./useOpenYokaiConversation";
 
 type SidebarListItem =
   | ThreadListV2ListItem
@@ -131,6 +140,15 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const { fabClearance, fabSize } = useAndroidControlSizing();
   const projects = useProjects();
   const threads = useAtomValue(steadyNavigationThreadShellsAtom);
+  const yokaiThreads = useYokaiThreadProfiles();
+  const navigation = useNavigation();
+  const yokaiConversation = useOpenYokaiConversation();
+  const configs = useAtomValue(environmentServerConfigsAtom);
+  const [listKind, setListKind] = useState<"threads" | "yokais">("threads");
+  const history = useMemo(
+    () => yokaiHistoryFilters(configs, listKind === "yokais" ? "include" : "exclude"),
+    [configs, listKind],
+  );
   const selectedThreadKey = useSidebarRowThreadKey(props.selectedThreadKey);
   const { environments: workspaceEnvironments, state: catalogState } = useWorkspaceState();
   const { savedConnectionsById } = useSavedRemoteConnections();
@@ -152,6 +170,16 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   } = useThreadListActions();
   const pendingTasks = usePendingNewTasks();
   const launchingThreads = useLaunchingThreads(threads);
+  const visibleThreads = useMemo(
+    () =>
+      launchingThreads.filter((thread) => {
+        const isYokai = yokaiThreads.has(yokaiThreadKey(thread.environmentId, thread.id));
+        return listKind === "yokais"
+          ? isYokai
+          : !isYokai || history.unsupported.has(thread.environmentId);
+      }),
+    [launchingThreads, yokaiThreads, listKind, history],
+  );
   const activeNewTask = useActiveNewTask();
   const queuedThreadKeys = useQueuedThreadKeys();
   const selectDetail = useSelectWorkspaceDetail();
@@ -215,13 +243,34 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     [projectScopes],
   );
   const selectedProjectScope = resolveHomeProjectFilterScope(projectScopes, projects, options);
-  const threadSearch = useThreadSearch(
-    searchEnvironmentIds,
-    props.searchQuery,
-    selectedProjectScope === null
+  const threadSearch = useThreadSearch(searchEnvironmentIds, props.searchQuery, {
+    ...(selectedProjectScope === null
       ? {}
-      : { projectIds: selectedProjectScope.projectRefs.map((ref) => ref.projectId) },
-  );
+      : { projectIds: selectedProjectScope.projectRefs.map((ref) => ref.projectId) }),
+    ...(listKind === "yokais"
+      ? {
+          threadIdsByEnvironment: Object.fromEntries(
+            searchEnvironmentIds.flatMap((environmentId) => {
+              const config = configs.get(environmentId);
+              return config?.environment.capabilities.threadSearchThreadFilter === true
+                ? [
+                    [
+                      environmentId,
+                      [
+                        ...new Set(
+                          config.settings.yokais.flatMap((profile) =>
+                            profile.threadId ? [profile.threadId] : [],
+                          ),
+                        ),
+                      ],
+                    ],
+                  ]
+                : [];
+            }),
+          ),
+        }
+      : {}),
+  });
   // This map reaches LegendList's extraData, which re-renders every row whenever it changes
   // identity; the hook keeps it stable.
   const threadSearchMatchByKey = useThreadListSearchMatches(threads, threadSearch);
@@ -237,7 +286,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const [settledVisibleCount, setSettledVisibleCount] = useState(
     THREAD_LIST_V2_SETTLED_INITIAL_COUNT,
   );
-  const settledResetKey = `${options.selectedEnvironmentId ?? "all"}:${selectedProjectKey ?? "all"}:${props.searchQuery.trim()}`;
+  const settledResetKey = `${listKind}:${options.selectedEnvironmentId ?? "all"}:${selectedProjectKey ?? "all"}:${props.searchQuery.trim()}`;
   const [lastSettledResetKey, setLastSettledResetKey] = useState(settledResetKey);
   if (lastSettledResetKey !== settledResetKey) {
     setLastSettledResetKey(settledResetKey);
@@ -277,8 +326,11 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     contentOnlyThreadKeys,
     olderSettledShelf,
   } = useThreadListV2({
-    threads: launchingThreads,
-    pendingTasks,
+    threads: visibleThreads,
+    inboxThreads: launchingThreads,
+    pendingTasks: listKind === "threads" ? pendingTasks : [],
+    olderThreadFilters: history.filters,
+    ...(listKind === "yokais" ? { omitOlderSettledEnvironmentIds: history.unsupported } : {}),
     environmentId: options.selectedEnvironmentId,
     projectRefs: selectedProjectScope === null ? null : selectedProjectScope.projectRefs,
     searchQuery: props.searchQuery,
@@ -348,6 +400,26 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     onOpenThreadPullRequests(thread, pr);
     openSwipeableRef.current?.close();
   };
+  const handleMoveVisibleThread = (
+    thread: EnvironmentThreadShell,
+    direction: Parameters<typeof moveThread>[1],
+  ) => {
+    if (typeof direction !== "string") return moveThread(thread, direction);
+    const rows = threadListV2Items.flatMap((item) =>
+      item.type === "v2-thread" && item.item.pinned === (thread.pinnedAt !== null)
+        ? [item.item.thread]
+        : [],
+    );
+    const index = rows.findIndex(
+      (row) => row.environmentId === thread.environmentId && row.id === thread.id,
+    );
+    const target = rows[index + (direction === "up" ? -1 : 1)];
+    if (index < 0 || !target) return Promise.resolve(false);
+    return moveThread(thread, {
+      targetId: scopedThreadKey(target.environmentId, target.id),
+      placement: direction === "up" ? "before" : "after",
+    });
+  };
   const handleScrollBeginDrag = () => {
     openSwipeableRef.current?.close();
   };
@@ -366,6 +438,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     listEnvironments,
     threadSearchMatchByKey,
     workingShelfEnabled,
+    yokaiThreads,
   };
   useThreadJumpShortcuts(listItems, handleSelectThread, props.onOpenPendingTask);
   const sidebarItemsAreEqual = (previous: SidebarListItem, item: SidebarListItem): boolean => {
@@ -420,6 +493,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
           <ThreadListV2Row
             onNewThreadOnBranch={props.onNewThreadOnBranch}
             thread={thread}
+            yokai={yokaiThreads.get(yokaiThreadKey(thread.environmentId, thread.id))}
             variant={item.item.variant}
             hasQueuedMessages={item.hasQueuedMessages}
             snoozed={item.item.snoozed}
@@ -483,7 +557,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             onPinThread={pinThread}
             onUnpinThread={unpinThread}
             onSetThreadAutoSettle={setThreadAutoSettle}
-            onMoveThread={moveThread}
+            onMoveThread={handleMoveVisibleThread}
             onSwipeableClose={handleSwipeableClose}
             onSwipeableWillOpen={handleSwipeableWillOpen}
             simultaneousSwipeGesture={sidebarScrollGesture}
@@ -566,6 +640,133 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
       }}
     />
   );
+  const unstartedYokais = [...configs].flatMap(([environmentId, config]) =>
+    yokaisNeedingSetup(
+      config.settings.yokais,
+      new Set(
+        threads
+          .filter((thread) => thread.environmentId === environmentId)
+          .map((thread) => thread.id),
+      ),
+    )
+      .filter(
+        (profile) =>
+          (options.selectedEnvironmentId === null ||
+            options.selectedEnvironmentId === environmentId) &&
+          (selectedProjectScope === null ||
+            selectedProjectScope.projectRefs.some(
+              (ref) => ref.environmentId === environmentId && ref.projectId === profile.projectId,
+            )) &&
+          (!props.searchQuery.trim() ||
+            `${profile.name} ${profile.role}`
+              .toLocaleLowerCase()
+              .includes(props.searchQuery.trim().toLocaleLowerCase())),
+      )
+      .map((profile) => ({ environmentId, profile })),
+  );
+  const listKindSelector = (
+    <View>
+      <View accessibilityRole="tablist" className="flex-row gap-1 px-2 pb-2">
+        {(["threads", "yokais"] as const).map((kind) => (
+          <Pressable
+            key={kind}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: listKind === kind }}
+            onPress={() => setListKind(kind)}
+            className={`min-h-10 flex-1 items-center justify-center rounded-lg ${listKind === kind ? "bg-drawer-border" : "bg-transparent"}`}
+          >
+            <Text
+              className={
+                listKind === kind
+                  ? "text-sm font-hyakki-medium text-drawer-foreground"
+                  : "text-sm text-drawer-foreground-muted"
+              }
+            >
+              {kind === "threads" ? gt("Threads") : gt("My Yokais")}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+      {listKind === "yokais" && history.unsupported.size > 0 ? (
+        <Text className="px-3 pb-2 text-xs text-drawer-foreground-muted">
+          {gt("Update older environments to see all Yokai conversations.")}
+        </Text>
+      ) : null}
+      {listKind === "yokais" ? (
+        <View className="gap-1 px-2 pb-2">
+          <Button
+            label={gt("New Yokai")}
+            tone="secondary"
+            onPress={() => navigation.dispatch(StackActions.push("CreateYokai"))}
+          />
+          {[...configs.values()].some(
+            (config) => config.environment.capabilities.yokaiOniMessages === true,
+          ) ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => navigation.dispatch(StackActions.push("OniTeamMessages"))}
+              className="min-h-10 justify-center px-2"
+            >
+              <Text className="text-sm text-drawer-foreground-muted">
+                {gt("Oni team messages")}
+              </Text>
+            </Pressable>
+          ) : null}
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => navigation.dispatch(StackActions.push("SettingsArchive"))}
+            className="min-h-10 justify-center px-2"
+          >
+            <Text className="text-sm text-drawer-foreground-muted">
+              {gt("Archived conversations")}
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
+      {listKind === "yokais"
+        ? unstartedYokais.map(({ environmentId, profile }) => (
+            <View
+              key={JSON.stringify([environmentId, profile.id])}
+              className="mx-2 mb-1 min-h-12 flex-row items-center gap-2 rounded-lg px-3 py-2"
+            >
+              <Pressable
+                className="min-w-0 flex-1"
+                accessibilityRole="button"
+                accessibilityLabel={gt("Yokai settings: {name}", { name: profile.name })}
+                onPress={() =>
+                  navigation.dispatch(
+                    StackActions.push("YokaiSettings", { environmentId, yokaiId: profile.id }),
+                  )
+                }
+              >
+                <Text className="text-sm font-hyakki-medium text-drawer-foreground">
+                  {profile.name}
+                </Text>
+                <Text className="text-xs text-drawer-foreground-muted">
+                  {profile.threadId
+                    ? yokaiThreads.get(yokaiThreadKey(environmentId, profile.threadId))?.id ===
+                      undefined
+                      ? gt("Shared conversation · Open settings")
+                      : gt("Conversation not loaded · Open settings")
+                    : gt("Conversation not started · Open settings")}
+                </Text>
+              </Pressable>
+              {!profile.threadId ||
+              yokaiThreads.get(yokaiThreadKey(environmentId, profile.threadId))?.id !==
+                undefined ? (
+                <Button
+                  size="compact"
+                  tone="secondary"
+                  label={profile.threadId ? gt("Open conversation") : gt("Start conversation")}
+                  disabled={yokaiConversation.busy}
+                  onPress={() => void yokaiConversation.open(environmentId, profile.id)}
+                />
+              ) : null}
+            </View>
+          ))
+        : null}
+    </View>
+  );
   const showAddEnvironment =
     !catalogState.isLoadingConnections &&
     !catalogState.hasReadyEnvironment &&
@@ -589,9 +790,13 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 : threadSearch.failed
                   ? gt("Couldn't search thread messages")
                   : gt("No matching threads")
-              : selectedProjectScope !== null
-                ? gt("No threads in {project}", { project: selectedProjectScope.title })
-                : gt("No threads yet")}
+              : listKind === "yokais" && unstartedYokais.length > 0
+                ? ""
+                : listKind === "yokais"
+                  ? gt("No Yokai conversations yet")
+                  : selectedProjectScope !== null
+                    ? gt("No threads in {project}", { project: selectedProjectScope.title })
+                    : gt("No threads yet")}
       </Text>
       {showAddEnvironment ? (
         <View className={Platform.OS === "android" ? "self-center" : "px-2"}>
@@ -643,6 +848,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 showsVerticalScrollIndicator={false}
                 style={styles.threadList}
                 ListEmptyComponent={listEmpty}
+                ListHeaderComponent={listKindSelector}
               />
             </GestureDetector>
           </SwipeableScrollGateProvider>
@@ -666,6 +872,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
           overflow: "hidden",
         }}
       >
+        {listKindSelector}
         {listItems.length === 0 ? (
           <View className="flex-1 items-center justify-center">{listEmpty}</View>
         ) : (

@@ -92,6 +92,7 @@ export class DesktopIpc extends Context.Service<
     readonly handleSync: <E, R>(
       input: DesktopSyncIpcMethod<E, R>,
     ) => Effect.Effect<void, DesktopIpcRegistrationError, R | Scope.Scope>;
+    readonly registerAppWindow: (window: Electron.BrowserWindow) => Effect.Effect<() => void>;
   }
 >()("@hyakki/desktop/ipc/DesktopIpc") {}
 
@@ -99,8 +100,31 @@ export class DesktopIpc extends Context.Service<
 export const make = (
   ipcMain: DesktopIpcMain,
   isTrustedSender: DesktopIpcSenderGuard,
-): DesktopIpc["Service"] =>
-  DesktopIpc.of({
+): DesktopIpc["Service"] => {
+  const appWindows = new Set<Electron.BrowserWindow>();
+  const trustedSender = Effect.fn("desktop.ipc.trustedSender")(function* (
+    event: DesktopIpcInvokeEvent,
+  ) {
+    if (yield* isTrustedSender(event)) return true;
+    for (const window of appWindows) {
+      if (
+        !window.isDestroyed() &&
+        window.webContents.id === event.sender.id &&
+        window.webContents.mainFrame === event.senderFrame
+      )
+        return true;
+    }
+    return false;
+  });
+  return DesktopIpc.of({
+    registerAppWindow: Effect.fn("desktop.ipc.registerAppWindow")((window) =>
+      Effect.sync(() => {
+        appWindows.add(window);
+        return () => {
+          appWindows.delete(window);
+        };
+      }),
+    ),
     handle: Effect.fn("desktop.ipc.registerInvoke")(function* <E, R>({
       channel,
       handler,
@@ -117,7 +141,7 @@ export const make = (
               runPromise(
                 Effect.gen(function* () {
                   yield* Effect.annotateCurrentSpan({ channel });
-                  if (!(yield* isTrustedSender(event))) {
+                  if (!(yield* trustedSender(event))) {
                     return yield* new DesktopIpcUntrustedSenderError({ channel });
                   }
                   return yield* handler(raw, event);
@@ -154,7 +178,7 @@ export const make = (
                 Effect.gen(function* () {
                   yield* Effect.annotateCurrentSpan({ channel });
                   // Throwing here would surface as an uncaught main-process exception.
-                  if (!(yield* isTrustedSender(event))) {
+                  if (!(yield* trustedSender(event))) {
                     yield* Effect.logWarning("Rejected sync IPC from an untrusted sender.");
                     return undefined;
                   }
@@ -178,6 +202,7 @@ export const make = (
       );
     }),
   });
+};
 
 export const layer = (ipcMain: DesktopIpcMain) =>
   Layer.effect(

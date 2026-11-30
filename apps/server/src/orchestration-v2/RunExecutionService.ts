@@ -4,6 +4,7 @@ import {
   isDelegatedAppThread,
   isOrchestrationV2WorkActive,
   CommandId,
+  YokaiMemoryError,
   type EventId,
   type ModelSelection,
   type NodeId,
@@ -23,14 +24,17 @@ import {
   type ProviderThreadId,
   type ProviderTurnId,
   type RunAttemptId,
+  type ServerSettings as ServerSettingsValue,
   type ThreadId,
   type TurnItemId,
+  type YokaiMemory,
 } from "@hyakki/contracts";
 import * as Context from "effect/Context";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -44,6 +48,7 @@ import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
 import * as PreviewAgentActivity from "../preview/PreviewAgentActivity.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as YokaiMemoryService from "../yokai/YokaiMemoryService.ts";
 import * as CheckpointService from "./CheckpointService.ts";
 import * as EventSink from "./EventSink.ts";
 import * as IdAllocator from "@hyakki/provider-core/server/IdAllocator";
@@ -62,6 +67,9 @@ import * as RunFinalizationService from "./RunFinalizationService.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 import { userFacingDatabaseErrorMessage } from "./UserFacingErrors.ts";
+
+const formatYokaiMemories = (memories: ReadonlyArray<YokaiMemory>) =>
+  JSON.stringify(memories.map((memory) => memory.content));
 
 export interface ProviderEventRoutingState {
   readonly ownedThreadIds: ReadonlySet<ThreadId>;
@@ -616,6 +624,7 @@ export class RunExecutionStartError extends Schema.TaggedError<RunExecutionStart
 }
 
 const isProviderEventStreamError = Schema.is(ProviderAdapter.ProviderAdapterEventStreamError);
+const isYokaiMemoryError = Schema.is(YokaiMemoryError);
 
 export class RunExecutionIngestError extends Schema.TaggedError<RunExecutionIngestError>()(
   "RunExecutionIngestError",
@@ -635,6 +644,32 @@ export const RunExecutionServiceV2Error = Schema.Union([
   RunExecutionIngestError,
 ]);
 export type RunExecutionServiceV2Error = typeof RunExecutionServiceV2Error.Type;
+
+export function yokaiInstructionsForThread(settings: ServerSettingsValue, threadId: ThreadId) {
+  const profiles = settings.yokais.filter((profile) => profile.threadId === threadId);
+  const yokai = profiles.length === 1 ? profiles[0] : undefined;
+  return yokai
+    ? [
+        `Name: ${yokai.name}`,
+        yokai.role ? `Role: ${yokai.role}` : "",
+        yokai.systemPrompt?.trim() ?? "",
+        yokai.instructions.trim(),
+        yokai.skills?.length ? formatYokaiSkills(yokai.skills) : "",
+        settings.yokais.length > 1
+          ? "Other Yokais on this server are your teammates. Find who does what with yokai_list_teammates, and hand them work with yokai_message_teammate; their answer arrives later as a new message here."
+          : "",
+        yokai.computerAccess === true
+          ? `You have your own computer display: start it with yokai_computer_open${yokai.browserAccess === false ? "" : " (or yokai_computer_open_browser for a web browser)"}, then use yokai_computer_screenshot and yokai_computer_action.`
+          : "",
+      ]
+        .filter(Boolean)
+        .join("\n\n")
+    : undefined;
+}
+
+function formatYokaiSkills(skills: NonNullable<ServerSettingsValue["yokais"][number]["skills"]>) {
+  return `When a task matches one of your assigned skills, or the user names it, read its skill file and follow its instructions.\n${skills.map((skill) => `- ${JSON.stringify(skill.name)}: ${JSON.stringify(skill.description)} (${JSON.stringify(skill.path)})`).join("\n")}`;
+}
 
 export interface RunExecutionServiceV2StartRootRunInput {
   readonly commandId: CommandId;
@@ -723,6 +758,7 @@ export const layer: Layer.Layer<
     const idAllocator = yield* IdAllocator.IdAllocatorV2;
     const providerEventIngestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
     const serverSettings = yield* ServerSettings.ServerSettingsService;
+    const yokaiMemoryService = yield* Effect.serviceOption(YokaiMemoryService.YokaiMemoryService);
     const mcpAppModelContext = yield* McpAppModelContext.McpAppModelContext;
     const previewAgentActivity = yield* PreviewAgentActivity.PreviewAgentActivity;
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
@@ -1157,14 +1193,29 @@ export const layer: Layer.Layer<
           failure,
           threadDisposition: "reusable",
         });
-        const responseStreamingMode = yield* Effect.gen(function* () {
-          const responseStreamingMode = yield* serverSettings.getSettings.pipe(
-            Effect.map(
-              (settings) =>
-                resolveProjectSettings(settings, input.appThread.projectId).settings
-                  .responseStreamingMode,
-            ),
+        const preparation = yield* Effect.gen(function* () {
+          const settings = yield* serverSettings.getSettings;
+          const responseStreamingMode = resolveProjectSettings(settings, input.appThread.projectId)
+            .settings.responseStreamingMode;
+          const yokaiInstructions = yokaiInstructionsForThread(settings, input.run.threadId);
+          const yokais = settings.yokais.filter(
+            (profile) => profile.threadId === input.run.threadId,
           );
+          if (yokais.length > 1) return yield* new YokaiMemoryError({ reason: "ambiguous" });
+          const yokai = yokais[0];
+          const yokaiMemories =
+            yokai && yokai.memoryEnabled !== false
+              ? yield* Option.match(yokaiMemoryService, {
+                  onNone: () => Effect.fail(new YokaiMemoryError({ reason: "storage" })),
+                  onSome: (service) =>
+                    service.list(yokai.id, input.run.threadId).pipe(
+                      Effect.catchIf(
+                        (error) => error.reason === "disabled",
+                        () => Effect.succeed([]),
+                      ),
+                    ),
+                })
+              : undefined;
           yield* input.baseline ?? captureRunBaseline(input);
           if (
             input.shouldStartProviderTurn !== undefined &&
@@ -1172,7 +1223,7 @@ export const layer: Layer.Layer<
           ) {
             return null;
           }
-          return responseStreamingMode;
+          return { responseStreamingMode, yokaiInstructions, yokaiMemories };
         }).pipe(
           Effect.catchCause((cause) =>
             Effect.gen(function* () {
@@ -1183,6 +1234,7 @@ export const layer: Layer.Layer<
                 runId: input.run.id,
                 cause,
               });
+              const error = Cause.squash(cause);
               yield* writeFinalRunEvents({
                 run: input.run,
                 rootNode: input.rootNode,
@@ -1191,8 +1243,11 @@ export const layer: Layer.Layer<
                 attempt: input.attempt,
                 terminal: makeFailedTerminalEvent(
                   makeProviderFailure({
-                    cause: Cause.squash(cause),
-                    message: "Run preparation failed.",
+                    cause: error,
+                    message:
+                      isYokaiMemoryError(error) && error.reason === "ambiguous"
+                        ? error.message
+                        : "Run preparation failed.",
                     class: "unknown",
                   }),
                   input.providerTurnOrdinal * 100 + 1,
@@ -1216,7 +1271,7 @@ export const layer: Layer.Layer<
               }),
           ),
         );
-        if (responseStreamingMode === null) {
+        if (preparation === null) {
           return;
         }
         const terminalEvent = yield* Ref.make<ProviderTerminalEvent | null>(null);
@@ -1299,7 +1354,7 @@ export const layer: Layer.Layer<
         // continuation. Unlike the root's, these must hold the stream past owner loss.
         const childSnapshotPendingWork = new Set<ProviderThreadId>();
         let rootTurnOwnershipChecked = false;
-        const assistantStreaming = makeAssistantStreamingFilter(responseStreamingMode);
+        const assistantStreaming = makeAssistantStreamingFilter(preparation.responseStreamingMode);
         // Set when ingestion ends or finalization settles the run's open items, which a later
         // streaming snapshot must not reopen.
         let idleFlushClosed = false;
@@ -2273,10 +2328,16 @@ export const layer: Layer.Layer<
           }),
         );
         yield* touchMcpCredential;
-        const appContext = yield* McpAppModelContext.forProvider(
+        const mcpContext = yield* McpAppModelContext.forProvider(
           mcpAppModelContext,
           input.run.threadId,
         );
+        const appContext = preparation.yokaiMemories
+          ? [
+              ...mcpContext,
+              { key: "yokai_memories", text: formatYokaiMemories(preparation.yokaiMemories) },
+            ]
+          : mcpContext;
         const turnInput = {
           appThread: input.appThread,
           threadId: input.run.threadId,
@@ -2297,6 +2358,9 @@ export const layer: Layer.Layer<
           message: input.message,
           modelSelection: input.modelSelection,
           runtimePolicy: input.runtimePolicy,
+          ...(preparation.yokaiInstructions
+            ? { yokaiInstructions: preparation.yokaiInstructions }
+            : {}),
           ...(appContext.length === 0 ? {} : { appContext }),
         };
         // Check after the context read: ingestion can settle the run while

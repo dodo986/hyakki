@@ -7,8 +7,24 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 export const MESSAGE_HEADING_LEVEL = 3;
 
-export function MessageAuthorHeading({ children }: { children: string }) {
-  return <h3 className="sr-only select-none">{children}</h3>;
+export function MessageAuthorHeading({
+  children,
+  visible = false,
+}: {
+  children: string;
+  visible?: boolean;
+}) {
+  return (
+    <h3
+      className={
+        visible
+          ? "mb-1 select-none text-xs font-semibold text-muted-foreground"
+          : "sr-only select-none"
+      }
+    >
+      {children}
+    </h3>
+  );
 }
 
 export function TimelineRowTimestamp({

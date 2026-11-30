@@ -17,7 +17,12 @@ import {
 } from "@hyakki/shared/databaseMigrationLog";
 import * as DatabaseMigrationProgress from "./DatabaseMigrationProgress.ts";
 
-import { migrationManifest, runMigrations } from "./Migrations.ts";
+import {
+  migrationManifest,
+  reservedProwlMigrationConflicts,
+  runMigrations,
+  skippedV2Migrations,
+} from "./Migrations.ts";
 
 const v2Migrations = migrationManifest.filter(([id]) => id >= 55);
 const newerMigrationId = Math.max(...migrationManifest.map(([id]) => id)) + 1;
@@ -270,3 +275,41 @@ it.effect("registers every migration file", () =>
     );
   }).pipe(Effect.provide(NodeServices.layer)),
 );
+
+it("rejects future reuse of legacy Prowl ledger ids instead of pretending migrations ran", () => {
+  const recorded = [
+    { id: 120, name: "YokaiMemories" },
+    { id: 121, name: "ProwlSavings" },
+    { id: 122, name: "WorkflowStepThreadIndex" },
+    { id: 123, name: "ProwlSavingsAttribution" },
+    { id: 124, name: "ProwlSavingsProvider" },
+  ];
+  const future = [
+    [120, "YokaiMemories"],
+    [121, "FutureA"],
+    [122, "WorkflowStepThreadIndex"],
+    [123, "FutureB"],
+    [124, "FutureC"],
+  ] as const;
+  assert.deepStrictEqual(skippedV2Migrations(recorded, undefined, future), [
+    "121_FutureA (recorded: ProwlSavings)",
+    "123_FutureB (recorded: ProwlSavingsAttribution)",
+    "124_FutureC (recorded: ProwlSavingsProvider)",
+  ]);
+  assert.strictEqual(recorded[1]?.name, "ProwlSavings");
+});
+
+it("permanently reserves legacy Prowl ids against new mainline migrations", () => {
+  assert.deepStrictEqual(reservedProwlMigrationConflicts(migrationManifest), []);
+  assert.deepStrictEqual(
+    reservedProwlMigrationConflicts([
+      [120, "YokaiMemories"],
+      [121, "FutureA"],
+      [122, "WorkflowStepThreadIndex"],
+      [123, "FutureB"],
+      [124, "FutureC"],
+      [125, "FutureD"],
+    ]),
+    ["121_FutureA", "123_FutureB", "124_FutureC"],
+  );
+});

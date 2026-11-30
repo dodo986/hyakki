@@ -13,6 +13,17 @@ const TELEMETRY_OPT_OUT_ENV: Readonly<Record<string, string>> = {
   OPENCODE_DISABLE_TELEMETRY: "1",
 };
 
+const PROWL_SESSION_ENV = new Set([
+  "HYAKKI_PROWL_RUN_CAPABILITY_FILE",
+  "HYAKKI_PROWL_SANDBOX_REQUIRED",
+  "HYAKKI_PROWL_SANDBOX_WORKER",
+  "HYAKKI_PROWL_SANDBOX_WORKSPACE",
+  "HYAKKI_PROWL_SANDBOX_WORKSPACE_FILE",
+]);
+
+export const isProwlSessionEnvironment = (name: string) =>
+  PROWL_SESSION_ENV.has(name.toUpperCase());
+
 export const mergeProviderInstanceEnvironment = Effect.fn(function* (
   environment: ProviderInstanceEnvironment | undefined,
   baseEnv?: NodeJS.ProcessEnv,
@@ -21,7 +32,11 @@ export const mergeProviderInstanceEnvironment = Effect.fn(function* (
   const effectiveBase: NodeJS.ProcessEnv =
     baseEnv === undefined ? { ...TELEMETRY_OPT_OUT_ENV, ...process.env } : baseEnv;
   // Commands the agent runs inherit this env; the AppImage mount's libraries would shadow the system's.
-  const hostEnv = stripAppImageRuntimeEnv(effectiveBase);
+  const hostEnv = Object.fromEntries(
+    Object.entries(stripAppImageRuntimeEnv(effectiveBase)).filter(
+      ([name]) => !isProwlSessionEnvironment(name),
+    ),
+  );
   if (!environment || environment.length === 0) {
     return hostEnv;
   }
@@ -30,6 +45,7 @@ export const mergeProviderInstanceEnvironment = Effect.fn(function* (
   const windows = (yield* HostProcess.Platform) === "win32";
   const next: NodeJS.ProcessEnv = { ...hostEnv };
   for (const variable of environment) {
+    if (isProwlSessionEnvironment(variable.name)) continue;
     // An unresolved secret reference carries no value; the registry resolves it for the provider.
     if (typeof variable.value !== "string") continue;
     // Windows reads names without regard to case, and a child gets the first spelling in sort

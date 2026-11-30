@@ -36,6 +36,8 @@ import {
   MacPasskeySigningConfigurationResolutionError,
   MissingMacPasskeyProvisioningProfileError,
   packWindowsServerAsar,
+  preflightLinuxDesktopBuild,
+  preflightMacDesktopBuild,
   preflightWindowsDesktopBuild,
   renderMacPasskeyEntitlements,
   resolveMacFileExclusions,
@@ -43,12 +45,15 @@ import {
   resolveMacPasskeySigningConfiguration,
   resolveMergedStageDependencies,
   resolveBuildOptions,
+  resolveProwlCompiler,
+  validateStaticLinuxProwlElf,
   stageWslRuntimeArchive,
   ancestorNodeModulesPaths,
   copyDirectoryPreservingSymlinks,
   LinuxBrowserSecretHostError,
   LinuxPackagedAppMissingError,
   MacPackagedAppMissingError,
+  PackagedProwlEngineMissingError,
   stageBrowserSecret,
   validateLinuxPackagedPayload,
   validateMacPackagedPayload,
@@ -67,12 +72,90 @@ import {
   WSL_RUNTIME_ARCHIVE_NAME,
   wslRuntimeArchiveStem,
 } from "./build-desktop-artifact.ts";
+
 import {
   ReleasePackageManifestError,
   releasePackageFiles,
 } from "./update-release-package-versions.ts";
 import * as HostProcess from "@hyakki/shared/HostProcess";
 import { symlinksSupported } from "@hyakki/shared/testing/symlinks";
+
+it("selects a target C compiler for Prowl cross-builds while honoring an explicit CC", () => {
+  assert.strictEqual(
+    resolveProwlCompiler({
+      platform: "linux",
+      target: "arm64",
+      hostPlatform: "linux",
+      hostArch: "x64",
+    }),
+    "aarch64-linux-musl-gcc",
+  );
+  assert.strictEqual(
+    resolveProwlCompiler({
+      platform: "linux",
+      target: "amd64",
+      hostPlatform: "linux",
+      hostArch: "arm64",
+    }),
+    "x86_64-linux-musl-gcc",
+  );
+  assert.strictEqual(
+    resolveProwlCompiler({
+      platform: "mac",
+      target: "arm64",
+      hostPlatform: "darwin",
+      hostArch: "x64",
+    }),
+    "clang -arch arm64",
+  );
+  assert.strictEqual(
+    resolveProwlCompiler({
+      platform: "mac",
+      target: "amd64",
+      hostPlatform: "darwin",
+      hostArch: "arm64",
+    }),
+    "clang -arch x86_64",
+  );
+  assert.strictEqual(
+    resolveProwlCompiler({
+      platform: "linux",
+      target: "arm64",
+      hostPlatform: "linux",
+      hostArch: "x64",
+      cc: "my-cross-compiler",
+    }),
+    "my-cross-compiler",
+  );
+  assert.strictEqual(
+    resolveProwlCompiler({
+      platform: "linux",
+      target: "amd64",
+      hostPlatform: "linux",
+      hostArch: "x64",
+    }),
+    "musl-gcc",
+  );
+});
+
+it("rejects dynamic, wrong-architecture, and malformed Linux Prowl ELF files", () => {
+  const elf = new Uint8Array(120);
+  elf.set([0x7f, 0x45, 0x4c, 0x46, 2, 1, 1]);
+  const data = new DataView(elf.buffer);
+  data.setUint16(16, 2, true);
+  data.setUint16(18, 62, true);
+  data.setBigUint64(32, 64n, true);
+  data.setUint16(54, 56, true);
+  data.setUint16(56, 1, true);
+  data.setUint32(64, 1, true);
+  assert.isTrue(validateStaticLinuxProwlElf(elf, "amd64"));
+  assert.isFalse(validateStaticLinuxProwlElf(elf, "arm64"));
+  data.setUint32(64, 3, true);
+  assert.isFalse(validateStaticLinuxProwlElf(elf, "amd64"));
+  data.setUint32(64, 2, true);
+  assert.isFalse(validateStaticLinuxProwlElf(elf, "amd64"));
+  assert.isFalse(validateStaticLinuxProwlElf(elf.subarray(0, 80), "amd64"));
+});
 
 const encodeModuleUrl = Schema.encodeEffect(Schema.fromJsonString(Schema.String));
 const decodePackageVersion = Schema.decodeUnknownEffect(
@@ -94,6 +177,7 @@ const makeLinuxCliArchiveFixture = Effect.fn("test.makeLinuxCliArchiveFixture")(
   const members = [
     `${input.stem}/hyakki`,
     `${input.stem}/client/index.html`,
+    `${input.stem}/prowl-engine/hyakki-prowl-engine`,
     `${input.stem}/node_modules/node-pty/package.json`,
     `${input.stem}/node_modules/node-pty/build/Release/pty.node`,
     ...(input.extraMembers ?? []),
@@ -139,7 +223,13 @@ const WINDOWS_PAYLOAD_FIXTURE_VERSION = "1.2.3";
 const makeWindowsPayloadFixture = Effect.fn("test.makeWindowsPayloadFixture")(function* (input: {
   readonly copyUnpackedNatives: boolean;
   readonly serverEntrySource?: string;
-  readonly wslRuntime?: "valid" | "loose-server-tree" | "missing-pty" | "bad-digest";
+  readonly wslRuntime?:
+    | "valid"
+    | "loose-server-tree"
+    | "missing-pty"
+    | "missing-prowl"
+    | "bad-digest";
+  readonly missingProwl?: boolean;
   readonly targetArch?: "x64" | "arm64";
   readonly ptyPrebuildArch?: "x64" | "arm64";
 }) {
@@ -174,6 +264,13 @@ const makeWindowsPayloadFixture = Effect.fn("test.makeWindowsPayloadFixture")(fu
     path.join(resourcesDir, "resource-monitor/hyakki-resource-monitor.exe"),
     "monitor",
   );
+  if (!input.missingProwl) {
+    yield* fs.makeDirectory(path.join(resourcesDir, "prowl-engine"), { recursive: true });
+    yield* fs.writeFileString(
+      path.join(resourcesDir, "prowl-engine/hyakki-prowl-engine.exe"),
+      "engine",
+    );
+  }
   const appExecutableName = "hyakki.exe";
   yield* fs.writeFileString(path.join(packagedAppDir, appExecutableName), "electron");
   yield* fs.writeFileString(path.join(packagedAppDir, "chrome_crashpad_handler.exe"), "crashpad");
@@ -191,9 +288,14 @@ const makeWindowsPayloadFixture = Effect.fn("test.makeWindowsPayloadFixture")(fu
         : yield* makeLinuxCliArchiveFixture({
             root: path.join(tempDir, "wsl-runtime"),
             stem,
-            ...(input.wslRuntime === "missing-pty" || input.ptyPrebuildArch !== undefined
-              ? { omitMembers: [`${stem}/node_modules/node-pty/build/Release/pty.node`] }
-              : {}),
+            omitMembers: [
+              ...(input.wslRuntime === "missing-pty" || input.ptyPrebuildArch !== undefined
+                ? [`${stem}/node_modules/node-pty/build/Release/pty.node`]
+                : []),
+              ...(input.wslRuntime === "missing-prowl"
+                ? [`${stem}/prowl-engine/hyakki-prowl-engine`]
+                : []),
+            ],
             ...(input.ptyPrebuildArch !== undefined
               ? {
                   extraMembers: [
@@ -222,6 +324,8 @@ const makeWindowsPayloadFixture = Effect.fn("test.makeWindowsPayloadFixture")(fu
 const makePackagedAppFixture = Effect.fn("test.makePackagedAppFixture")(function* (input: {
   readonly serverEntrySource?: string;
   readonly resourcesPath?: string;
+  readonly missingProwl?: boolean;
+  readonly nonExecutableProwl?: boolean;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -237,13 +341,94 @@ const makePackagedAppFixture = Effect.fn("test.makePackagedAppFixture")(function
     input.resourcesPath ?? "mac-arm64/Hyakki.app/Contents/Resources",
   );
   yield* fs.makeDirectory(resourcesDir, { recursive: true });
+  if (!input.missingProwl) {
+    const engine = path.join(resourcesDir, "prowl-engine/hyakki-prowl-engine");
+    yield* fs.makeDirectory(path.dirname(engine), { recursive: true });
+    yield* fs.writeFileString(engine, "engine");
+    yield* fs.chmod(engine, input.nonExecutableProwl ? 0o644 : 0o755);
+  }
   yield* Effect.promise(() =>
     createPackageWithOptions(sourceDir, path.join(resourcesDir, "app.asar"), {}),
   );
   return { stageDistDir } as const;
 });
 
+const isWindowsPackagedPayloadValidationError = Schema.is(WindowsPackagedPayloadValidationError);
+
 it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
+  it.effect("reports a missing target musl compiler before Linux packaging", () =>
+    Effect.gen(function* () {
+      const spawner = Layer.succeed(
+        ChildProcessSpawner.ChildProcessSpawner,
+        ChildProcessSpawner.make((command) => {
+          const child = command as unknown as { readonly command: string };
+          return Effect.succeed(mockProcess(child.command.includes("musl") ? 1 : 0));
+        }),
+      );
+      const dependencies = Layer.merge(
+        spawner,
+        ConfigProvider.layer(
+          ConfigProvider.fromEnv({
+            env: {
+              HYAKKI_DESKTOP_REUSE_RESOURCE_MONITOR: "true",
+              HYAKKI_DESKTOP_REUSE_LINUX_CAPTURE_HELPERS: "true",
+            },
+          }),
+        ),
+      );
+      const error = yield* preflightLinuxDesktopBuild("x64").pipe(
+        Effect.provide(dependencies),
+        Effect.flip,
+      );
+      assert.equal(error._tag, "LinuxDesktopBuildPrerequisitesMissingError");
+      if (error._tag !== "LinuxDesktopBuildPrerequisitesMissingError") return;
+      assert.include(error.missing, "musl");
+      assert.match(error.message, /musl-tools/);
+    }),
+  );
+  it.effect("reports missing Go before desktop packaging on each platform", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "hyakki-go-preflight-" });
+        const python = path.join(tempDir, "python");
+        yield* fs.writeFileString(python, "python");
+        const spawner = Layer.succeed(
+          ChildProcessSpawner.ChildProcessSpawner,
+          ChildProcessSpawner.make((command) => {
+            const child = command as unknown as { readonly command: string };
+            return Effect.succeed(mockProcess(child.command === "go" ? 1 : 0));
+          }),
+        );
+        const dependencies = Layer.merge(
+          spawner,
+          ConfigProvider.layer(
+            ConfigProvider.fromEnv({
+              env: {
+                npm_config_python: python,
+                HYAKKI_DESKTOP_REUSE_RESOURCE_MONITOR: "true",
+                HYAKKI_DESKTOP_REUSE_LINUX_CAPTURE_HELPERS: "true",
+              },
+            }),
+          ),
+        );
+        for (const check of [
+          preflightLinuxDesktopBuild("x64").pipe(Effect.provide(dependencies), Effect.flip),
+          preflightMacDesktopBuild("x64").pipe(Effect.provide(dependencies), Effect.flip),
+          preflightWindowsDesktopBuild({ arch: "x64", bundlesWslRuntime: false }).pipe(
+            Effect.provide(dependencies),
+            Effect.flip,
+          ),
+        ]) {
+          const error = yield* check;
+          if (!("missing" in error)) return assert.fail(`Unexpected error: ${String(error)}`);
+          assert.include(error.missing, "go");
+          assert.match(error.message, /Go/);
+        }
+      }),
+    ),
+  );
   it.effect("rejects overlapping builds from another process until restoration finishes", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -1092,6 +1277,53 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     ),
   );
 
+  it.effect("rejects a Windows package missing its Prowl engine", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fixture = yield* makeWindowsPayloadFixture({
+          copyUnpackedNatives: true,
+          missingProwl: true,
+        });
+        const error = yield* validateWindowsPackagedPayload({
+          stageDistDir: fixture.stageDistDir,
+          appExecutableName: fixture.appExecutableName,
+          targetArch: "x64",
+          appVersion: WINDOWS_PAYLOAD_FIXTURE_VERSION,
+        }).pipe(Effect.flip);
+        if (!isWindowsPackagedPayloadValidationError(error)) {
+          return assert.fail(`Unexpected error: ${String(error)}`);
+        }
+        assert.equal(error.reason, "prowl-engine-missing");
+        assert.deepStrictEqual(error.missingFiles, ["prowl-engine/hyakki-prowl-engine.exe"]);
+      }),
+    ).pipe(Effect.provideService(HostProcess.Platform, "linux")),
+  );
+
+  it.effect("rejects a WSL runtime missing its Prowl engine", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fixture = yield* makeWindowsPayloadFixture({
+          copyUnpackedNatives: true,
+          wslRuntime: "missing-prowl",
+        });
+        const error = yield* validateWindowsPackagedPayload({
+          stageDistDir: fixture.stageDistDir,
+          appExecutableName: fixture.appExecutableName,
+          targetArch: "x64",
+          appVersion: WINDOWS_PAYLOAD_FIXTURE_VERSION,
+          expectWslRuntime: true,
+        }).pipe(Effect.flip);
+        if (!isWindowsPackagedPayloadValidationError(error)) {
+          return assert.fail(`Unexpected error: ${String(error)}`);
+        }
+        assert.equal(error.reason, "wsl-runtime-invalid");
+        assert.deepStrictEqual(error.missingFiles, [
+          `${wslRuntimeArchiveStem(WINDOWS_PAYLOAD_FIXTURE_VERSION, "x64")}/prowl-engine/hyakki-prowl-engine`,
+        ]);
+      }),
+    ).pipe(Effect.provideService(HostProcess.Platform, "linux")),
+  );
+
   it.effect("rejects a Windows package missing its expected WSL runtime", () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -1450,6 +1682,36 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
 
         assert.instanceOf(error, BundleNotSelfContainedError);
         assert.include(error.output, "hyakki-deliberately-missing-package");
+      }),
+    ),
+  );
+
+  it.effect.each([
+    {
+      platform: "macOS",
+      resourcesPath: "mac-arm64/Hyakki.app/Contents/Resources",
+      missingProwl: true,
+    },
+    { platform: "Linux", resourcesPath: "linux-arm64-unpacked/resources", missingProwl: true },
+    {
+      platform: "macOS",
+      resourcesPath: "mac-arm64/Hyakki.app/Contents/Resources",
+      nonExecutableProwl: true,
+    },
+    {
+      platform: "Linux",
+      resourcesPath: "linux-arm64-unpacked/resources",
+      nonExecutableProwl: true,
+    },
+  ])("rejects $platform app with missing or non-executable Prowl engine", (input) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fixture = yield* makePackagedAppFixture(input);
+        const error = yield* input.platform === "macOS"
+          ? validateMacPackagedPayload({ stageDistDir: fixture.stageDistDir }).pipe(Effect.flip)
+          : validateLinuxPackagedPayload({ stageDistDir: fixture.stageDistDir }).pipe(Effect.flip);
+        assert.instanceOf(error, PackagedProwlEngineMissingError);
+        assert.include(error.enginePath, "/prowl-engine/hyakki-prowl-engine");
       }),
     ),
   );

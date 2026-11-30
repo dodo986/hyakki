@@ -1,5 +1,6 @@
 import type { AgentMessage, InteractionUpdate, RunResult, SteerAckOutcome } from "@cursor/sdk";
 import * as ProviderEventLoggers from "@hyakki/provider-core/server/ProviderEventLoggers";
+import { isProwlSessionEnvironment } from "@hyakki/provider-core/server/instanceEnvironment";
 import { AgentScope } from "@hyakki/shared/AgentScope";
 import * as HostProcess from "@hyakki/shared/HostProcess";
 import * as Cause from "effect/Cause";
@@ -168,11 +169,11 @@ export const makeCursorAgentSdkProcessRunner = Effect.fn("makeCursorAgentSdkProc
           Effect.onError(() => teardownScope()),
           Effect.mapError((cause) => toRunnerError("worker.launch", cause)),
         );
-        const env: NodeJS.ProcessEnv = {
-          ...hostEnvironment,
-          ...launch.env,
-          ELECTRON_RUN_AS_NODE: "1",
-        };
+        const env: NodeJS.ProcessEnv = Object.fromEntries(
+          Object.entries({ ...hostEnvironment, ...launch.env, ELECTRON_RUN_AS_NODE: "1" }).filter(
+            ([name]) => !isProwlSessionEnvironment(name),
+          ),
+        );
         const wrapped = yield* agentScope.wrap({
           command: launch.command,
           args: launch.args,

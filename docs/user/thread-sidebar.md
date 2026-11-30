@@ -23,6 +23,25 @@ Threads don't require a project. Pick **No project** (or press `mod+alt+n` on we
 
 ## Sidebar layout and organization
 
+### Navigation rail
+
+On web and desktop, the narrow column at the left edge switches between areas:
+
+- **Code**: coding threads, one per task.
+- **Yokais**: always-on agents. Each Yokai has a role, instructions, memory, skills, tools, its own computer and browser, routines on a schedule, and one ongoing conversation with you.
+- **Workflows**, **Schedule**, and **Marketplace** fill the window; the rail stays beside them. **Schedule** shows every scheduled task's upcoming runs on a calendar; **Marketplace** connects apps your agents can read, adds ready-made Yokais, and lists the skills your providers have installed.
+- Pull requests, issues, usage, and settings sit at the bottom of the rail.
+
+Clicking an area returns to where you left it; clicking the current area again goes to its start page.
+
+### Yokais
+
+Open **Yokais** to see each Yokai's latest message, whether it is working, and whether it needs you; **Unread** narrows the list to those. Use **+** to create one, or add a ready-made Yokai from **Marketplace → Agents**. To share one of yours, choose **Copy as template** there and send the text; others paste it into **Import agent**. Templates carry the name, role, description, instructions, and color, never memories, files, or conversations. Hover a Yokai and click its gear to change its profile, model, memory, skills, and tools, or schedule a routine that continues its conversation. The conversation uses the project's checkout and its default permission mode. You can also change its model in the composer.
+
+**Teams** shows Oni teams: groups of Yokais with a lead that split work and message each other. To read a team's messages, open **Yokais → Teams**. In Oni, create a code in the team's **Share messages** settings, then use it to connect. The code is single-use and access expires after five minutes. Oni and its message helper must be installed and running on the selected environment. Disconnect when you are finished.
+
+To use that conversation in a workflow on the same environment, edit the Yokai and copy its workflow reference into an `agent` step. Removing a Yokai leaves its conversation and schedules intact; pause or delete schedules separately if you no longer want them to run. Yokai profiles are stored on their environment and appear on connected web and desktop clients using an up-to-date server.
+
 - **Resize or hide** (web/desktop): Drag the sidebar's right edge past its minimum width to hide it; hover the left window edge and click or drag the handle to bring it back.
 - **Drop files onto a thread** (web/desktop): Drag files from your computer onto any thread row to open it and attach them to its composer.
 - **Pin and reorder**: Pin a thread from its menu or drag threads between **Pinned**, **Active**, and **Settled** (or drag out of **Snoozed** to wake). On mobile, use **Arrange threads** or **Move up / Move down** in the thread menu. Custom order syncs across devices (requires an up-to-date server).

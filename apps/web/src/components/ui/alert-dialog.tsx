@@ -77,9 +77,12 @@ function AlertDialogPopup({
   });
   return (
     <AlertDialogPortal container={portalContainer}>
-      <AlertDialogBackdrop />
+      <AlertDialogBackdrop className="z-[70]" />
       <AlertDialogViewport
-        className={cn(bottomStickOnMobile && "max-sm:grid-rows-[1fr_auto] max-sm:p-0 max-sm:pt-12")}
+        className={cn(
+          "z-[70]",
+          bottomStickOnMobile && "max-sm:grid-rows-[1fr_auto] max-sm:p-0 max-sm:pt-12",
+        )}
       >
         {popup}
       </AlertDialogViewport>

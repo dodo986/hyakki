@@ -207,6 +207,24 @@ export function summarizeHyakkiToolCalls(
   );
   let label: string;
   switch (action) {
+    case "yokai-memory-read":
+      label = done
+        ? resolve(msg("Read Yokai memories"))
+        : resolve(msg("Tried to read Yokai memories"));
+      break;
+    case "yokai-memory-write":
+      label = done
+        ? resolve(msg("Updated Yokai memories"))
+        : resolve(msg("Tried to update Yokai memories"));
+      break;
+    case "yokai-table-read":
+      label = done ? resolve(msg("Read Yokai tables")) : resolve(msg("Tried to read Yokai tables"));
+      break;
+    case "yokai-table-write":
+      label = done
+        ? resolve(msg("Updated Yokai tables"))
+        : resolve(msg("Tried to update Yokai tables"));
+      break;
     case "delegate": {
       const count = countEntities(entityIds("taskId"));
       label = done

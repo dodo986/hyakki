@@ -99,6 +99,9 @@ import * as ProviderHostPathWatcher from "./provider/ProviderHostPathWatcher.ts"
 import * as ProjectSettingsOverrideSweep from "./provider/ProjectSettingsOverrideSweep.ts";
 import * as TerminalManager from "./terminal/Manager.ts";
 import * as McpHttpServer from "./mcp/McpHttpServer.ts";
+import * as YokaiComputerService from "./yokai/YokaiComputerService.ts";
+import * as YokaiComputer from "./yokai/YokaiComputer.ts";
+import * as YokaiDisplay from "./yokai/YokaiDisplay.ts";
 import * as PeerForwarding from "./peer/PeerForwarding.ts";
 import * as RemoteDelegation from "./peer/RemoteDelegation.ts";
 import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
@@ -128,6 +131,13 @@ import * as ServerOwnership from "./serverOwnership.ts";
 import * as AgentAwarenessRelay from "./relay/AgentAwarenessRelay.ts";
 import { hasCloudPublicConfig } from "./cloud/publicConfig.ts";
 import * as ServerSettings from "./serverSettings.ts";
+import * as YokaiMemoryService from "./yokai/YokaiMemoryService.ts";
+import * as YokaiTablesService from "./yokai/YokaiTablesService.ts";
+import * as YokaiMemories from "./persistence/YokaiMemories.ts";
+import * as YokaiFilesService from "./yokai/YokaiFilesService.ts";
+import * as YokaiConversationFiles from "./persistence/YokaiConversationFiles.ts";
+import * as YokaiConversationUsage from "./persistence/YokaiConversationUsage.ts";
+import * as YokaiUsageService from "./yokai/YokaiUsageService.ts";
 import * as ManagedLimits from "./policy/managedLimits.ts";
 import * as ManagedPolicy from "./policy/ManagedPolicy.ts";
 import * as ProjectEnrichmentService from "./project/ProjectEnrichmentService.ts";
@@ -248,6 +258,11 @@ import * as ProjectionStoreV2 from "./orchestration-v2/ProjectionStore.ts";
 import { makePersistedServerRuntimeState } from "./serverRuntimeState.ts";
 import { closeNonPrivateNetworkConnections, loopbackUrlHostForAddress } from "./startupAccess.ts";
 import * as OrchestrationHttp from "./orchestration-v2/http.ts";
+import * as ProwlService from "./prowl/ProwlService.ts";
+import * as ProwlEngine from "./prowl/ProwlEngine.ts";
+import * as ProwlSavings from "./prowl/ProwlSavings.ts";
+import * as ProwlRunCapabilities from "./prowl/ProwlRunCapabilities.ts";
+import * as ProwlHttp from "./prowl/http.ts";
 import * as ProjectHttp from "./project/http.ts";
 import * as NetService from "@hyakki/shared/Net";
 import * as RelayClient from "@hyakki/shared/relayClient";
@@ -330,6 +345,7 @@ const layerBackground = BackgroundPolicy.layer.pipe(
 );
 
 const layerUsage = UsageService.layer.pipe(
+  Layer.provide(ProwlSavings.layer),
   Layer.provide(
     Layer.mergeAll(
       AntigravityUsage.layer,
@@ -558,7 +574,7 @@ const layerTerminal = TerminalManager.layer(
 
 const layerPreview = Layer.empty.pipe(
   Layer.provideMerge(PreviewTunnel.layer),
-  Layer.provideMerge(PreviewManager.layer),
+  Layer.provideMerge(PreviewManager.layer.pipe(Layer.provide(layerServerSettings))),
   Layer.provideMerge(layerPortScanner),
 );
 
@@ -907,6 +923,13 @@ const layerMakeRoutes = Layer.mergeAll(
       Layer.provide(PeerClientPairingHttp.layer.pipe(Layer.provide(PeerClientPairing.layerIssuer))),
       Layer.provide(CloudHttp.layer),
       Layer.provide(OrchestrationHttp.layer),
+      Layer.provide(
+        ProwlHttp.layer.pipe(
+          Layer.provide(ProwlService.layer),
+          Layer.provide(ProwlEngine.layerLive),
+          Layer.provide(ProwlSavings.layer),
+        ),
+      ),
       Layer.provide(PullRequestHttp.layer),
       Layer.provide(ProjectHttp.layer),
       Layer.provide(speechHttpApiLayer),
@@ -971,8 +994,23 @@ const layerMakeRoutes = Layer.mergeAll(
     ),
   ),
   Layer.provide(CloudSpeech.layer.pipe(Layer.provide(SecretResolver.layer))),
+  Layer.provide(
+    Layer.mergeAll(
+      YokaiMemoryService.layer.pipe(Layer.provide(YokaiMemories.layer)),
+      YokaiComputerService.layer.pipe(
+        Layer.provide(YokaiComputer.layer.pipe(Layer.provide(YokaiDisplay.layer))),
+      ),
+    ).pipe(Layer.provide(layerServerSettings)),
+  ),
+  Layer.provide(
+    Layer.mergeAll(
+      YokaiFilesService.layer.pipe(Layer.provide(YokaiConversationFiles.layer)),
+      YokaiUsageService.layer.pipe(Layer.provide(YokaiConversationUsage.layer)),
+      YokaiTablesService.layer,
+    ).pipe(Layer.provide(layerServerSettings)),
+  ),
   Layer.provide(layerServerSettings),
-  Layer.provide(PreviewAutomationBroker.layer),
+  Layer.provide(PreviewAutomationBroker.layer.pipe(Layer.provide(layerPreview))),
   Layer.provide(ServerSelfUpdate.layer.pipe(Layer.provide(layerDesktopAppUpdate))),
   Layer.provide(ProviderMaintenanceRunner.layer),
   Layer.provide(layerCommandReadiness),
@@ -1441,6 +1479,7 @@ const layerMakeServer = Layer.unwrap(
     return layerServerApplication.pipe(
       Layer.provide(CloudLink.layer.pipe(Layer.provideMerge(ConnectReachability.layer))),
       Layer.provideMerge(layerRuntimeServices),
+      ProwlRunCapabilities.provideShared,
       Layer.provideMerge(
         McpSessionRegistry.layer.pipe(
           Layer.provide(ServerEnvironment.layer.pipe(Layer.provide(ServerSecretStore.layer))),

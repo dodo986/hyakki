@@ -3,6 +3,10 @@ import type {
   ChatAttachment,
   ServerSettings,
   ServerSettingsError,
+  ThreadId,
+  RunId,
+  RunAttemptId,
+  ProviderInstanceId,
 } from "@hyakki/contracts";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
@@ -55,6 +59,16 @@ export class ProviderHost extends Context.Service<
      * HYAKKI_THREAD_ID show under its thread. Call the returned function when it stops.
      */
     readonly trackAgent?: () => () => void;
+    readonly issueProwlRunCapability?: (identity: {
+      readonly threadId: ThreadId;
+      readonly runId?: RunId;
+      readonly attemptId?: RunAttemptId;
+      readonly providerInstanceId: ProviderInstanceId;
+      readonly providerKind?: "pi" | "codex" | "claude" | "muse";
+      readonly model?: string;
+    }) => Effect.Effect<
+      { readonly path: string; readonly revoke: Effect.Effect<void> } | undefined
+    >;
     readonly credentials: (
       namespace: string,
       bindingId: string,

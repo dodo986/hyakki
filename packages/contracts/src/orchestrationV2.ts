@@ -3593,6 +3593,7 @@ export const OrchestrationV2Command = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     runtimeMode: RuntimeMode,
+    expectedYokaiId: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(128))),
   }),
   Schema.Struct({
     type: Schema.Literal("thread.interaction-mode.set"),
@@ -3605,6 +3606,7 @@ export const OrchestrationV2Command = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     modelSelection: ModelSelection,
+    expectedYokaiId: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(128))),
   }),
   Schema.Struct({
     type: Schema.Literal("provider-session.detach"),
@@ -3639,6 +3641,7 @@ export const OrchestrationV2Command = Schema.Union([
     restartContinuationOfRunId: Schema.optional(RunId),
     usageLimitContinuationOfRunId: Schema.optional(RunId),
     manualContinuationOfRunId: Schema.optional(RunId),
+    automaticYokaiContinuation: Schema.optional(Schema.Literal(true)),
     steerFollowUpOfRunId: Schema.optional(RunId),
     steerFollowUpAfterRunOrdinal: Schema.optional(NonNegativeInt),
     usageLimitRecoveryRequestId: Schema.optional(CommandId),
@@ -4320,6 +4323,13 @@ export const OrchestrationV2GetOlderSettledThreadsInput = Schema.Struct({
   before: OrchestrationV2OlderSettledCursor,
   /** Every project when absent. */
   projectIds: Schema.optionalKey(Schema.Array(ProjectId)),
+  /** Only send when the server advertises shellOlderSettledThreadFilter. */
+  threadFilter: Schema.optionalKey(
+    Schema.Struct({
+      mode: Schema.Literals(["include", "exclude"]),
+      threadIds: Schema.Array(ThreadId).check(Schema.isMaxLength(100)),
+    }),
+  ),
   /** 0 reads only the counts. */
   limit: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 50 })),
 });

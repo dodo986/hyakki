@@ -390,6 +390,11 @@ export function applyServerSettingsPatch(
   const patch = translateLegacyProjectOverridePatch(current, rawPatch);
   const selectionPatch = patch.textGenerationModelSelection;
   const {
+    upsertYokai,
+    editYokai,
+    removeYokai,
+    bindYokaiConversation,
+    unbindYokaiConversation,
     migrateModelPreferences,
     setModelFavorites,
     setModelsHidden,
@@ -502,8 +507,50 @@ export function applyServerSettingsPatch(
     };
   }
   const next = deepMerge(current, patchForMerge);
+  const threadClaimedByAnother = (threadId: string, yokaiId: string) =>
+    current.yokais.some((yokai) => yokai.id !== yokaiId && yokai.threadId === threadId) ||
+    (upsertYokai !== undefined &&
+      upsertYokai.id !== yokaiId &&
+      upsertYokai.id !== removeYokai &&
+      !current.yokais.some((yokai) => yokai.id === upsertYokai.id) &&
+      upsertYokai.threadId === threadId);
   const nextWithReplacementsBase = {
     ...next,
+    yokais: [
+      ...current.yokais
+        .filter((yokai) => yokai.id !== removeYokai)
+        .map((yokai) => {
+          const change = editYokai?.id === yokai.id ? editYokai : upsertYokai;
+          const edited =
+            yokai.id === change?.id
+              ? {
+                  ...yokai,
+                  ...change,
+                  threadId: yokai.threadId,
+                  projectId: yokai.threadId
+                    ? yokai.projectId
+                    : (change.projectId ?? yokai.projectId),
+                }
+              : yokai;
+          if (
+            edited.id === unbindYokaiConversation?.id &&
+            edited.threadId === unbindYokaiConversation.threadId
+          )
+            return { ...edited, threadId: null };
+          return edited.id === bindYokaiConversation?.id &&
+            edited.threadId === null &&
+            !threadClaimedByAnother(bindYokaiConversation.threadId, edited.id)
+            ? { ...edited, threadId: bindYokaiConversation.threadId }
+            : edited;
+        }),
+      ...(upsertYokai &&
+      upsertYokai.id !== removeYokai &&
+      (upsertYokai.threadId === null ||
+        !threadClaimedByAnother(upsertYokai.threadId, upsertYokai.id)) &&
+      !current.yokais.some((yokai) => yokai.id === upsertYokai.id)
+        ? [upsertYokai]
+        : []),
+    ],
     favorites,
     providerModelPreferences: nextModelPreferences,
     ...(worktreeCleanupPatch === undefined

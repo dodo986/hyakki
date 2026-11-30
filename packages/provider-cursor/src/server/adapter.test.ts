@@ -1407,7 +1407,18 @@ describe("CursorAdapterV2", () => {
       const firstPrompt = "Write me a 1000 word story about a dog.";
       const steerText = "No wait, a pig please.";
 
-      yield* runtime.startTurn(turnInput(1, firstPrompt));
+      yield* runtime.startTurn({
+        ...turnInput(1, firstPrompt),
+        appContext: [{ key: "yokai_memories", text: '["Prefers citations."]' }],
+        yokaiInstructions: "Name: Kappa\n\nCite sources.",
+      });
+      assert.include(sentMessages[0]!, '--thread with "cursor-steer-thread"');
+      assert.include(sentMessages[0]!, "--base-dir with");
+      assert.include(
+        sentMessages[0]!,
+        '<external_yokai_memories>["Prefers citations."]</external_yokai_memories>',
+      );
+      assert.include(sentMessages[0]!, "<yokai_instructions>\nName: Kappa\n\nCite sources.");
       const started = Option.getOrThrow(
         yield* runtime.events.pipe(
           Stream.filter((event) => event.type === "provider_turn.updated"),
@@ -1427,6 +1438,8 @@ describe("CursorAdapterV2", () => {
 
       assert.lengthOf(sentMessages, 2);
       const steered = sentMessages[1]!;
+      assert.notInclude(steered, "<yokai_instructions>");
+      assert.notInclude(steered, "<external_yokai_memories>");
       assert.include(steered, steerText);
       assert.include(
         steered,

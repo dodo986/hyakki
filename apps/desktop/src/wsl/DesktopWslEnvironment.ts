@@ -1,3 +1,5 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Stable local cache names must not collide across distros.
+import * as NodeCrypto from "node:crypto";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -118,6 +120,12 @@ export class DesktopWslEnvironment extends Context.Service<
       hyakkiHome: string | null,
     ) => Effect.Effect<void>;
     readonly probeRuntime: (distro: string | null) => Effect.Effect<ProbeWslRuntimeResult>;
+    readonly ensureDevProwl: (
+      distro: string | null,
+      linuxAppRoot: string,
+    ) => Effect.Effect<
+      { readonly ok: true; readonly path: string } | { readonly ok: false; readonly reason: string }
+    >;
     readonly ensureNodePty: (
       distro: string | null,
       linuxAppRoot: string,
@@ -289,6 +297,7 @@ export const buildWslRuntimeInstallScript = (
     runtimeParentAssignment(hyakkiHome),
     `runtime_root="$runtime_parent/${safeRuntimeId}"`,
     `ready_marker="$runtime_root/${WSL_RUNTIME_READY_MARKER}"`,
+    `prowl_marker="$runtime_root/${WSL_RUNTIME_READY_MARKER}-prowl"`,
     "runtime_entry_runs() {",
     '  [ -x "$1/hyakki" ] && "$1/hyakki" --version >/dev/null',
     "}",
@@ -296,12 +305,19 @@ export const buildWslRuntimeInstallScript = (
     "runtime_server_entry_digest() {",
     `  sha256sum "$1/hyakki" 2>/dev/null | cut -d ' ' -f 1`,
     "}",
+    "runtime_prowl_digest() {",
+    `  sha256sum "$1/prowl-engine/hyakki-prowl-engine" 2>/dev/null | cut -d ' ' -f 1`,
+    "}",
     "runtime_is_ready() {",
-    '  [ -f "$ready_marker" ] &&',
+    '  [ -f "$ready_marker" ] && [ -f "$prowl_marker" ] &&',
     '    runtime_entry_runs "$runtime_root" 2>/dev/null &&',
+    '    [ -x "$runtime_root/prowl-engine/hyakki-prowl-engine" ] &&',
     `    recorded_entry_digest=$(tr -d '[:space:]' < "$ready_marker" 2>/dev/null) &&`,
     '    [ -n "$recorded_entry_digest" ] &&',
-    '    [ "$recorded_entry_digest" = "$(runtime_server_entry_digest "$runtime_root")" ]',
+    '    [ "$recorded_entry_digest" = "$(runtime_server_entry_digest "$runtime_root")" ] &&',
+    `    recorded_prowl_digest=$(tr -d '[:space:]' < "$prowl_marker" 2>/dev/null) &&`,
+    '    [ -n "$recorded_prowl_digest" ] &&',
+    '    [ "$recorded_prowl_digest" = "$(runtime_prowl_digest "$runtime_root")" ]',
     "}",
     'mkdir -p "$runtime_parent"',
     `runtime_lock="$runtime_parent/.${safeRuntimeId}.install.lock"`,
@@ -360,12 +376,22 @@ export const buildWslRuntimeInstallScript = (
     "  printf 'WSL runtime archive does not contain a working hyakki executable\\n' >&2",
     "  exit 1",
     "fi",
+    'if [ ! -f "$runtime_tmp/prowl-engine/hyakki-prowl-engine" ] || [ ! -x "$runtime_tmp/prowl-engine/hyakki-prowl-engine" ]; then',
+    "  printf 'WSL runtime archive does not contain an executable Prowl engine\\n' >&2",
+    "  exit 1",
+    "fi",
     'installed_entry_digest=$(runtime_server_entry_digest "$runtime_tmp")',
     'if [ -z "$installed_entry_digest" ]; then',
     "  printf 'Could not hash the WSL runtime server entry\\n' >&2",
     "  exit 1",
     "fi",
     `printf '%s\\n' "$installed_entry_digest" > "$runtime_tmp/${WSL_RUNTIME_READY_MARKER}"`,
+    'installed_prowl_digest=$(runtime_prowl_digest "$runtime_tmp")',
+    'if [ -z "$installed_prowl_digest" ]; then',
+    "  printf 'Could not hash the WSL runtime Prowl engine\\n' >&2",
+    "  exit 1",
+    "fi",
+    `printf '%s\\n' "$installed_prowl_digest" > "$runtime_tmp/${WSL_RUNTIME_READY_MARKER}-prowl"`,
     'if mv -T "$runtime_tmp" "$runtime_root" 2>/dev/null; then',
     "  :",
     "elif runtime_is_ready; then",
@@ -629,6 +655,53 @@ const probeWslRuntimeImpl = Effect.fn("DesktopWslEnvironment.probeWslRuntimeImpl
     } as const;
   }
   return { ok: true, resolvedPath, hyakkiHome: parseHyakkiHome(probe.stdout) } as const;
+});
+
+export const wslDevProwlPath = (linuxAppRoot: string, distro: string): string => {
+  const id = NodeCrypto.createHash("sha256").update(distro, "utf8").digest("hex");
+  return `${linuxAppRoot}/.hyakki/prowl-engine/wsl-${id}/hyakki-prowl-engine`;
+};
+
+export const buildWslDevProwlScript = (linuxAppRoot: string, distro: string): string => {
+  const source = shellQuote(`${linuxAppRoot}/packages/prowl-engine`);
+  const binary = wslDevProwlPath(linuxAppRoot, distro);
+  const directory = shellQuote(binary.slice(0, binary.lastIndexOf("/")));
+  return [
+    "set -eu",
+    `source_dir=${source}`,
+    `output_dir=${directory}`,
+    'mkdir -p "$output_dir"',
+    'stage=$(mktemp -d "$output_dir/.wsl-build.XXXXXX")',
+    `trap 'rm -rf "$stage"' EXIT`,
+    'cd "$source_dir"',
+    "host_arch=$(go env GOHOSTARCH)",
+    'GOOS=linux GOARCH="$host_arch" CGO_ENABLED=1 go build -tags sqlite_fts5 -buildvcs=false -o "$stage/hyakki-prowl-engine" ./cmd/hyakki-engine',
+    'if [ ! -x "$output_dir/hyakki-prowl-engine" ] || ! cmp -s "$stage/hyakki-prowl-engine" "$output_dir/hyakki-prowl-engine"; then',
+    '  mv -f "$stage/hyakki-prowl-engine" "$output_dir/hyakki-prowl-engine"',
+    "fi",
+  ].join("\n");
+};
+
+const ensureDevProwlImpl = Effect.fn("DesktopWslEnvironment.ensureDevProwlImpl")(function* (
+  distro: string | null,
+  linuxAppRoot: string,
+) {
+  if (distro === null)
+    return { ok: false, reason: "A concrete WSL distro is required to build Prowl." } as const;
+  const result = yield* runWslShell(
+    distro,
+    buildWslDevProwlScript(linuxAppRoot, distro),
+    BUILD_TIMEOUT,
+  );
+  const transportFailure = formatWslShellTransportFailureReason(result.transportFailure, "Go");
+  if (transportFailure !== null) return { ok: false, reason: transportFailure } as const;
+  if (result.exitCode !== 0) {
+    return {
+      ok: false,
+      reason: `WSL Prowl build failed; install Go and a C compiler in the selected distro. ${result.stderr.trim()}`,
+    } as const;
+  }
+  return { ok: true, path: wslDevProwlPath(linuxAppRoot, distro) } as const;
 });
 
 const ensureNodePtyImpl = Effect.fn("DesktopWslEnvironment.ensureNodePtyImpl")(function* (
@@ -1207,6 +1280,12 @@ export interface DesktopWslEnvironmentTestStub {
     hyakkiHome: string | null,
   ) => Effect.Effect<void>;
   readonly probeRuntime?: (distro: string | null) => ProbeWslRuntimeResult;
+  readonly ensureDevProwl?: (
+    distro: string | null,
+    linuxAppRoot: string,
+  ) =>
+    | { readonly ok: true; readonly path: string }
+    | { readonly ok: false; readonly reason: string };
   readonly ensureNodePty?: (
     distro: string | null,
     linuxAppRoot: string,
@@ -1258,6 +1337,14 @@ export const layerTest = (stub: DesktopWslEnvironmentTestStub = {}) => {
             ok: true,
             resolvedPath: "/usr/bin:/bin",
             hyakkiHome: null,
+          },
+        );
+      }),
+      ensureDevProwl: Effect.fn("DesktopWslEnvironment.ensureDevProwl")(function (distro, root) {
+        return Effect.succeed(
+          stub.ensureDevProwl?.(distro, root) ?? {
+            ok: true,
+            path: wslDevProwlPath(root, distro ?? ""),
           },
         );
       }),
@@ -1354,6 +1441,9 @@ export const layer = Layer.effect(
       ),
       probeRuntime: Effect.fn("desktop.wsl.probeRuntime")(function (distro) {
         return provideSpawner(probeWslRuntimeImpl(distro));
+      }),
+      ensureDevProwl: Effect.fn("desktop.wsl.ensureDevProwl")(function (distro, root) {
+        return provideSpawner(ensureDevProwlImpl(distro, root));
       }),
       ensureNodePty: Effect.fn("desktop.wsl.ensureNodePty")(
         function (distro, linuxAppRoot, options) {

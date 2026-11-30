@@ -37,6 +37,10 @@ export function isBuiltInBrowserProfileId(id: string): boolean {
   return BUILT_IN_BROWSER_PROFILES.some((profile) => profile.id === id);
 }
 
+export function isYokaiBrowserProfileId(id: string): boolean {
+  return /^yokai-[a-f0-9]{58}$/.test(id);
+}
+
 /** Deduplicates ids sharing a partition; only the built-in incognito id is actually ephemeral. */
 export function resolveBrowserProfiles(
   userProfiles: ReadonlyArray<BrowserProfile>,

@@ -162,7 +162,10 @@ function normalizeContextHandoffText(value: string): string {
 
 function normalizeFrame(value: unknown): unknown {
   if (typeof value === "string") {
-    return normalizeContextHandoffText(value);
+    return normalizeContextHandoffText(value).replace(
+      /\n\nFor each hyakki code command, pass --thread with "[^"\n]*" and --base-dir with "[^"\n]*"\. Quote these values for your shell\.$/u,
+      "",
+    );
   }
   if (Array.isArray(value)) {
     return value.map(normalizeFrame);

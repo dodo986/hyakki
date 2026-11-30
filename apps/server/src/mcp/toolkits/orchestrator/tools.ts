@@ -42,6 +42,15 @@ import {
   ThreadMetadataMcpUpdateResult,
   TrimmedNonEmptyString,
   VAULT_SERVICE_RESOURCES,
+  YokaiMemory,
+  YokaiMemoryId,
+  YokaiMemoryContent,
+  YokaiTableInfo,
+  YokaiTableRunResult,
+  YokaiTableValue,
+  YokaiMessageTeammateInput,
+  YokaiMessageTeammateResult,
+  YokaiTeammatesResult,
 } from "@hyakki/contracts";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as Schema from "effect/Schema";
@@ -55,6 +64,8 @@ import * as RemoteDelegation from "../../../peer/RemoteDelegation.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
 import * as ThreadMetadataMcpService from "../../ThreadMetadataMcpService.ts";
+import * as YokaiMemoryService from "../../../yokai/YokaiMemoryService.ts";
+import * as YokaiTablesService from "../../../yokai/YokaiTablesService.ts";
 
 const dependencies = [
   McpInvocationContext.McpInvocationContext,
@@ -76,6 +87,121 @@ const threadMetadataDependencies = [
   ThreadManagementService.ThreadManagementService,
   ThreadMetadataMcpService.ThreadMetadataMcpService,
 ];
+
+const yokaiMemoryDependencies = [
+  McpInvocationContext.McpInvocationContext,
+  ThreadManagementService.ThreadManagementService,
+  YokaiMemoryService.YokaiMemoryService,
+];
+const yokaiMemoryResult = Schema.Struct({ memories: Schema.Array(YokaiMemory) });
+const yokaiTableDependencies = [
+  McpInvocationContext.McpInvocationContext,
+  ThreadManagementService.ThreadManagementService,
+  YokaiTablesService.YokaiTablesService,
+];
+const YokaiListTablesTool = Tool.make("yokai_list_tables", {
+  description: "List shared Yokai tables and their owners. Only available in a Yokai conversation.",
+  parameters: Schema.Struct({
+    query: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(100))),
+  }),
+  success: Schema.Struct({ tables: Schema.Array(YokaiTableInfo) }),
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies: yokaiTableDependencies,
+})
+  .annotate(Tool.Title, "List Yokai tables")
+  .annotate(Tool.Readonly, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+const YokaiQueryTableTool = Tool.make("yokai_query_table", {
+  description:
+    "Read shared Yokai tables with one parameterized SQL query. Results are bounded and may be truncated.",
+  parameters: Schema.Struct({
+    sql: Schema.String.check(Schema.isMaxLength(16384)),
+    parameters: Schema.Array(YokaiTableValue).check(Schema.isMaxLength(100)),
+  }),
+  success: YokaiTableRunResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies: yokaiTableDependencies,
+})
+  .annotate(Tool.Title, "Query Yokai tables")
+  .annotate(Tool.Readonly, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+const YokaiWriteTableTool = Tool.make("yokai_write_table", {
+  description:
+    "Change shared Yokai table rows or create a table using one parameterized SQL statement. Only a table's owner can change or remove its schema.",
+  parameters: Schema.Struct({
+    sql: Schema.String.check(Schema.isMaxLength(16384)),
+    parameters: Schema.Array(YokaiTableValue).check(Schema.isMaxLength(100)),
+  }),
+  success: YokaiTableRunResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies: yokaiTableDependencies,
+})
+  .annotate(Tool.Title, "Write Yokai tables")
+  .annotate(Tool.Destructive, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+const YokaiListMemoriesTool = Tool.make("yokai_list_memories", {
+  description: "List your Yokai's saved memories. Only available in a Yokai conversation.",
+  parameters: Schema.Struct({
+    query: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(100))),
+  }),
+  success: yokaiMemoryResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies: yokaiMemoryDependencies,
+})
+  .annotate(Tool.Title, "List Yokai memories")
+  .annotate(Tool.Readonly, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+const YokaiSaveMemoryTool = Tool.make("yokai_save_memory", {
+  description:
+    "Save or update a durable memory for your Yokai. Use a short stable id; an existing id replaces that memory. Save only information useful in future conversations.",
+  parameters: Schema.Struct({ id: YokaiMemoryId, content: YokaiMemoryContent }),
+  success: yokaiMemoryResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies: yokaiMemoryDependencies,
+})
+  .annotate(Tool.Title, "Save Yokai memory")
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+const YokaiForgetMemoryTool = Tool.make("yokai_forget_memory", {
+  description: "Delete one of your Yokai's memories by its id. List memories to find the id.",
+  parameters: Schema.Struct({ id: YokaiMemoryId }),
+  success: yokaiMemoryResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies: yokaiMemoryDependencies,
+})
+  .annotate(Tool.Title, "Forget Yokai memory")
+  .annotate(Tool.Destructive, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
+const YokaiListTeammatesTool = Tool.make("yokai_list_teammates", {
+  description:
+    "List the other Yokais on this server: id, name, role, and description of what each does. Only available in a Yokai conversation.",
+  success: YokaiTeammatesResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "List Yokai teammates")
+  .annotate(Tool.Readonly, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+const YokaiMessageTeammateTool = Tool.make("yokai_message_teammate", {
+  description:
+    "Send work or an answer to another Yokai. It arrives as a new message in their conversation, starting one if needed. Returns at once; their answer arrives later as a new message here, so do not wait or poll.",
+  parameters: YokaiMessageTeammateInput,
+  success: YokaiMessageTeammateResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Message a Yokai teammate")
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.OpenWorld, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const OrchestratorCapabilitiesTool = Tool.make("orchestrator_capabilities", {
   description:
@@ -395,6 +521,14 @@ const EnvironmentUnlinkTool = Tool.make("hyakki_environment_unlink", {
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWhileLinksOff);
 
 export const OrchestratorToolkit = Toolkit.make(
+  YokaiListTablesTool,
+  YokaiQueryTableTool,
+  YokaiWriteTableTool,
+  YokaiListMemoriesTool,
+  YokaiSaveMemoryTool,
+  YokaiForgetMemoryTool,
+  YokaiListTeammatesTool,
+  YokaiMessageTeammateTool,
   OrchestratorCapabilitiesTool,
   DelegateTaskTool,
   TaskStatusTool,

@@ -117,11 +117,15 @@ function matchesExpected(expected: unknown, actual: unknown): boolean {
   if (expected === "<any>") return true;
   if (typeof expected === "string" && typeof actual === "string") {
     const expanded = expandExpectedString(expected);
-    if (!expanded.includes("<any>")) return expanded === actual;
+    const normalizedActual = actual.replace(
+      /\n\nFor each hyakki code command, pass --thread with "[^"\n]*" and --base-dir with "[^"\n]*"\. Quote these values for your shell\.$/u,
+      "",
+    );
+    if (!expanded.includes("<any>")) return expanded === normalizedActual;
     const parts = expanded.split("<any>");
     let offset = 0;
     for (const part of parts) {
-      const index = actual.indexOf(part, offset);
+      const index = normalizedActual.indexOf(part, offset);
       if (index === -1) return false;
       offset = index + part.length;
     }

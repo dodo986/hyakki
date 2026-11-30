@@ -1,3 +1,5 @@
+import * as YokaiMemoryService from "../yokai/YokaiMemoryService.ts";
+import * as YokaiTablesService from "../yokai/YokaiTablesService.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -663,6 +665,8 @@ it.effect(
     }).pipe(
       Effect.provide(
         McpHttpServer.toolkitRegistration(OrchestratorToolkit, OrchestratorHandlers.layer).pipe(
+          Layer.provide(Layer.mock(YokaiMemoryService.YokaiMemoryService)({})),
+          Layer.provide(Layer.mock(YokaiTablesService.YokaiTablesService)({})),
           Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
           Layer.provide(
             Layer.mergeAll(

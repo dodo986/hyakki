@@ -399,6 +399,8 @@ function statusVariant(status: ScheduledTask["lastRunStatus"]) {
 export function ScheduledTasksSettings(target: {
   readonly environmentId?: EnvironmentId;
   readonly taskId?: ScheduledTaskId | undefined;
+  readonly yokaiConversationId?: string | undefined;
+  readonly yokaiProjectId?: string | undefined;
 }) {
   const setting = useSearchableSetting();
   const gt = useGT();
@@ -406,6 +408,7 @@ export function ScheduledTasksSettings(target: {
   const [editor, setEditor] = useState<{
     environmentId: EnvironmentId;
     task: ScheduledTask | null;
+    conversation?: { threadId: string; projectId: string };
   } | null>(null);
   const openForEdit = (environmentId: EnvironmentId, task: ScheduledTask) => {
     setEditor({ environmentId, task });
@@ -433,6 +436,24 @@ export function ScheduledTasksSettings(target: {
   // the session until close, so a disconnect that disables the query cannot drop unsaved edits.
   // An editor the user already opened wins: a late-loading link must not replace its draft.
   const [openedLinkTaskId, setOpenedLinkTaskId] = useState<ScheduledTaskId | undefined>();
+  const [openedConversation, setOpenedConversation] = useState<string | undefined>();
+  if (target.yokaiConversationId === undefined && openedConversation !== undefined)
+    setOpenedConversation(undefined);
+  if (
+    target.yokaiConversationId &&
+    target.yokaiProjectId &&
+    linkedEnvironmentId &&
+    linkedEnvironmentConnected &&
+    openedConversation !== target.yokaiConversationId
+  ) {
+    setOpenedConversation(target.yokaiConversationId);
+    if (editor === null)
+      setEditor({
+        environmentId: linkedEnvironmentId,
+        task: null,
+        conversation: { threadId: target.yokaiConversationId, projectId: target.yokaiProjectId },
+      });
+  }
   if (target.taskId === undefined && openedLinkTaskId !== undefined) {
     setOpenedLinkTaskId(undefined);
   }
@@ -443,10 +464,15 @@ export function ScheduledTasksSettings(target: {
   const navigate = useNavigate({ from: "/settings/scheduled-tasks" });
   const closeEditor = () => {
     setEditor(null);
-    if (target.taskId === undefined) return;
+    if (target.taskId === undefined && target.yokaiConversationId === undefined) return;
     void navigate({
       to: "/settings/scheduled-tasks",
-      search: ({ taskId: _closed, ...rest }) => rest,
+      search: ({
+        taskId: _closed,
+        yokaiConversationId: _conversation,
+        yokaiProjectId: _project,
+        ...rest
+      }) => rest,
       replace: true,
     });
   };
@@ -524,6 +550,7 @@ export function ScheduledTasksSettings(target: {
           key={`${editor.environmentId}:${editor.task?.id ?? "new"}`}
           initialEnvironmentId={editor.environmentId}
           task={editor.task}
+          conversation={editor.conversation}
           onClose={closeEditor}
         />
       ) : null}
@@ -1286,10 +1313,12 @@ function WebhookDeliveryMode({ environmentId }: { readonly environmentId: Enviro
 function ScheduledTaskEditorDialog({
   initialEnvironmentId,
   task,
+  conversation,
   onClose,
 }: {
   readonly initialEnvironmentId: EnvironmentId;
   readonly task: ScheduledTask | null;
+  readonly conversation?: { threadId: string; projectId: string } | undefined;
   readonly onClose: () => void;
 }) {
   const [saving, setSaving] = useState(false);
@@ -1307,6 +1336,7 @@ function ScheduledTaskEditorDialog({
         <ScheduledTaskEditorForm
           initialEnvironmentId={initialEnvironmentId}
           task={task}
+          conversation={conversation}
           saving={saving}
           onSavingChange={setSaving}
           onClose={onClose}
@@ -1493,12 +1523,14 @@ function ScheduledTaskDestination({
 function ScheduledTaskEditorForm({
   initialEnvironmentId,
   task,
+  conversation,
   saving,
   onSavingChange: setSaving,
   onClose,
 }: {
   readonly initialEnvironmentId: EnvironmentId;
   readonly task: ScheduledTask | null;
+  readonly conversation?: { threadId: string; projectId: string } | undefined;
   readonly saving: boolean;
   readonly onSavingChange: (saving: boolean) => void;
   readonly onClose: () => void;
@@ -1524,7 +1556,10 @@ function ScheduledTaskEditorForm({
   const allProjects = useProjects();
   const projectsOn = (id: EnvironmentId) =>
     allProjects.filter(
-      (project) => project.environmentId === id && matchesScheduledTaskScope(scope, id, project.id),
+      (project) =>
+        project.environmentId === id &&
+        (matchesScheduledTaskScope(scope, id, project.id) ||
+          (id === initialEnvironmentId && conversation?.projectId === project.id)),
     );
   const scopedProjects = projectsOn(environmentId);
   const settings = useEnvironmentSettings(environmentId);
@@ -1546,7 +1581,16 @@ function ScheduledTaskEditorForm({
       ? taskToDraft(task)
       : {
           ...EMPTY_DRAFT,
-          projectId: defaultScheduledTaskProjectId(scopedProjects, scope),
+          projectId:
+            conversation?.projectId ?? defaultScheduledTaskProjectId(scopedProjects, scope),
+          ...(conversation
+            ? {
+                threadId: conversation.threadId,
+                savedThreadId: conversation.threadId,
+                threadMode: "continue" as const,
+                workspaceMode: "root" as const,
+              }
+            : {}),
         },
   );
   // Pinned first. The chosen project stays listed after it is archived.

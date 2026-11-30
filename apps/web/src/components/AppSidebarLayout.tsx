@@ -41,9 +41,13 @@ import {
 } from "../panelAnimations";
 import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
-import ThreadSidebar from "./Sidebar";
+import { useYokaiWorkspace, WorkspaceSidebar } from "./yokai/YokaiSidebar";
+import { YokaiSettingsPanel } from "./yokai/YokaiSettingsPanel";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
-import { isAppModalPage } from "./sidebar/mainAppLocation";
+import { AppNavRail } from "./sidebar/AppNavRail";
+import { appSectionForPath, FULL_PAGE_SECTIONS } from "./sidebar/appSection";
+import { getAppModalReturnPathname, isAppModalPage } from "./sidebar/mainAppLocation";
+import { SidebarChromeFooter } from "./sidebar/SidebarChrome";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
 import { useSidebarStageBackdropVariant } from "./SidebarStageBackdrop";
 import {
@@ -69,6 +73,7 @@ import { resolveThreadRouteRef } from "../threadRoutes";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
 const MACOS_TRAFFIC_LIGHTS_LEFT_INSET = "var(--desktop-window-controls-inset, 90px)";
+const NAV_RAIL_WIDTH = 52;
 
 function subscribeToViewportWidth(onChange: () => void): () => void {
   window.addEventListener("resize", onChange);
@@ -424,7 +429,9 @@ export function AppSidebarLayout({
   showSidebar?: boolean;
 }) {
   const gt = useGT();
-  const sidebarArea = workspaceAreaProps("sidebar", 0, gt("Threads"));
+  const yokaiWorkspace = useYokaiWorkspace();
+  const sidebarLabel = yokaiWorkspace.isYokaiWorkspace ? gt("My Yokais") : gt("Threads");
+  const sidebarArea = workspaceAreaProps("sidebar", 0, sidebarLabel);
   const [sidebarRouteReveal] = useState<SidebarRouteReveal>(() => ({
     observedKey: null,
     pendingKey: null,
@@ -439,7 +446,14 @@ export function AppSidebarLayout({
   // A clamped drag may not change width, so viewport changes need a separate subscription.
   const viewportWidth = useSyncExternalStore(subscribeToViewportWidth, readViewportWidth);
   const [brandWidth, setBrandWidth] = useState(0);
-  const sidebarMinimumWidth = resolveThreadSidebarMinimumWidth(brandWidth);
+  // Settings and Usage open over the last page, which keeps its section and layout beneath them.
+  const section = appSectionForPath(
+    isAppModalPage(pathname) ? (getAppModalReturnPathname() ?? pathname) : pathname,
+    yokaiWorkspace.isYokaiWorkspace,
+  );
+  // Workflows, Schedule and Marketplace fill the window, so only the rail stays beside them.
+  const fullPage = FULL_PAGE_SECTIONS.has(section);
+  const sidebarMinimumWidth = resolveThreadSidebarMinimumWidth(brandWidth) + NAV_RAIL_WIDTH;
   const sidebarMaximumWidth = resolveThreadSidebarMaximumWidth(viewportWidth, sidebarMinimumWidth);
   const resetSidebarWidth = () => {
     try {
@@ -458,8 +472,16 @@ export function AppSidebarLayout({
       ? { "--workspace-controls-left": MACOS_TRAFFIC_LIGHTS_LEFT_INSET }
       : {}
   ) as CSSProperties;
+  // The traffic lights sit over the rail when nothing else shares the titlebar's left edge.
+  const railWidth =
+    fullPage && isMacosDesktop && !isWindowFullscreen
+      ? MACOS_TRAFFIC_LIGHTS_LEFT_INSET
+      : `${NAV_RAIL_WIDTH}px`;
   const sidebarProviderStyle = {
-    "--sidebar-width": `${clampThreadSidebarWidth(sidebarWidth, sidebarMinimumWidth, sidebarMaximumWidth)}px`,
+    "--app-nav-rail-width": railWidth,
+    "--sidebar-width": fullPage
+      ? railWidth
+      : `${clampThreadSidebarWidth(sidebarWidth, sidebarMinimumWidth, sidebarMaximumWidth)}px`,
     "--panel-animation-duration": `${panelAnimationDurationMs}ms`,
     ...windowControlsInsetStyle,
   } as CSSProperties;
@@ -481,25 +503,47 @@ export function AppSidebarLayout({
               data-app-sidebar=""
               {...sidebarArea}
               role="navigation"
-              aria-label={gt("Threads")}
-              resizable={{
-                collapseOnResize: true,
-                maxWidth: sidebarMaximumWidth,
-                minWidth: sidebarMinimumWidth,
-                shouldAcceptWidth: ({ currentWidth, nextWidth, wrapper }) =>
-                  nextWidth <= currentWidth ||
-                  wrapper.clientWidth - nextWidth >= THREAD_MAIN_CONTENT_MIN_WIDTH,
-                storageKey: THREAD_SIDEBAR_WIDTH_STORAGE_KEY,
-                onResize: setSidebarWidth,
-              }}
+              aria-label={sidebarLabel}
+              resizable={
+                fullPage
+                  ? false
+                  : {
+                      collapseOnResize: true,
+                      maxWidth: sidebarMaximumWidth,
+                      minWidth: sidebarMinimumWidth,
+                      shouldAcceptWidth: ({ currentWidth, nextWidth, wrapper }) =>
+                        nextWidth <= currentWidth ||
+                        wrapper.clientWidth - nextWidth >= THREAD_MAIN_CONTENT_MIN_WIDTH,
+                      storageKey: THREAD_SIDEBAR_WIDTH_STORAGE_KEY,
+                      onResize: setSidebarWidth,
+                    }
+              }
               style={windowControlsInsetStyle}
             >
-              <ThreadSidebar routeReveal={sidebarRouteReveal} />
-              <SidebarRail onDoubleClick={resetSidebarWidth} />
+              <div className="flex h-full min-h-0">
+                <AppNavRail section={section} />
+                {/* On a phone the sheet has room for the lists beside the rail on every section. */}
+                <div
+                  className={cn(
+                    "min-w-0 flex-1 flex-col",
+                    fullPage ? "hidden max-md:flex" : "flex",
+                  )}
+                >
+                  <WorkspaceSidebar routeReveal={sidebarRouteReveal} workspace={yokaiWorkspace} />
+                </div>
+              </div>
+              {/* Update pills and undo notices still need a place when only the rail shows. */}
+              {fullPage ? (
+                <div className="fixed bottom-2 left-[calc(var(--app-nav-rail-width)+0.5rem)] z-20 w-64 empty:hidden max-md:hidden">
+                  <SidebarChromeFooter />
+                </div>
+              ) : null}
+              {fullPage ? null : <SidebarRail onDoubleClick={resetSidebarWidth} />}
             </Sidebar>
           </>
         ) : null}
         {children}
+        <YokaiSettingsPanel />
         <BackgroundThreadAnnouncer />
         <SidebarControl showSidebar={showSidebar} />
         {isElectron ? <HistorySwipeNavigation /> : null}

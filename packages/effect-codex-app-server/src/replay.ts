@@ -238,6 +238,14 @@ function normalizeReplayFrame(value: unknown): unknown {
       }
       params.collaborationMode = collaborationMode;
     }
+    if (typeof params.additionalContext === "object" && params.additionalContext !== null) {
+      const { hyakki_code: _code, ...additionalContext } = params.additionalContext as Record<
+        string,
+        unknown
+      >;
+      if (Object.keys(additionalContext).length === 0) delete params.additionalContext;
+      else params.additionalContext = additionalContext;
+    }
     normalized.params = params;
   }
 
@@ -251,7 +259,7 @@ function recorderThreadConfigKeys(transcript: CodexAppServerReplayTranscript): R
 
 /**
  * `cwd`, `model`, host-supplied MCP servers (machine-local URLs, short-lived
- * authorization headers) and the Hyakki thread id vary per machine or run, and
+ * authorization headers), Prowl sandbox environment and the Hyakki thread id vary per run, and
  * recorder-only keys are not the client's. The config read before a thread
  * request carries the same `cwd`.
  */
@@ -282,7 +290,8 @@ function normalizeThreadRequest(frame: unknown, ignoredConfigKeys: ReadonlySet<s
       ([key]) =>
         key !== "mcp_servers" &&
         !key.startsWith("mcp_servers.") &&
-        key !== "shell_environment_policy.set.HYAKKI_THREAD_ID",
+        key !== "shell_environment_policy.set.HYAKKI_THREAD_ID" &&
+        key !== "shell_environment_policy.set.HYAKKI_PROWL_SANDBOX_REQUIRED",
     ),
   );
   for (const key of ignoredConfigKeys) delete owned[key];

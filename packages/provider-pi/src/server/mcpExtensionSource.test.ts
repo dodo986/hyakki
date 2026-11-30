@@ -10,6 +10,8 @@ import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@hyakki/provider-core/server/
 import {
   PI_HYAKKI_MCP_EXTENSION_SOURCE,
   PI_HYAKKI_SERVICE_TIER_COMMAND,
+  PI_HYAKKI_PROWL_RUN_COMMAND,
+  PI_HYAKKI_YOKAI_INSTRUCTIONS_COMMAND,
 } from "./mcpExtensionSource.ts";
 import { loadMcpBridge } from "./mcpBridge.testkit.ts";
 
@@ -19,6 +21,69 @@ type RequestHook = (
 ) => Record<string, unknown> | undefined;
 
 type CommandHandler = (args: string) => Promise<void>;
+
+it("applies and clears Yokai system instructions even when MCP is unavailable", async () => {
+  const handlers = new Map<
+    string,
+    Array<(event: { systemPrompt: string }) => { systemPrompt: string } | undefined>
+  >();
+  const commands = new Map<string, CommandHandler>();
+  const source = NodeModule.stripTypeScriptTypes(
+    PI_HYAKKI_MCP_EXTENSION_SOURCE.replace(/^import .*;$/gm, "").replace(
+      "export default async function",
+      "async function",
+    ),
+  );
+  await NodeVM.runInNewContext(`${source}\nhyakkiMcpExtension(pi)`, {
+    Buffer,
+    process: { env: {} },
+    pi: {
+      on: (
+        name: string,
+        handler: (event: { systemPrompt: string }) => { systemPrompt: string } | undefined,
+      ) => handlers.set(name, [...(handlers.get(name) ?? []), handler]),
+      registerCommand: (name: string, options: { handler: CommandHandler }) =>
+        commands.set(name, options.handler),
+    },
+  });
+  const set = commands.get(PI_HYAKKI_YOKAI_INSTRUCTIONS_COMMAND)!;
+  await set(Buffer.from("Cite sources.").toString("base64"));
+  assert.equal(
+    handlers.get("before_agent_start")?.[1]?.({ systemPrompt: "base" })?.systemPrompt,
+    "base\n\nCite sources.",
+  );
+  await set("");
+  assert.isUndefined(handlers.get("before_agent_start")?.[1]?.({ systemPrompt: "base" }));
+});
+
+it("passes only a private capability file path to child shells", async () => {
+  const commands = new Map<string, CommandHandler>();
+  const environment: Record<string, string> = {
+    hyakki_prowl_run_capability_file: "/private/stale",
+  };
+  const source = NodeModule.stripTypeScriptTypes(
+    PI_HYAKKI_MCP_EXTENSION_SOURCE.replace(/^import .*;$/gm, "").replace(
+      "export default async function",
+      "async function",
+    ),
+  );
+  await NodeVM.runInNewContext(`${source}\nhyakkiMcpExtension(pi)`, {
+    Buffer,
+    process: { env: environment },
+    pi: {
+      on: () => {},
+      registerCommand: (name: string, options: { handler: CommandHandler }) =>
+        commands.set(name, options.handler),
+    },
+  });
+  await commands.get(PI_HYAKKI_PROWL_RUN_COMMAND)!(Buffer.from("/private/run").toString("base64"));
+  assert.equal(environment.HYAKKI_PROWL_RUN_CAPABILITY_FILE, "/private/run");
+  assert.isUndefined(environment.hyakki_prowl_run_capability_file);
+  environment.Hyakki_Prowl_Run_Capability_File = "/private/stale-again";
+  await commands.get(PI_HYAKKI_PROWL_RUN_COMMAND)!("");
+  assert.isUndefined(environment.HYAKKI_PROWL_RUN_CAPABILITY_FILE);
+  assert.isUndefined(environment.Hyakki_Prowl_Run_Capability_File);
+});
 
 interface SkillCommand {
   readonly name: string;
@@ -48,7 +113,9 @@ async function loadHooks(
     NodePath,
     stripFrontmatter: (content: string) => content,
     pi: {
-      on: (name: string, handler: unknown) => handlers.set(name, handler),
+      on: (name: string, handler: unknown) => {
+        if (!handlers.has(name)) handlers.set(name, handler);
+      },
       registerCommand: () => {},
       getCommands: () => commands,
     },
@@ -754,4 +821,25 @@ describe("Pi skill references", () => {
       await NodeFSP.rm(directory, { recursive: true });
     }
   });
+});
+
+it("Pi receives native code intelligence guidance without MCP credentials", async () => {
+  const bridge = await loadMcpBridge({ withoutMcpCredentials: true });
+  const hook = bridge.handlers.get("before_agent_start");
+  assert.isDefined(hook);
+  const result = await hook!({ systemPrompt: "base" }, { ui: { notify: () => {} } });
+  assert.include(result!.systemPrompt, "code find");
+  assert.lengthOf(bridge.requests, 0);
+  const sections: Record<string, string> = {};
+  const sectionResult = await hook!(
+    { systemPrompt: "base", systemPromptOptions: { sections } },
+    { ui: { notify: () => {} } },
+  );
+  assert.isUndefined(sectionResult);
+  assert.include(sections.hyakki_code, "code find");
+  const forced = await hook!(
+    { systemPrompt: "forced", systemPromptOptions: { sections: {}, forceSystemPrompt: "forced" } },
+    { ui: { notify: () => {} } },
+  );
+  assert.include(forced!.systemPrompt, "code find");
 });

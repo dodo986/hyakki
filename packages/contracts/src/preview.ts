@@ -391,6 +391,15 @@ export class PreviewControlRequiredError extends Schema.TaggedError<PreviewContr
   }
 }
 
+export class PreviewProfileResolutionError extends Schema.TaggedError<PreviewProfileResolutionError>()(
+  "PreviewProfileResolutionError",
+  { cause: Schema.Defect() },
+) {
+  override get message() {
+    return "Could not determine the browser profile for this conversation.";
+  }
+}
+
 export class PreviewClearProfileError extends Schema.TaggedError<PreviewClearProfileError>()(
   "PreviewClearProfileError",
   { profileId: Schema.String, cause: Schema.Defect() },
@@ -404,5 +413,6 @@ export const PreviewError = Schema.Union([
   PreviewSessionLookupError,
   PreviewInvalidUrlError,
   PreviewControlRequiredError,
+  PreviewProfileResolutionError,
 ]);
 export type PreviewError = typeof PreviewError.Type;

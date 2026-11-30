@@ -301,6 +301,7 @@ interface WslPreflightSuccess {
   readonly resolvedPath: string;
   readonly hyakkiHome: string | null;
   readonly runtimeId?: string;
+  readonly prowlEnginePath?: string;
 }
 
 interface WslPreflightFailure {
@@ -329,6 +330,7 @@ const runWslPreflight = Effect.fn("desktop.backendConfiguration.wslPreflight")(f
   readonly distro: string | null;
   readonly runtimeArchive: DesktopWslEnvironment.WslRuntimeArchive | null;
   readonly allowBuild: boolean;
+  readonly ensureDevProwl: boolean;
 }): Effect.fn.Return<
   WslPreflightSuccess | WslPreflightFailure,
   never,
@@ -470,6 +472,13 @@ const runWslPreflight = Effect.fn("desktop.backendConfiguration.wslPreflight")(f
       : ({ _tag: "Failed", reason: mounted.reason, fatal: mounted.fatal } as const);
   }
 
+  let prowlEnginePath: string | undefined;
+  if (input.ensureDevProwl) {
+    const engine = yield* wslEnv.ensureDevProwl(runningDistro, mounted.linuxAppRoot);
+    if (!engine.ok) return { _tag: "Failed", reason: engine.reason, fatal: true } as const;
+    prowlEnginePath = engine.path;
+  }
+
   const nodePtyResult = yield* wslEnv.ensureNodePty(
     runningDistro,
     mounted.linuxAppRoot,
@@ -493,6 +502,7 @@ const runWslPreflight = Effect.fn("desktop.backendConfiguration.wslPreflight")(f
     },
     resolvedPath: nodePtyResult.resolvedPath,
     hyakkiHome: nodePtyResult.hyakkiHome,
+    ...(prowlEnginePath === undefined ? {} : { prowlEnginePath }),
   } as const;
 });
 
@@ -528,6 +538,7 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
   function* (
     input: SharedBootstrapInput & {
       readonly resourceMonitorPath: Option.Option<string>;
+      readonly prowlEnginePath?: Option.Option<string>;
       readonly cliPath: Option.Option<string>;
       readonly shellEnvironmentPrepared: boolean;
       readonly desktopAppUpdate: boolean;
@@ -560,6 +571,10 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
       ...Option.match(input.resourceMonitorPath, {
         onNone: () => ({}),
         onSome: (resourceMonitorPath) => ({ resourceMonitorPath }),
+      }),
+      ...Option.match(input.prowlEnginePath ?? Option.none(), {
+        onNone: () => ({}),
+        onSome: (prowlEnginePath) => ({ prowlEnginePath }),
       }),
       ...buildObservabilityFragment(input.observabilitySettings),
     };
@@ -667,6 +682,7 @@ const resolveWslStartConfig = Effect.fn("desktop.backendConfiguration.resolveWsl
             sha256: archiveHash,
           },
     allowBuild: !environment.isPackaged,
+    ensureDevProwl: !environment.isPackaged && !!env.HYAKKI_DEV_PROWL_ENGINE_PATH,
   });
 
   // Pin the preflight distro so a default change cannot race backend startup.
@@ -696,7 +712,7 @@ const resolveWslStartConfig = Effect.fn("desktop.backendConfiguration.resolveWsl
 
   const parentEnvWithoutHyakkiHome: Record<string, string | undefined> = {};
   for (const [key, value] of Object.entries(env)) {
-    if (key === "HYAKKI_HOME") continue;
+    if (key === "HYAKKI_HOME" || key === "HYAKKI_DEV_PROWL_ENGINE_PATH") continue;
     parentEnvWithoutHyakkiHome[key] = value;
   }
   const wslEnv = mergeWslEnv(parentEnvWithoutHyakkiHome.WSLENV, forwardedEnvNames);
@@ -714,7 +730,12 @@ const resolveWslStartConfig = Effect.fn("desktop.backendConfiguration.resolveWsl
     },
     // env already excludes HYAKKI_HOME; merging the host env would restore it.
     extendEnv: false,
-    bootstrap,
+    bootstrap: {
+      ...bootstrap,
+      ...(preflight._tag === "Ready" && preflight.prowlEnginePath !== undefined
+        ? { prowlEnginePath: preflight.prowlEnginePath }
+        : {}),
+    },
     bootstrapDelivery: "stdin" as const,
     httpBaseUrl,
     // wsl.exe carries no control channel, so the backend proves over HTTP that it is this launch.
@@ -869,6 +890,16 @@ export const make = Effect.gen(function* () {
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(DesktopEnvironment.DesktopEnvironment, environment),
     );
+    const prowlCandidate = environment.path.join(
+      environment.resourcesPath,
+      "prowl-engine",
+      environment.platform === "win32" ? "hyakki-prowl-engine.exe" : "hyakki-prowl-engine",
+    );
+    const prowlEnginePath =
+      environment.isPackaged &&
+      (yield* fileSystem.exists(prowlCandidate).pipe(Effect.orElseSucceed(() => false)))
+        ? Option.some(prowlCandidate)
+        : Option.none<string>();
     const cliPath = yield* DesktopCliShim.install.pipe(
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(DesktopEnvironment.DesktopEnvironment, environment),
@@ -877,6 +908,7 @@ export const make = Effect.gen(function* () {
     return yield* resolvePrimaryStartConfig({
       ...shared,
       resourceMonitorPath,
+      prowlEnginePath,
       cliPath,
       shellEnvironmentPrepared,
       desktopAppUpdate: yield* Ref.get(desktopState.canInstallUpdates),

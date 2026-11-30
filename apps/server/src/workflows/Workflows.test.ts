@@ -2547,6 +2547,39 @@ it.effect("a request to a hook starts a run, its retry is the same run, and a ba
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );
 
+it.effect(
+  "rotating a webhook immediately rejects the old address and keeps the new one after restart",
+  () =>
+    Effect.gen(function* () {
+      const { boot } = yield* harness();
+      const rotated = yield* boot(
+        Effect.gen(function* () {
+          const workflows = yield* Workflows.Workflows;
+          const [old] = yield* workflows.hooks;
+          const next = yield* workflows.rotateHook("inbound", "push");
+          assert.notEqual(next.path, old!.path);
+          const [hookId, oldToken] = old!.path.split("/").slice(-2).map(decodeURIComponent);
+          const token = decodeURIComponent(next.path.split("/").at(-1)!);
+          const request = { method: "POST", headers: {}, query: "", body: "{}" };
+          assert.isTrue(
+            Option.isNone(yield* workflows.deliver({ hookId: hookId!, token: oldToken!, request })),
+          );
+          assert.isTrue(
+            Option.isSome(yield* workflows.deliver({ hookId: hookId!, token, request })),
+          );
+          assert.equal((yield* workflows.hooks)[0]?.path, next.path);
+          return next.path;
+        }),
+      );
+      yield* boot(
+        Effect.gen(function* () {
+          const workflows = yield* Workflows.Workflows;
+          assert.equal((yield* workflows.hooks)[0]?.path, rotated);
+        }),
+      );
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
 it.effect("a hook starts sixty runs a minute; a retry of one it started still answers", () =>
   Effect.gen(function* () {
     const { boot, clock } = yield* harness();
@@ -2800,6 +2833,39 @@ it.effect("a step of a paused run waits for the resume, even when the engine rep
         yield* workflows.resume(runId);
         assert.equal((yield* workflows.waitFor(runId, status("completed"))).status, "completed");
         assert.equal((yield* Ref.get(counts)).take, 1);
+      }),
+    );
+  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.effect("finds workflow runs that used a local Yokai conversation", () =>
+  Effect.gen(function* () {
+    const { boot, database } = yield* harness();
+    yield* boot(
+      Effect.gen(function* () {
+        const workflows = yield* Workflows.Workflows;
+        const target = yield* workflows.start(
+          "about",
+          { subjects: [] },
+          { idempotencyKey: "yokai" },
+        );
+        yield* workflows.waitFor(target.runId, status("waiting"));
+        yield* Effect.flatMap(
+          SqlClient.SqlClient,
+          (sql) => sql`
+          INSERT INTO workflow_steps (run_id, name, kind, status, attempts, thread_id, started_at)
+          VALUES (${target.runId}, 'yokai', 'agent', 'completed', 1, 'kappa', '2026-01-01')
+        `,
+        ).pipe(Effect.provide(database));
+        const about = yield* workflows.about({ subject: "", threadId: "kappa" });
+        assert.include(
+          about.runs.map((run) => run.runId),
+          target.runId,
+        );
+        assert.notInclude(
+          (yield* workflows.about({ subject: "", threadId: "other" })).runs.map((run) => run.runId),
+          target.runId,
+        );
       }),
     );
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),

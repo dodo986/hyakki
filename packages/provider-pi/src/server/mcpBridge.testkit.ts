@@ -55,6 +55,7 @@ function activatesOnRegistration(tool: RegisteredTool) {
 export async function loadMcpBridge(
   options: {
     readonly modern?: boolean;
+    readonly withoutMcpCredentials?: boolean;
     readonly result?: unknown;
     readonly toolSearchAvailable?: boolean;
     readonly toolSearchDisabled?: boolean;
@@ -103,8 +104,8 @@ export async function loadMcpBridge(
   await NodeVM.runInNewContext(`${source}\nhyakkiMcpExtension(pi)`, {
     process: {
       env: {
-        HYAKKI_MCP_URL: "http://fixture.invalid/mcp",
-        HYAKKI_MCP_BEARER_TOKEN: "fixture-token",
+        HYAKKI_MCP_URL: options.withoutMcpCredentials ? undefined : "http://fixture.invalid/mcp",
+        HYAKKI_MCP_BEARER_TOKEN: options.withoutMcpCredentials ? undefined : "fixture-token",
         HYAKKI_PI_MCP_EXTENSION_PATH: "/fixture/pi-hyakki-extension.ts",
         HYAKKI_PI_RUNTIME_MODE: options.runtimeMode,
       },

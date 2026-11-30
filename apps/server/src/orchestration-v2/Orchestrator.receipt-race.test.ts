@@ -44,6 +44,52 @@ const layerTest = Layer.mergeAll(
   ),
 );
 
+it.effect("rejects guarded Yokai model and mode changes without the matching binding", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const threadId = ThreadId.make("thread:unbound-yokai");
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("create:unbound-yokai"),
+      threadId,
+      projectId: ProjectId.make("project:receipt-race"),
+      title: "Thread",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      createdBy: "user",
+      creationSource: "web",
+    });
+    for (const command of [
+      {
+        type: "thread.model-selection.set" as const,
+        commandId: CommandId.make("guarded-model"),
+        threadId,
+        modelSelection,
+        expectedYokaiId: "kappa",
+      },
+      {
+        type: "thread.runtime-mode.set" as const,
+        commandId: CommandId.make("guarded-mode"),
+        threadId,
+        runtimeMode: "approval-required" as const,
+        expectedYokaiId: "kappa",
+      },
+    ]) {
+      const error = yield* Effect.flip(orchestrator.dispatch(command));
+      assert.equal(error._tag, "OrchestratorCommandRejectedError");
+    }
+    yield* orchestrator.dispatch({
+      type: "thread.runtime-mode.set",
+      commandId: CommandId.make("ordinary-mode"),
+      threadId,
+      runtimeMode: "approval-required",
+    });
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("a command id reused concurrently for two threads succeeds for only one", () =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;

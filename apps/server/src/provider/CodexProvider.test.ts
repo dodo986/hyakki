@@ -14,10 +14,22 @@ import * as HostProcess from "@hyakki/shared/HostProcess";
 import {
   applyPreferredCodexDefaultModel,
   codexCustomEndpoint,
+  codexAppServerEnvironment,
   codexRoutesSpendNativeQuota,
   makeCodexSkillsProbe,
   mapCodexModelCapabilities,
 } from "./CodexProvider.ts";
+
+it("never inherits a Prowl capability into the shared Codex app server", () => {
+  const environment = codexAppServerEnvironment({
+    HYAKKI_PROWL_RUN_CAPABILITY_FILE: "/private/old",
+    hyakki_prowl_run_capability_file: "/private/windows-old",
+    PATH: "/bin",
+  });
+  assert.isUndefined(environment.HYAKKI_PROWL_RUN_CAPABILITY_FILE);
+  assert.isUndefined(environment.hyakki_prowl_run_capability_file);
+  assert.equal(environment.PATH, "/bin");
+});
 
 function makeFakeCodexAppServers() {
   const helpers: Array<{

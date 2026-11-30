@@ -36,11 +36,29 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
   const text = liveText ?? row.message.text;
   const messageText =
     text || (row.message.streaming || row.suppressEmptyResponse ? "" : gt("(empty response)"));
+  const yokaiAuthor =
+    ctx.yokaiName &&
+    (!row.projectedItem || row.projectedItem.sourceThreadId === ctx.threadRef?.threadId)
+      ? ctx.yokaiName
+      : null;
 
   return (
     <>
-      <div className="relative min-w-0 px-1 py-0.5">
-        <MessageAuthorHeading>Hyakki</MessageAuthorHeading>
+      <div
+        className={
+          yokaiAuthor
+            ? "relative min-w-0 rounded-lg border border-border/70 bg-muted/50 px-3 py-2"
+            : "relative min-w-0 px-1 py-0.5"
+        }
+        style={
+          yokaiAuthor && ctx.yokaiColor
+            ? { backgroundColor: `color-mix(in srgb, ${ctx.yokaiColor} 12%, var(--background))` }
+            : undefined
+        }
+      >
+        <MessageAuthorHeading visible={yokaiAuthor !== null}>
+          {yokaiAuthor ?? "Hyakki"}
+        </MessageAuthorHeading>
         <div data-thread-find-text="true">
           <AssistantCitationSource
             messageId={row.message.id}

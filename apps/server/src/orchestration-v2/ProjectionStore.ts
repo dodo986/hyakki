@@ -542,6 +542,9 @@ export interface OlderSettledThreadsQuery {
   readonly before: OrchestrationV2OlderSettledCursor;
   readonly projectIds?: ReadonlyArray<ProjectId> | undefined;
   readonly limit: number;
+  readonly threadFilter?:
+    | { readonly mode: "include" | "exclude"; readonly threadIds: ReadonlyArray<ThreadId> }
+    | undefined;
 }
 
 export interface OlderSettledThreadsListing {
@@ -9872,7 +9875,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
 
     const listOlderSettledThreads: ProjectionStoreV2Shape["listOlderSettledThreads"] = Effect.fn(
       "ProjectionStore.listOlderSettledThreads",
-    )(function* ({ before, projectIds, limit }) {
+    )(function* ({ before, projectIds, limit, threadFilter }) {
       // ISO strings in one format, so string order is time order.
       const older = sql`
         SELECT t.thread_id, t.project_id,
@@ -9885,6 +9888,15 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           AND json_extract(t.payload_json, '$.settledOverride') = 'settled'
           AND json_extract(t.payload_json, '$.settledAt') IS NOT NULL${
             projectIds === undefined ? sql`` : sql` AND t.project_id IN ${sql.in(projectIds)}`
+          }${
+            threadFilter === undefined ||
+            (threadFilter.mode === "exclude" && threadFilter.threadIds.length === 0)
+              ? sql``
+              : threadFilter.mode === "include"
+                ? threadFilter.threadIds.length === 0
+                  ? sql` AND 0`
+                  : sql` AND t.thread_id IN ${sql.in(threadFilter.threadIds)}`
+                : sql` AND t.thread_id NOT IN ${sql.in(threadFilter.threadIds)}`
           }
       `;
       const belowCursor =

@@ -4,6 +4,7 @@ import {
   ORCHESTRATION_V2_WS_METHODS,
   type EnvironmentId,
   type OrchestrationV2OlderSettledCursor,
+  type OrchestrationV2GetOlderSettledThreadsInput,
   type OrchestrationV2OlderSettledThreadsPage,
   type OrchestrationV2SearchThreadsInput,
   type OrchestrationV2ThreadFamily,
@@ -38,6 +39,7 @@ export interface OlderSettled {
 export interface OlderSettledScope {
   readonly environmentId: EnvironmentId;
   readonly projectIds: ReadonlyArray<ProjectId> | null;
+  readonly threadFilter?: OrchestrationV2GetOlderSettledThreadsInput["threadFilter"];
 }
 
 /**
@@ -74,6 +76,14 @@ export function sortOlderSettledScopes(
     .map((scope) => ({
       environmentId: scope.environmentId,
       projectIds: scope.projectIds === null ? null : [...scope.projectIds].sort(),
+      ...(scope.threadFilter
+        ? {
+            threadFilter: {
+              mode: scope.threadFilter.mode,
+              threadIds: [...scope.threadFilter.threadIds].sort(),
+            },
+          }
+        : {}),
     }))
     .sort((left, right) => left.environmentId.localeCompare(right.environmentId));
 }
@@ -240,10 +250,12 @@ export function createOlderSettledThreadAtoms<R, ER, E>(
       readonly generation: number;
       readonly before: string;
       readonly key: string;
+      readonly threadFilter?: OrchestrationV2GetOlderSettledThreadsInput["threadFilter"];
     }) {
       yield* Effect.sleep(COUNT_REREAD_DELAY);
       return yield* request(ORCHESTRATION_V2_WS_METHODS.getOlderSettledThreads, {
         before: { settledAt: input.before },
+        ...(input.threadFilter ? { threadFilter: input.threadFilter } : {}),
         limit: 0,
       });
     }),
@@ -259,10 +271,12 @@ export function createOlderSettledThreadAtoms<R, ER, E>(
       readonly generation: number;
       readonly projectIds: ReadonlyArray<ProjectId> | null;
       readonly before: OrchestrationV2OlderSettledCursor;
+      readonly threadFilter?: OrchestrationV2GetOlderSettledThreadsInput["threadFilter"];
     }) {
       return yield* request(ORCHESTRATION_V2_WS_METHODS.getOlderSettledThreads, {
         before: input.before,
         ...(input.projectIds === null ? {} : { projectIds: input.projectIds }),
+        ...(input.threadFilter ? { threadFilter: input.threadFilter } : {}),
         limit: OLDER_SETTLED_PAGE_SIZE,
       });
     }),
@@ -326,13 +340,17 @@ export function createOlderSettledThreadAtoms<R, ER, E>(
       scope.environmentId,
       scope.projectIds === null ? null : [...scope.projectIds].sort(),
       pages,
+      scope.threadFilter
+        ? { mode: scope.threadFilter.mode, threadIds: [...scope.threadFilter.threadIds].sort() }
+        : null,
     ]);
 
   const pagesAtom = Atom.family((key: string) => {
-    const [environmentId, projectIds, pages] = JSON.parse(key) as [
+    const [environmentId, projectIds, pages, threadFilter] = JSON.parse(key) as [
       EnvironmentId,
       ReadonlyArray<ProjectId> | null,
       number,
+      OrchestrationV2GetOlderSettledThreadsInput["threadFilter"] | null,
     ];
     let previous = NO_PAGES;
     const keep = (next: OlderSettledPages): OlderSettledPages => {
@@ -359,7 +377,12 @@ export function createOlderSettledThreadAtoms<R, ER, E>(
         const result = get(
           pageReadAtom({
             environmentId,
-            input: { generation: state.generation, projectIds, before: frontier },
+            input: {
+              generation: state.generation,
+              projectIds,
+              before: frontier,
+              ...(threadFilter ? { threadFilter } : {}),
+            },
           }),
         );
         const page = selectEnvironmentQueryData(result);
@@ -426,11 +449,55 @@ export function createOlderSettledThreadAtoms<R, ER, E>(
   const shelfAtom = Atom.family((key: string) => {
     const entries = JSON.parse(key) as ReadonlyArray<readonly [string, string]>;
     let previous: ReadonlyMap<EnvironmentId, OlderSettledShelfEnvironment> = new Map();
+    const filteredCache = new Map<
+      string,
+      { base: OlderSettled; page: OrchestrationV2OlderSettledThreadsPage; value: OlderSettled }
+    >();
     return Atom.make((get): ReadonlyMap<EnvironmentId, OlderSettledShelfEnvironment> => {
       const shelf = new Map<EnvironmentId, OlderSettledShelfEnvironment>();
       let changed = previous.size !== entries.length;
       for (const [environmentId, pagesKey] of entries) {
-        const older = get(olderSettledAtom(environmentId as EnvironmentId));
+        const unfiltered = get(olderSettledAtom(environmentId as EnvironmentId));
+        const [, , , threadFilter] = JSON.parse(pagesKey) as [
+          string,
+          unknown,
+          number,
+          OrchestrationV2GetOlderSettledThreadsInput["threadFilter"] | null,
+        ];
+        const state = shellStateValue(get(shellStateAtom(environmentId as EnvironmentId)));
+        const snapshot = state === null ? null : Option.getOrNull(state.snapshot);
+        const filtered =
+          threadFilter && state && snapshot && unfiltered && state.generation > 0
+            ? selectEnvironmentQueryData(
+                get(
+                  countReadAtom({
+                    environmentId: environmentId as EnvironmentId,
+                    input: {
+                      generation: state.generation,
+                      before: unfiltered.before,
+                      key: olderSettledCountKey(
+                        snapshot.threads,
+                        unfiltered.beforeMs,
+                        state.removedAt,
+                      ),
+                      threadFilter,
+                    },
+                  }),
+                ),
+              )
+            : null;
+        let older = unfiltered;
+        if (threadFilter) {
+          if (!filtered || !unfiltered) older = null;
+          else {
+            const cached = filteredCache.get(environmentId);
+            if (cached?.base === unfiltered && cached.page === filtered) older = cached.value;
+            else {
+              older = { ...unfiltered, counts: countsOf(filtered) };
+              filteredCache.set(environmentId, { base: unfiltered, page: filtered, value: older });
+            }
+          }
+        }
         const pages = get(pagesAtom(pagesKey));
         const prior = previous.get(environmentId as EnvironmentId);
         changed ||= prior?.older !== older || prior.pages !== pages;
@@ -457,6 +524,7 @@ export function createOlderSettledThreadAtoms<R, ER, E>(
           generation: state.generation,
           projectIds: scope.projectIds === null ? null : [...scope.projectIds].sort(),
           before: result.frontier,
+          ...(scope.threadFilter ? { threadFilter: scope.threadFilter } : {}),
         },
       }),
     );

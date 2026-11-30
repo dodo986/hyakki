@@ -99,9 +99,10 @@ const layerWorkspaceFoldersTest = Layer.mock(WorkspaceFolders.WorkspaceFolders)(
 const layerWithPolicy = (
   policy?: ManagedPolicySummary,
   layerWorkspaceFolders: Layer.Layer<WorkspaceFolders.WorkspaceFolders> = layerWorkspaceFoldersTest,
+  settings: Parameters<typeof ServerSettings.layerTest>[0] = {},
 ) =>
   RuntimePolicy.layerFromProjectStore.pipe(
-    Layer.provide(ServerSettings.layerTest({}, policy)),
+    Layer.provide(ServerSettings.layerTest(settings, policy)),
     Layer.provide(layerWorkspaceFolders),
     Layer.provide(
       Layer.succeed(ProviderInstanceRegistry.ProviderInstanceRegistry, {
@@ -216,6 +217,53 @@ it.layer(layerTest)("RuntimePolicyV2", (it) => {
 
       assert.deepEqual((yield* resolve(null)).workspace, trackedWorkspace);
       assert.notProperty(yield* resolve("/work"), "workspace");
+    }),
+  );
+});
+
+it.layer(
+  layerWithPolicy(
+    undefined,
+    Layer.mock(WorkspaceFolders.WorkspaceFolders)({
+      forThread: (input) =>
+        Effect.succeed(
+          input.allowedFolderPaths?.includes("/elsewhere/docs")
+            ? {
+                folders: [trackedWorkspace.folders[1]!],
+                extraRoots: ["/elsewhere/docs"],
+              }
+            : noWorkspace,
+        ),
+    }),
+    {
+      yokais: [
+        {
+          id: "kappa",
+          name: "Kappa",
+          role: "",
+          description: "",
+          instructions: "",
+          projectId,
+          threadId: ThreadId.make("thread:runtime-policy"),
+          modelSelection: null,
+          workspaceFolderPaths: ["/elsewhere/docs"],
+        },
+      ],
+    },
+  ),
+)("Yokai workspace policy", (it) => {
+  it.effect("passes the Yokai's tracked-folder selection to the workspace resolver", () =>
+    Effect.gen(function* () {
+      const policy = yield* RuntimePolicy.RuntimePolicyV2;
+      const now = yield* DateTime.now;
+      const result = yield* policy.resolve({
+        thread: makeThread({ now, worktreePath: null }),
+        modelSelection,
+      });
+      assert.deepEqual(result.workspace, {
+        folders: [trackedWorkspace.folders[1]!],
+        extraRoots: ["/elsewhere/docs"],
+      });
     }),
   );
 });

@@ -467,7 +467,16 @@ function ChartCard(props: {
   const { merged, metric } = props;
   const colors = useProviderColors();
   const locale = useLocale();
+  const gt = useGT();
   const hasActivity = props.daily.some((period) => period.totalTokens > 0);
+  const savingsByPeriod = new Map(
+    (metric === "tokens" ? merged.prowlSavings : []).map((bucket) => [
+      bucket.hourStart ?? bucket.day,
+      bucket.estimatedTokens,
+    ]),
+  );
+  const savingsValues = props.days.map((day) => savingsByPeriod.get(day) ?? 0);
+  const savingsPeak = savingsValues.reduce((peak, value) => Math.max(peak, value), 0);
   const [fillHeight, setFillHeight] = useState(0);
   const height = props.fill ? Math.max(fillHeight, props.height) : props.height;
   const chart = hasActivity ? (
@@ -501,6 +510,39 @@ function ChartCard(props: {
         </View>
       ) : (
         chart
+      )}
+
+      {metric !== "tokens" ? null : (
+        <View className="gap-1">
+          {savingsPeak === 0 ? null : (
+            <View
+              className="flex-row items-end gap-px"
+              style={{ height: 36 }}
+              accessible
+              accessibilityRole="image"
+              accessibilityLabel={`${gt("Estimated Prowl savings")}: ${formatTokens(merged.estimatedProwlTokens)}`}
+            >
+              {savingsValues.map((value, index) => (
+                <View
+                  key={props.days[index]}
+                  className="flex-1 rounded-t-sm"
+                  style={{ height: (value / savingsPeak) * 36, backgroundColor: "#e6a45d" }}
+                />
+              ))}
+            </View>
+          )}
+          <Text className="text-xs text-foreground-muted">
+            <T>Estimated Prowl savings</T>:{" "}
+            {merged.prowlSavingsAvailable
+              ? formatTokens(merged.estimatedProwlTokens)
+              : gt("Unavailable")}
+          </Text>
+          <Text className="text-xs text-foreground-tertiary">
+            <T>
+              Partial estimate for measured eligible queries. Sandboxed Codex calls are excluded.
+            </T>
+          </Text>
+        </View>
       )}
 
       <View className="gap-2">
