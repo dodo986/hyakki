@@ -1,6 +1,9 @@
 #!/usr/bin/env node
+// @effect-diagnostics nodeBuiltinImport:off -- Hash the worker as a stream without loading its model into memory.
 
 import * as NodeOS from "node:os";
+import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
 
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -331,6 +334,17 @@ export const createDevRunnerEnv = Effect.fn("dev-runner.createDevRunnerEnv")(fun
   };
 
   const path = yield* Path.Path;
+  if (mode === "dev:web") {
+    delete output.HYAKKI_DEV_PROWL_ENGINE_PATH;
+  } else {
+    const name =
+      (yield* HostProcess.Platform) === "win32" ? "hyakki-prowl-engine.exe" : "hyakki-prowl-engine";
+    output.HYAKKI_DEV_PROWL_ENGINE_PATH = path.resolve(
+      import.meta.dirname,
+      "../.hyakki/prowl-engine",
+      name,
+    );
+  }
   // The server stores an explicit home's state in userdata, which for ~/.hyakki is the live
   // install. Left implicit, dev state goes to ~/.hyakki/dev.
   const isLiveHome = resolvedBaseDir === path.join(yield* HostProcess.HomeDirectory, ".hyakki");
@@ -622,11 +636,62 @@ const runRepoScript = Effect.fn("dev-runner.runRepoScript")(function* (
   }
 });
 
-/**
- * The first start in a worktree seeds its empty database from a small live database,
- * builds the native resource monitor, and warms the web dependency cache. Each step
- * checks for its own output, so later starts skip it.
- */
+export class DevRunnerProwlBuildError extends Schema.TaggedError<DevRunnerProwlBuildError>()(
+  "DevRunnerProwlBuildError",
+  { reason: Schema.String },
+) {
+  override get message(): string {
+    return `Cannot start dev with a potentially stale code intelligence engine: ${this.reason}`;
+  }
+}
+
+export const hashDevProwlBinary = (binary: string) =>
+  Effect.tryPromise({
+    try: () =>
+      new Promise<string>((resolve, reject) => {
+        const hash = NodeCrypto.createHash("sha256");
+        const stream = NodeFS.createReadStream(binary);
+        stream.on("data", (chunk) => hash.update(chunk));
+        stream.on("error", reject);
+        stream.on("end", () => resolve(hash.digest("hex")));
+      }),
+    catch: () =>
+      new DevRunnerProwlBuildError({ reason: "the built engine could not be fingerprinted." }),
+  });
+
+export const devProwlGoTarget = (platform: NodeJS.Platform, arch: NodeJS.Architecture) => ({
+  GOOS: platform === "win32" ? "windows" : platform === "sunos" ? "solaris" : platform,
+  GOARCH: arch === "x64" ? "amd64" : arch === "ia32" ? "386" : arch,
+});
+
+export const installBuiltProwl = Effect.fn("dev-runner.installBuiltProwl")(function* (
+  staged: string,
+  destination: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const same = yield* Effect.gen(function* () {
+    if (!(yield* fs.exists(destination))) return false;
+    const stagedMode = (yield* fs.stat(staged)).mode;
+    const existingMode = (yield* fs.stat(destination)).mode;
+    if ((stagedMode & 0o111 & ~existingMode) !== 0) return false;
+    const stagedFile = yield* fs.open(staged);
+    const existingFile = yield* fs.open(destination);
+    const stagedBuffer = new Uint8Array(64 * 1024);
+    const existingBuffer = new Uint8Array(64 * 1024);
+    while (true) {
+      const stagedBytes = yield* stagedFile.read(stagedBuffer);
+      const existingBytes = yield* existingFile.read(existingBuffer);
+      if (stagedBytes !== existingBytes) return false;
+      if (stagedBytes === 0) return true;
+      for (let index = 0; index < stagedBytes; index++) {
+        if (stagedBuffer[index] !== existingBuffer[index]) return false;
+      }
+    }
+  }).pipe(Effect.scoped);
+  if (!same) yield* fs.rename(staged, destination);
+  return !same;
+});
+
 const prepareFirstStart = Effect.fn("dev-runner.prepareFirstStart")(function* (input: {
   readonly mode: DevMode;
   readonly seed: boolean;
@@ -685,6 +750,74 @@ const prepareFirstStart = Effect.fn("dev-runner.prepareFirstStart")(function* (i
   // Dev backends load the monitor from its Cargo output, which a fresh
   // checkout or worktree does not have yet.
   if (input.mode !== "dev:web") {
+    const prowlSource = path.join(repoRoot, "packages/prowl-engine");
+    const prowlDirectory = path.join(repoRoot, ".hyakki/prowl-engine");
+    const prowlBinary = path.join(
+      prowlDirectory,
+      (yield* HostProcess.Platform) === "win32" ? "hyakki-prowl-engine.exe" : "hyakki-prowl-engine",
+    );
+    yield* fs.makeDirectory(prowlDirectory, { recursive: true });
+    yield* Effect.gen(function* () {
+      const staging = yield* fs.makeTempDirectoryScoped({
+        directory: prowlDirectory,
+        prefix: ".build-",
+      });
+      const staged = path.join(staging, path.basename(prowlBinary));
+      const platform = yield* HostProcess.Platform;
+      const architecture = yield* HostProcess.Architecture;
+      const target = devProwlGoTarget(platform, architecture);
+      const build = (identity?: string) =>
+        ChildProcess.make(
+          "go",
+          [
+            "build",
+            "-tags",
+            "sqlite_fts5",
+            "-buildvcs=false",
+            ...(identity
+              ? [
+                  "-ldflags",
+                  `-X=github.com/neur0map/prowl/internal/index.buildIdentity=${identity}`,
+                ]
+              : []),
+            "-o",
+            staged,
+            "./cmd/hyakki-engine",
+          ],
+          {
+            cwd: prowlSource,
+            stdin: "ignore",
+            stdout: "inherit",
+            stderr: "inherit",
+            env: { ...input.env, ...target, CGO_ENABLED: "1" },
+            extendEnv: false,
+          },
+        ).pipe(
+          Effect.flatMap((child) => child.exitCode),
+          Effect.scoped,
+          Effect.orElseSucceed(() => -1),
+        );
+      let exitCode = yield* build();
+      if (exitCode === 0 && platform !== "linux") {
+        const identity = yield* hashDevProwlBinary(staged);
+        exitCode = yield* build(identity);
+      }
+      if (exitCode !== 0) {
+        return yield* new DevRunnerProwlBuildError({
+          reason: "the build failed; install Go and a C compiler, then restart dev.",
+        });
+      }
+      yield* installBuiltProwl(staged, prowlBinary).pipe(
+        Effect.tapError((error) => Effect.logError(error)),
+        Effect.mapError(
+          () =>
+            new DevRunnerProwlBuildError({
+              reason:
+                "the new engine could not be installed; check the preceding system error and restart dev.",
+            }),
+        ),
+      );
+    }).pipe(Effect.scoped);
     const crate = path.join(repoRoot, "native/resource-monitor");
     const binary =
       (yield* HostProcess.Platform) === "win32"

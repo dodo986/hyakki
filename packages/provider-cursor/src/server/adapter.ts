@@ -2940,19 +2940,26 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
               detail: "Cursor turn requires non-empty text or attachments.",
             });
           }
-          const runtimeInstructions = buildRuntimeInstructions({
-            agentFeedback: mcpServers === undefined ? "off" : (turnInput.agentFeedback ?? "off"),
-            harness: "Cursor",
-            model: turnInput.modelSelection.model,
-            runtimePolicy: turnInput.runtimePolicy,
-          });
+          const runtimeInstructions =
+            buildRuntimeInstructions({
+              agentFeedback: mcpServers === undefined ? "off" : (turnInput.agentFeedback ?? "off"),
+              harness: "Cursor",
+              model: turnInput.modelSelection.model,
+              codeScope: { threadId: turnInput.threadId, baseDir: host.paths.baseDir },
+              runtimePolicy: turnInput.runtimePolicy,
+            }) +
+            (turnInput.yokaiInstructions
+              ? `\n\n<yokai_instructions>\n${turnInput.yokaiInstructions}\n</yokai_instructions>`
+              : "");
           // Resend only on a new/compacted/rewound conversation or when the instructions change.
           const sendRuntimeInstructions = delivered.runtime !== runtimeInstructions;
-          const text = sendRuntimeInstructions
+          const messageText = sendRuntimeInstructions
             ? userText.length === 0
               ? runtimeInstructions
               : `${userText}\n\n${runtimeInstructions}`
             : userText;
+          const memory = ProviderAdapter.yokaiMemoryContext(turnInput.appContext, rawText);
+          const text = memory === undefined ? messageText : `${memory}\n\n${messageText}`;
           return {
             message: images.length === 0 ? text : ({ text, images } satisfies SDKUserMessage),
             prompt: userText,

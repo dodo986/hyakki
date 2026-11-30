@@ -180,6 +180,35 @@ it.effect("hook paths go only to a caller at the broadest mode", () =>
   }),
 );
 
+it.effect("rotating a webhook requires broad access and both identifiers", () =>
+  Effect.gen(function* () {
+    const reached: string[] = [];
+    const workflows = {
+      rotateHook: (workflow: string, name: string) =>
+        Effect.sync(() => {
+          reached.push(`${workflow}/${name}`);
+          return { workflow, name, path: "/api/hooks/fixture/new-secret" };
+        }),
+    };
+    const action = { action: "rotate_hook", workflow: "release", hook: "incoming" };
+    const denied = yield* call(action).pipe(
+      Effect.provide(handlersWith(workflows, { client: supervised })),
+    );
+    expect(denied).toMatchObject({ code: "capability_denied" });
+    expect(reached).toEqual([]);
+    const missing = yield* call({ action: "rotate_hook", workflow: "release" }).pipe(
+      Effect.provide(handlersWith(workflows, { client: fullAccess })),
+    );
+    expect(missing).toMatchObject({ code: "invalid_request" });
+    expect(
+      yield* call(action).pipe(Effect.provide(handlersWith(workflows, { client: fullAccess }))),
+    ).toEqual({
+      hooks: [{ workflow: "release", name: "incoming", path: "/api/hooks/fixture/new-secret" }],
+    });
+    expect(reached).toEqual(["release/incoming"]);
+  }),
+);
+
 it.effect("under an administrator's ceiling, a caller at the ceiling starts runs", () =>
   Effect.gen(function* () {
     const start = { action: "start", workflow: "release", idempotencyKey: "trial" };

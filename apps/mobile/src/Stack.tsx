@@ -73,6 +73,9 @@ import { LinkedThreadSheet } from "./features/threads/LinkedThreadSheet";
 import { ThreadGuestShareSheet } from "./features/threads/ThreadGuestShareSheet";
 import { ThreadBackgroundWorkSheet } from "./features/threads/ThreadBackgroundWorkSheet";
 import { ThreadQueueSheet } from "./features/threads/ThreadQueueControl";
+import { YokaiSettingsSheet } from "./features/threads/YokaiSettingsSheet";
+import { CreateYokaiSheet } from "./features/threads/CreateYokaiSheet";
+import { OniTeamMessagesScreen } from "./features/threads/OniTeamMessagesScreen";
 import {
   FullscreenThreadRouteScreen,
   ThreadRouteScreen,
@@ -782,6 +785,18 @@ const RootStackConfig = createWorkspaceStackNavigator({
     ThreadSettingsSheet: createNativeStackScreen({
       screen: ExistingThreadSettingsRouteScreen,
       options: THREAD_SETTINGS_ROUTE,
+    }),
+    YokaiSettings: createNativeStackScreen({
+      screen: YokaiSettingsSheet,
+      options: sheetRoute({ detent: 0.85, androidMaxDetent: 0.95 }),
+    }),
+    OniTeamMessages: createNativeStackScreen({
+      screen: OniTeamMessagesScreen,
+      options: sheetRoute({ detent: 0.85, androidMaxDetent: 0.95 }),
+    }),
+    CreateYokai: createNativeStackScreen({
+      screen: CreateYokaiSheet,
+      options: sheetRoute({ detent: 0.85, androidMaxDetent: 0.95 }),
     }),
     ThreadQueue: createNativeStackScreen({
       screen: ThreadQueueSheet,

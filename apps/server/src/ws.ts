@@ -1,6 +1,11 @@
 import { manageLocalVault } from "./secrets/LocalVault.ts";
 import { GmailOAuth, manageGmailVault } from "./secrets/GmailOAuth.ts";
-import { GitCommandError, OrchestrationDispatchCommandError } from "@hyakki/contracts";
+import {
+  GitCommandError,
+  OrchestrationDispatchCommandError,
+  YokaiMemoryError,
+  YokaiUsageError,
+} from "@hyakki/contracts";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- A synchronous digest inside the pure provider mapping.
 import * as NodeCrypto from "node:crypto";
 import * as FeatureFlags from "@hyakki/shared/FeatureFlags";
@@ -138,6 +143,7 @@ import * as ThreadLaunchService from "./orchestration-v2/ThreadLaunchService.ts"
 import * as ThreadMessageIntake from "./orchestration-v2/ThreadMessageIntake.ts";
 import * as DocumentText from "./provider/DocumentText.ts";
 import * as ScheduledTasks from "./scheduledTasks/ScheduledTaskService.ts";
+import * as OniMessages from "./yokai/OniMessages.ts";
 import * as Workflows from "./workflows/Workflows.ts";
 import * as WorkflowRuntime from "./workflows/WorkflowRuntime.ts";
 import * as SecretRequests from "./secrets/SecretRequests.ts";
@@ -207,6 +213,14 @@ import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
 import * as SecretResolver from "@hyakki/secret-provider-core/server/SecretResolver";
 import * as ManagedProviders from "./policy/managedProviders.ts";
 import * as ServerSettings from "./serverSettings.ts";
+import * as YokaiMemoryService from "./yokai/YokaiMemoryService.ts";
+import * as YokaiFilesService from "./yokai/YokaiFilesService.ts";
+import * as YokaiComputerService from "./yokai/YokaiComputerService.ts";
+import { YokaiComputerRpcError } from "@hyakki/contracts";
+import * as YokaiUsageService from "./yokai/YokaiUsageService.ts";
+import * as YokaiTablesService from "./yokai/YokaiTablesService.ts";
+import { YokaiTablesError } from "@hyakki/contracts";
+import { YokaiFilesError } from "@hyakki/contracts";
 import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
 import { invalidateSettingsSecrets } from "./sourceControl/sourceControlHostSecrets.ts";
 import * as DatabaseStorage from "./persistence/DatabaseStorage.ts";
@@ -1511,6 +1525,7 @@ export const layerWsRpc = (
       const threadViewers = yield* ThreadViewers.ThreadViewers;
       const providerSessionManager = yield* ProviderSessionManager.ProviderSessionManagerV2;
       const scheduledTasks = yield* ScheduledTasks.ScheduledTaskService;
+      const oniMessages = yield* OniMessages.make();
       const workflows = yield* Workflows.Workflows;
       const workflowDefinitions = yield* WorkflowRuntime.WorkflowDefinitions;
       // The service's messages are built from its own attributes, so they are safe to send.
@@ -1591,6 +1606,11 @@ export const layerWsRpc = (
       const storageCleanup = yield* StorageCleanup.StorageCleanup;
       const databaseStorage = yield* DatabaseStorage.DatabaseStorage;
       const serverSettings = yield* ServerSettings.ServerSettingsService;
+      const yokaiMemories = yield* Effect.serviceOption(YokaiMemoryService.YokaiMemoryService);
+      const yokaiFiles = yield* Effect.serviceOption(YokaiFilesService.YokaiFilesService);
+      const yokaiComputer = yield* Effect.serviceOption(YokaiComputerService.YokaiComputerService);
+      const yokaiUsage = yield* Effect.serviceOption(YokaiUsageService.YokaiUsageService);
+      const yokaiTables = yield* Effect.serviceOption(YokaiTablesService.YokaiTablesService);
       const secretStore = yield* Effect.serviceOption(ServerSecretStore.ServerSecretStore);
       const gmailFlows = yield* Effect.serviceOption(GmailOAuth);
       const vaultStore = Option.getOrUndefined(secretStore);
@@ -2470,11 +2490,27 @@ export const layerWsRpc = (
           ),
         [WS_METHODS.workflowsResume]: (input) =>
           workflows.resume(input.runId).pipe(Effect.mapError(toWorkflowRequestError)),
+        [WS_METHODS.workflowsStart]: (input) =>
+          workflows
+            .start(input.workflow, input.input, { idempotencyKey: input.idempotencyKey })
+            .pipe(Effect.mapError(toWorkflowRequestError)),
         [WS_METHODS.workflowsCancel]: (input) =>
           workflows.cancel(input.runId, input.reason).pipe(Effect.mapError(toWorkflowRequestError)),
         [WS_METHODS.workflowsGetDefinition]: (_input) => workflowDefinitions.read,
+        [WS_METHODS.workflowsGetHook]: (input) =>
+          (input.rotate
+            ? workflows.rotateHook(input.workflow, "incoming")
+            : workflows.hooks.pipe(
+                Effect.map(
+                  (hooks) =>
+                    hooks.find(
+                      (hook) => hook.workflow === input.workflow && hook.name === "incoming",
+                    ) ?? null,
+                ),
+              )
+          ).pipe(Effect.mapError(toWorkflowRequestError)),
         [WS_METHODS.workflowsSaveDefinition]: (input) =>
-          workflowDefinitions.save(input.name, input.source),
+          workflowDefinitions.save(input.name, input.source, input.expectedSource),
         [WS_METHODS.workflowsDeleteDefinition]: (input) => workflowDefinitions.remove(input.name),
         [WS_METHODS.scheduledTasksSubscribe]: (_input) =>
           scheduledTasks.subscribeList().pipe(Stream.map(withVisibleWebhookUrls)),
@@ -2891,6 +2927,72 @@ export const layerWsRpc = (
           Effect.map(serverSettings.getSettings, (settings) =>
             ServerSettings.redactServerSettingsForClient(settings, settingsClient),
           ),
+        [WS_METHODS.yokaiOniTeams]: () => oniMessages.teams(),
+        [WS_METHODS.yokaiOniConnect]: (input) => oniMessages.connect(input),
+        [WS_METHODS.yokaiOniMessages]: (input) => oniMessages.messages(input),
+        [WS_METHODS.yokaiOniDisconnect]: () => oniMessages.disconnect(),
+        [WS_METHODS.yokaiListMemories]: ({ yokaiId }) =>
+          Option.match(yokaiMemories, {
+            onNone: () => Effect.fail(new YokaiMemoryError({ reason: "storage" })),
+            onSome: (service) => service.list(yokaiId),
+          }),
+        [WS_METHODS.yokaiListFiles]: (input) =>
+          Option.match(yokaiFiles, {
+            onNone: () => Effect.fail(new YokaiFilesError({ reason: "storage" })),
+            onSome: (service) => service.page(input),
+          }),
+        [WS_METHODS.yokaiComputerControl]: ({ threadId, yokaiId, action }) =>
+          Option.match(yokaiComputer, {
+            onNone: () => Effect.fail(new YokaiComputerRpcError({ reason: "unavailable" })),
+            onSome: (service) =>
+              service.control(threadId, yokaiId, action).pipe(
+                Effect.mapError(
+                  (error) =>
+                    new YokaiComputerRpcError({
+                      reason: error.reason === "ambiguous" ? "not-found" : error.reason,
+                    }),
+                ),
+              ),
+          }),
+        [WS_METHODS.yokaiUsage]: (input) =>
+          Option.match(yokaiUsage, {
+            onNone: () => Effect.fail(new YokaiUsageError({ reason: "storage" })),
+            onSome: (service) => service.summary(input),
+          }),
+        [WS_METHODS.yokaiListTables]: ({ yokaiId }) =>
+          Option.match(yokaiTables, {
+            onNone: () =>
+              Effect.fail(
+                new YokaiTablesError({ reason: "storage", detail: "Tables unavailable." }),
+              ),
+            onSome: (service) => service.list(yokaiId),
+          }),
+        [WS_METHODS.yokaiPreviewTable]: ({ yokaiId, name }) =>
+          Option.match(yokaiTables, {
+            onNone: () =>
+              Effect.fail(
+                new YokaiTablesError({ reason: "storage", detail: "Tables unavailable." }),
+              ),
+            onSome: (service) => service.preview(yokaiId, name),
+          }),
+        [WS_METHODS.yokaiRemoveTable]: ({ yokaiId, table }) =>
+          Option.match(yokaiTables, {
+            onNone: () =>
+              Effect.fail(
+                new YokaiTablesError({ reason: "storage", detail: "Tables unavailable." }),
+              ),
+            onSome: (service) => service.remove(yokaiId, table),
+          }),
+        [WS_METHODS.yokaiPutMemory]: (input) =>
+          Option.match(yokaiMemories, {
+            onNone: () => Effect.fail(new YokaiMemoryError({ reason: "storage" })),
+            onSome: (service) => service.put(input),
+          }),
+        [WS_METHODS.yokaiRemoveMemory]: (input) =>
+          Option.match(yokaiMemories, {
+            onNone: () => Effect.fail(new YokaiMemoryError({ reason: "storage" })),
+            onSome: (service) => service.remove(input),
+          }),
         [WS_METHODS.serverUpdateSettings]:
           /* Request instrumentation already owns the span; keep this helper in that context. */
           Effect.fnUntraced(function* ({ patch, providerInstanceMutation }) {
@@ -3858,6 +3960,11 @@ export const layer = Layer.unwrap(
     const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
+    const yokaiMemories = yield* YokaiMemoryService.YokaiMemoryService;
+    const yokaiFiles = yield* YokaiFilesService.YokaiFilesService;
+    const yokaiComputer = yield* YokaiComputerService.YokaiComputerService;
+    const yokaiUsage = yield* YokaiUsageService.YokaiUsageService;
+    const yokaiTables = yield* YokaiTablesService.YokaiTablesService;
     const sql = yield* SqlClient.SqlClient;
     return HttpRouter.add(
       "GET",
@@ -3947,6 +4054,15 @@ export const layer = Layer.unwrap(
                 ),
               ),
               Layer.provide(Layer.succeed(NpmRelease.NpmRelease, npmRelease)),
+              Layer.provide(Layer.succeed(YokaiMemoryService.YokaiMemoryService, yokaiMemories)),
+              Layer.provide(
+                Layer.mergeAll(
+                  Layer.succeed(YokaiFilesService.YokaiFilesService, yokaiFiles),
+                  Layer.succeed(YokaiComputerService.YokaiComputerService, yokaiComputer),
+                  Layer.succeed(YokaiUsageService.YokaiUsageService, yokaiUsage),
+                  Layer.succeed(YokaiTablesService.YokaiTablesService, yokaiTables),
+                ),
+              ),
               Layer.provide(Layer.succeed(ServerSelfUpdate.ServerSelfUpdate, serverSelfUpdate)),
               // Share server-lifetime PR caches so WS mutations invalidate every client's HTTP diffs.
               Layer.provide(Layer.succeed(PullRequestService.PullRequestService, pullRequests)),

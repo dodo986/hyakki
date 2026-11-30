@@ -29,7 +29,7 @@ import {
   withFxSessionMode,
 } from "./acpSupport.ts";
 import { mergeProviderInstanceEnvironment } from "@hyakki/provider-core/server/instanceEnvironment";
-import type * as AcpSessionRuntime from "@hyakki/provider-acp/server/AcpSessionRuntime";
+import * as AcpSessionRuntime from "@hyakki/provider-acp/server/AcpSessionRuntime";
 import * as ProviderEventLoggers from "@hyakki/provider-core/server/ProviderEventLoggers";
 import type * as IdAllocator from "@hyakki/provider-core/server/IdAllocator";
 import {
@@ -201,7 +201,10 @@ function makeFxAcpAdapterFlavor(options: FxAdapterV2Options): AcpAdapterV2Flavor
       makeFxAcpRuntime({
         ...input,
         fxSettings: options.settings,
-        environment: { ...options.environment, ...processEnvironment },
+        environment: AcpSessionRuntime.mergeAcpSessionEnvironment(
+          options.environment,
+          processEnvironment,
+        ),
       }));
   // A runtime serves one folder; "Default" resolves there.
   const runtimeCwds = new WeakMap<AcpSessionRuntime.AcpSessionRuntime["Service"], string>();

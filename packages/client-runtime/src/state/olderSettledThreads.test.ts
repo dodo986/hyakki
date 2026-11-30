@@ -386,6 +386,61 @@ const shellSnapshot = (input: {
   } as unknown as OrchestrationV2ShellSnapshot);
 
 describe("createOlderSettledThreadAtoms", () => {
+  it.effect("reads filtered counts instead of using the unfiltered snapshot totals", () =>
+    Effect.gen(function* () {
+      const { replies, requests, atoms, registry, setShell, until } = yield* makeAtoms();
+      const threadFilter = { mode: "include" as const, threadIds: [ThreadId.make("yokai")] };
+      const scope = { environmentId, projectIds: null, threadFilter };
+      setShell({
+        snapshot: shellSnapshot({ sequence: 3, asOfSequence: 3, count: 30 }),
+        generation: 1,
+      });
+      yield* Queue.offer(
+        replies,
+        Effect.succeed({
+          snapshotSequence: 3,
+          threads: [],
+          counts: [{ projectId: project, count: 1 }],
+        }),
+      );
+      const shelf = atoms.shelfAtom([{ scope, pages: 0 }]);
+      registry.mount(shelf);
+      yield* TestClock.adjust("500 millis");
+      const loaded = yield* until(
+        shelf,
+        (value) => value.get(environmentId)?.older?.counts.get(project) === 1,
+      );
+      expect(loaded.get(environmentId)?.older?.counts.get(project)).toBe(1);
+      expect(requests).toEqual([{ before: { settledAt: before }, threadFilter, limit: 0 }]);
+      expect(registry.get(shelf)).toBe(loaded);
+    }),
+  );
+  it.effect("keeps filtered pages distinct and sends their membership to the server", () =>
+    Effect.gen(function* () {
+      const { replies, requests, atoms, registry, setShell, until } = yield* makeAtoms();
+      const threadFilter = { mode: "include" as const, threadIds: [ThreadId.make("yokai")] };
+      const scope = { environmentId, projectIds: null, threadFilter };
+      setShell({
+        snapshot: shellSnapshot({ sequence: 3, asOfSequence: 3, count: 30 }),
+        generation: 1,
+      });
+      yield* Queue.offer(
+        replies,
+        Effect.succeed({
+          snapshotSequence: 3,
+          threads: [row("yokai", { settledDay: 10 })],
+          counts: [],
+        }),
+      );
+      const filtered = atoms.pagesAtom(scope, 1);
+      registry.mount(filtered);
+      yield* until(filtered, (pages) => pages.status === "ready" && pages.reads.length === 1);
+      expect(requests).toEqual([{ before: { settledAt: before }, threadFilter, limit: 25 }]);
+      expect(atoms.rowsKey(scope, 1)).not.toEqual(
+        atoms.rowsKey({ environmentId, projectIds: null }, 1),
+      );
+    }),
+  );
   it.effect("keeps counts current: the snapshot's own, then one read after changes settle", () =>
     Effect.gen(function* () {
       const { replies, requests, atoms, registry, setShell, until } = yield* makeAtoms();

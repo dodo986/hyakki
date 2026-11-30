@@ -257,6 +257,9 @@ export const CodexDriver: ProviderDriver<
           Effect.map((value) => value.models),
         ),
         compatibility: installation.compatibility,
+        ...(host.issueProwlRunCapability === undefined
+          ? {}
+          : { issueProwlRunCapability: host.issueProwlRunCapability }),
       },
     ).pipe(
       Effect.mapError(

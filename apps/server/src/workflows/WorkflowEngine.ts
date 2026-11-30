@@ -607,13 +607,24 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
     }),
   );
   const hookStarts = new Map<string, ReadonlyArray<number>>();
+  const hookPath = (hookId: string, token: string) =>
+    `/api/hooks/${encodeURIComponent(hookId)}/${token}`;
+  const rotateHook = Effect.fnUntraced(function* (workflow: string, name: string) {
+    const hook = hooks.find((item) => item.workflow === workflow && item.name === name);
+    if (!hook) return yield* new WorkflowInputError({ problem: "Webhook not found." });
+    const token = yield* random.uuidV4();
+    yield* store.rotateHookToken(hook.hookId, token);
+    return { workflow, name, path: hookPath(hook.hookId, token) };
+  });
   const deliver: Workflows["Service"]["deliver"] = Effect.fn("Workflows.deliver")(
     function* (delivery) {
       const hook = hooks.find((candidate) => candidate.hookId === delivery.hookId);
       // A wrong token reads the same as an unknown hook, so the URL does not say which exist.
+      const token =
+        hook === undefined ? undefined : yield* store.hookToken(hook.hookId, hook.token);
       const known =
         hook !== undefined &&
-        (yield* constantTimeEquals(delivery.token, hook.token).pipe(
+        (yield* constantTimeEquals(delivery.token, token!).pipe(
           Effect.provideService(Digest.Digest, digest),
           Effect.orElseSucceed(() => false),
         ));
@@ -1278,7 +1289,16 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
 
   return Workflows.of({
     start,
-    hooks: Effect.succeed(hooks.map(({ workflow, name, path }) => ({ workflow, name, path }))),
+    hooks: Effect.forEach(hooks, (hook) =>
+      store.hookToken(hook.hookId, hook.token).pipe(
+        Effect.map((token) => ({
+          workflow: hook.workflow,
+          name: hook.name,
+          path: hookPath(hook.hookId, token),
+        })),
+      ),
+    ),
+    rotateHook,
     // A cancelled run whose cleanup has not worked yet still needs its version to run it.
     unfinished: Effect.map(
       Effect.all([store.unfinished, store.runsToEnd(END_STEP, END_TRIES)]),
@@ -1330,6 +1350,12 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
       return rows.toSorted((a, b) => b.started_at.localeCompare(a.started_at)).map(toRun);
     }),
     about: Effect.fn("Workflows.about")(function* (item) {
+      if (item.threadId !== undefined) {
+        const runs = (yield* store.runsForThread(item.threadId, null)).map(toRun);
+        const runIds = new Set(runs.map((run) => run.runId));
+        const open = yield* questions;
+        return { runs, questions: open.filter((question) => runIds.has(question.runId)) };
+      }
       // Keyed as the subject was kept, so an item named without its address is found too.
       const identity =
         item.issue !== undefined

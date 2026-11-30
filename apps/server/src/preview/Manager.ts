@@ -1,8 +1,12 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off - The stable profile key needs a deterministic digest.
+import * as NodeCrypto from "node:crypto";
+
 import {
   type PreviewCloseInput,
   type PreviewEvent,
   type PreviewError,
   PreviewInvalidUrlError,
+  PreviewProfileResolutionError,
   type PreviewListInput,
   type PreviewListResult,
   type PreviewOpenInput,
@@ -12,6 +16,7 @@ import {
   FILL_PREVIEW_VIEWPORT,
   PreviewSessionLookupError,
   type PreviewSessionSnapshot,
+  type ThreadId,
 } from "@hyakki/contracts";
 import {
   isPreviewUrlNormalizationError,
@@ -23,15 +28,20 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SynchronizedRef from "effect/SynchronizedRef";
 import { PreviewControlRequiredError } from "@hyakki/contracts";
+import * as ServerSettings from "../serverSettings.ts";
 
 export class PreviewManager extends Context.Service<
   PreviewManager,
   {
+    readonly yokaiProfileForThread: (
+      threadId: ThreadId,
+    ) => Effect.Effect<string | undefined, PreviewProfileResolutionError>;
     readonly open: (
       input: PreviewOpenInput & {
         readonly automationOwner?: string;
@@ -127,6 +137,7 @@ const currentIsoTimestamp = DateTime.now.pipe(Effect.map(DateTime.formatIso));
 
 /** @public */
 export const make = Effect.gen(function* PreviewManagerMake() {
+  const settings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
   const random = yield* SecureRandom.SecureRandom;
   const serverEpoch = yield* random.uuidV4();
   const stateRef = yield* SynchronizedRef.make<ManagerState>(initialState);
@@ -188,8 +199,26 @@ export const make = Effect.gen(function* PreviewManagerMake() {
     );
   };
 
+  const yokaiProfileForThread = Effect.fn("PreviewManager.yokaiProfileForThread")(function* (
+    threadId: ThreadId,
+  ) {
+    const profiles = Option.isSome(settings)
+      ? (yield* settings.value.getSettings.pipe(
+          Effect.mapError((cause) => new PreviewProfileResolutionError({ cause })),
+        )).yokais.filter((profile) => profile.threadId === threadId)
+      : [];
+    if (profiles.length > 1)
+      return yield* new PreviewProfileResolutionError({
+        cause: "Multiple Yokais own this conversation.",
+      });
+    const yokai = profiles[0];
+    return yokai
+      ? `yokai-${NodeCrypto.createHash("sha256").update(yokai.id).digest("hex").slice(0, 58)}`
+      : undefined;
+  });
   const open: PreviewManager["Service"]["open"] = Effect.fn("PreviewManager.open")(
     function* (input) {
+      const profileId = (yield* yokaiProfileForThread(input.threadId)) ?? input.profileId;
       const runtime = input.runtime;
       // Persisted client surfaces must not bind to a different tab after a server restart.
       const tabId = `${newPreviewTabId()}${runtime === "server" ? `_${serverEpoch}` : ""}`;
@@ -203,7 +232,7 @@ export const make = Effect.gen(function* PreviewManagerMake() {
         canGoBack: false,
         canGoForward: false,
         viewport: input.viewport ?? FILL_PREVIEW_VIEWPORT,
-        ...(input.profileId === undefined ? {} : { profileId: input.profileId }),
+        ...(profileId === undefined ? {} : { profileId }),
         ...(runtime === undefined ? {} : { runtime }),
         ...(input.colorScheme === undefined ? {} : { colorScheme: input.colorScheme }),
         ...(input.zoomFactor === undefined ? {} : { zoomFactor: input.zoomFactor }),
@@ -495,6 +524,7 @@ export const make = Effect.gen(function* PreviewManagerMake() {
   });
 
   return PreviewManager.of({
+    yokaiProfileForThread,
     open,
     requestReveal,
     reportStatus,

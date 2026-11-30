@@ -68,6 +68,8 @@ import {
   type CachedFile,
   type ScanCache,
 } from "./usageScanCache.ts";
+import * as ProwlSavings from "../prowl/ProwlSavings.ts";
+import { aggregateProwlSavings } from "./prowlSavings.ts";
 
 const LITELLM_RATES_URL =
   "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json";
@@ -170,6 +172,7 @@ export class UsageService extends Context.Service<
 >()("hyakki/usage/UsageService") {}
 
 export const make = Effect.gen(function* () {
+  const prowlSavings = yield* Effect.serviceOption(ProwlSavings.ProwlSavings);
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const config = yield* ServerConfig.ServerConfig;
@@ -1190,6 +1193,19 @@ export const make = Effect.gen(function* () {
       );
 
     const aggregated = aggregator.finish();
+    let savingsBuckets: ReturnType<typeof aggregateProwlSavings>;
+    if (Option.isSome(prowlSavings)) {
+      const rows = yield* prowlSavings.value
+        .read(windowStartMs, windowEndMs)
+        .pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Could not read estimated code savings", { cause }).pipe(
+              Effect.as(undefined),
+            ),
+          ),
+        );
+      if (rows !== undefined) savingsBuckets = aggregateProwlSavings(rows, input, hourlyWindow);
+    }
     const readAt = yield* DateTime.now;
     const finishedAtMs = yield* Clock.currentTimeMillis;
 
@@ -1200,6 +1216,7 @@ export const make = Effect.gen(function* () {
       sinceDay: input.sinceDay,
       untilDay: input.untilDay,
       buckets: aggregated.buckets,
+      ...(savingsBuckets === undefined ? {} : { prowlSavings: savingsBuckets }),
       sources,
       pricing: summaryPricing,
       scanDurationMs: Math.max(0, finishedAtMs - startedAtMs),

@@ -29,6 +29,7 @@ import {
   type OrchestrationV2StoredEvent,
   type OrchestrationV2ThreadProjection,
   type ServerProvider,
+  type YokaiProfile,
 } from "@hyakki/contracts";
 import { checkpointWorkspace } from "@hyakki/provider-testing/replayWorkspace";
 import { formatThreadLink, hostedThreadLink } from "@hyakki/shared/threadLinks";
@@ -6126,6 +6127,225 @@ describe("OrchestratorMcpService thread stop", () => {
         assert.deepEqual(yield* interruptMessages(threadId), [stop.message]);
         assert.deepEqual(yield* interruptMessages(childThreadId), [stop.message]);
       }).pipe(Effect.provide(layerTest));
+    }),
+  );
+});
+
+describe("OrchestratorMcpService Yokai teammates", () => {
+  const projectId = ProjectId.make("project:mcp-test");
+  const kappaThread = liveThreadShell(ThreadId.make("thread:kappa"));
+  const tenguThread = liveThreadShell(ThreadId.make("thread:tengu"));
+  const startedThread = liveThreadShell(ThreadId.make("thread:oni-started"));
+  const kappaScope: McpInvocationScope = {
+    environmentId: EnvironmentId.make("environment:yokai-team"),
+    requestNamespace: "session:kappa",
+    thread: {
+      threadId: kappaThread.id,
+      providerSessionId: "session:kappa",
+      providerInstanceId: ProviderInstanceId.make("codex"),
+    },
+    client: undefined,
+    capabilities: new Set(["orchestration"]),
+    issuedAt: 1,
+  };
+  const profile = (id: string, name: string, threadId: ThreadId | null) => ({
+    id,
+    name,
+    role: `${name} role`,
+    description: `${name} capabilities`,
+    instructions: "",
+    projectId,
+    threadId,
+    modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
+  });
+  const team = [
+    profile("kappa", "Kappa", kappaThread.id),
+    profile("tengu", "Tengu", tenguThread.id),
+    { ...profile("oni", "Oni", null), runtimeMode: "auto" as const },
+  ];
+  const harness = (
+    yokais: ReadonlyArray<YokaiProfile> = team,
+    launch: ThreadLaunchService.ThreadLaunchService["Service"]["launch"] = () =>
+      Effect.die("A teammate with a conversation must not start another"),
+    caller = kappaThread,
+  ) => {
+    const sends: Array<ThreadManagementService.ThreadManagementSendInput> = [];
+    const shells = [caller, tenguThread, startedThread];
+    const layer = OrchestratorMcpService.layer.pipe(
+      Layer.provideMerge(
+        Layer.mergeAll(
+          NodeServices.layer,
+          NodeCrypto.layer,
+          Layer.mock(ThreadManagementService.ThreadManagementService)({
+            getThreadShell: (threadId) =>
+              Effect.succeed(shells.find((shell) => shell.id === threadId) ?? null),
+            getThreadRecords: (threadId) =>
+              Effect.succeed(idleThreadProjection(shells.find((s) => s.id === threadId)!)),
+            getProjectThreadRecords: ({ threadId }) =>
+              Effect.succeed(idleThreadProjection(shells.find((s) => s.id === threadId)!)),
+            sendToThread: (input) => {
+              sends.push(input);
+              return Effect.succeed({
+                run: { id: RunId.make("run:sent"), status: "running" },
+                delivery: "started",
+              } as never);
+            },
+          }),
+          ServerSettings.layerTest({ yokais: yokais as never }),
+          Layer.mock(ThreadLaunchService.ThreadLaunchService)({ launch }),
+          Layer.mock(GitVcsDriver.GitVcsDriver)({}),
+          Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
+          Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
+            list: () => Effect.succeed([]),
+          }),
+          Layer.mock(ProjectService.ProjectService)({
+            getById: (id) => Effect.succeedSome({ id } as Project),
+          }),
+          Layer.mock(SecretRequests.SecretRequests)({}),
+          Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+          Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+        ),
+      ),
+    );
+    return { sends, layer };
+  };
+
+  it.effect("lists the other Yokais and refuses a conversation that is not a Yokai's", () =>
+    Effect.gen(function* () {
+      const { layer } = harness();
+      yield* Effect.gen(function* () {
+        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
+        const { teammates } = yield* mcp.listYokaiTeammates(kappaScope);
+        assert.deepStrictEqual(
+          teammates.map(({ id, description, hasConversation }) => [
+            id,
+            description,
+            hasConversation,
+          ]),
+          [
+            ["tengu", "Tengu capabilities", true],
+            ["oni", "Oni capabilities", false],
+          ],
+        );
+        const outside = yield* mcp
+          .listYokaiTeammates({
+            ...kappaScope,
+            thread: { ...kappaScope.thread!, threadId: startedThread.id },
+          })
+          .pipe(Effect.flip);
+        assert.equal(outside.message, "This conversation is not linked to a Yokai.");
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("queues a message in the teammate's conversation saying who sent it", () =>
+    Effect.gen(function* () {
+      const { sends, layer } = harness();
+      yield* Effect.gen(function* () {
+        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
+        const sent = yield* mcp.messageYokaiTeammate(kappaScope, {
+          teammate: "tengu",
+          message: "Summarize the launch notes.",
+        });
+        assert.equal(sent.threadId, tenguThread.id);
+        yield* mcp.messageYokaiTeammate(kappaScope, {
+          teammate: "TENGU",
+          message: "Here are the notes.",
+          reply: true,
+        });
+      }).pipe(Effect.provide(layer));
+      assert.deepStrictEqual(
+        sends.map(({ threadId, senderThreadId, mode }) => [threadId, senderThreadId, mode]),
+        [
+          [tenguThread.id, kappaThread.id, "queue"],
+          [tenguThread.id, kappaThread.id, "queue"],
+        ],
+      );
+      assert.equal(
+        sends[0]?.text,
+        'From Kappa (Yokai teammate). When done, answer with yokai_message_teammate to "Kappa" and reply: true.\n\nSummarize the launch notes.',
+      );
+      assert.equal(
+        sends[1]?.text,
+        "Reply from Kappa (Yokai teammate). It needs no answer.\n\nHere are the notes.",
+      );
+    }),
+  );
+
+  it.effect("refuses messaging yourself, an unknown Yokai, or an ambiguous name", () =>
+    Effect.gen(function* () {
+      const { sends, layer } = harness([...team, profile("tengu-2", "Tengu", null)]);
+      yield* Effect.gen(function* () {
+        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
+        const message = (teammate: string) =>
+          mcp.messageYokaiTeammate(kappaScope, { teammate, message: "hi" }).pipe(
+            Effect.flip,
+            Effect.map((error) => error.message),
+          );
+        assert.equal(yield* message("Kappa"), "That is you. Message another Yokai.");
+        assert.include(yield* message("Nue"), "No Yokai is named Nue.");
+        assert.include(yield* message("Tengu"), "Several Yokais are named Tengu.");
+      }).pipe(Effect.provide(layer));
+      assert.equal(sends.length, 0);
+    }),
+  );
+
+  it.effect("starts and links a teammate's conversation before its first message", () =>
+    Effect.gen(function* () {
+      const launches: Array<ThreadLaunchService.ThreadLaunchInput> = [];
+      const { sends, layer } = harness(team, (input) => {
+        launches.push(input);
+        return Effect.succeed({
+          threadId: startedThread.id,
+          projection: idleThreadProjection(startedThread),
+          resumed: false,
+        });
+      });
+      yield* Effect.gen(function* () {
+        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
+        const sent = yield* mcp.messageYokaiTeammate(kappaScope, {
+          teammate: "Oni",
+          message: "Draft the release post.",
+        });
+        assert.equal(sent.threadId, startedThread.id);
+        const settings = yield* ServerSettings.ServerSettingsService;
+        const oni = (yield* settings.getSettings).yokais.find((item) => item.id === "oni");
+        assert.equal(oni?.threadId, startedThread.id);
+      }).pipe(Effect.provide(layer));
+      assert.deepStrictEqual(
+        launches.map(({ projectId, runtimeMode, title, initialMessage }) => [
+          projectId,
+          runtimeMode,
+          title,
+          initialMessage,
+        ]),
+        [[projectId, "auto", "Yokai · Oni", undefined]],
+      );
+      assert.deepStrictEqual(
+        sends.map(({ threadId }) => threadId),
+        [startedThread.id],
+      );
+    }),
+  );
+
+  it.effect("refuses to start a teammate's conversation in a broader mode than the caller's", () =>
+    Effect.gen(function* () {
+      const { layer } = harness(
+        [
+          profile("kappa", "Kappa", kappaThread.id),
+          { ...profile("oni", "Oni", null), runtimeMode: "full-access" as const },
+        ],
+        undefined,
+        liveThreadShell(kappaThread.id, { runtimeMode: "auto" }),
+      );
+      const error = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
+        Effect.flatMap((mcp) =>
+          mcp.messageYokaiTeammate(kappaScope, { teammate: "oni", message: "Deploy it." }),
+        ),
+        Effect.flip,
+        Effect.provide(layer),
+      );
+      assert.equal(error.code, "runtime_mode_escalation_denied");
     }),
   );
 });

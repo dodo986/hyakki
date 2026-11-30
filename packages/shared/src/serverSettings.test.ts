@@ -7,6 +7,7 @@ import {
   SecretProviderKind,
   ServerSettings,
   ServerSettingsPatch,
+  ThreadId,
   UsageLimitSourceId,
   type ServerProvider,
 } from "@hyakki/contracts";
@@ -32,6 +33,283 @@ const decodeServerSettings = Schema.decodeUnknownSync(ServerSettings);
 const decodeServerSettingsPatch = Schema.decodeUnknownSync(ServerSettingsPatch);
 
 const FOLDED_SERVER_SETTINGS = { ...DEFAULT_SERVER_SETTINGS, projectSettingsFolded: true };
+
+describe("Yokai profiles", () => {
+  it("loads profiles created before descriptions were available", () => {
+    const settings = decodeServerSettings({
+      yokais: [
+        {
+          id: "one",
+          name: "Kappa",
+          role: "Research",
+          instructions: "Find sources",
+          projectId: "project",
+          threadId: null,
+          modelSelection: null,
+        },
+      ],
+    });
+    expect(settings.yokais[0]?.description).toBe("");
+    expect(settings.yokais[0]?.instructions).toBe("Find sources");
+  });
+  it("persists each Yokai's permission mode and assigned skills", () => {
+    const settings = decodeServerSettings({
+      yokais: [
+        {
+          id: "one",
+          name: "Kappa",
+          role: "",
+          instructions: "",
+          systemPrompt: "Work carefully.",
+          projectId: "project",
+          threadId: null,
+          modelSelection: null,
+          runtimeMode: "approval-required",
+          skills: [
+            { name: "research", path: "/workspace/research/SKILL.md", description: "Find sources" },
+          ],
+        },
+      ],
+    });
+    expect(settings.yokais[0]?.runtimeMode).toBe("approval-required");
+    expect(settings.yokais[0]?.systemPrompt).toBe("Work carefully.");
+    expect(settings.yokais[0]?.skills?.[0]?.name).toBe("research");
+  });
+  it("keeps the first conversation when another device edits or starts one concurrently", () => {
+    const profile = {
+      id: "one",
+      name: "Kappa",
+      role: "Research",
+      instructions: "",
+      description: "",
+      projectId: ProjectId.make("project"),
+      threadId: null,
+      modelSelection: null,
+    };
+    const created = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, { upsertYokai: profile });
+    const first = applyServerSettingsPatch(created, {
+      bindYokaiConversation: { id: "one", threadId: ThreadId.make("first") },
+    });
+    const concurrent = applyServerSettingsPatch(first, {
+      bindYokaiConversation: { id: "one", threadId: ThreadId.make("second") },
+    });
+    const edited = applyServerSettingsPatch(concurrent, {
+      upsertYokai: { ...profile, role: "Review" },
+    });
+    expect(edited.yokais[0]?.threadId).toBe("first");
+    expect(edited.yokais[0]?.role).toBe("Review");
+    const removed = applyServerSettingsPatch(edited, { removeYokai: "one" });
+    expect(applyServerSettingsPatch(removed, { editYokai: profile }).yokais).toEqual([]);
+  });
+  it("updates one profile without overwriting another and removes only the requested profile", () => {
+    const first = {
+      id: "one",
+      name: "Kappa",
+      role: "Research",
+      instructions: "Find sources",
+      description: "",
+      projectId: ProjectId.make("project"),
+      threadId: null,
+      modelSelection: null,
+    };
+    const second = { ...first, id: "two", name: "Tengu" };
+    const withBoth = applyServerSettingsPatch(
+      applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, { upsertYokai: first }),
+      { upsertYokai: second },
+    );
+    const edited = applyServerSettingsPatch(withBoth, {
+      upsertYokai: { ...first, role: "Review" },
+    });
+    expect(edited.yokais.find((yokai) => yokai.id === "one")?.role).toBe("Review");
+    expect(applyServerSettingsPatch(edited, { removeYokai: "one" }).yokais).toEqual([second]);
+    expect(decodeServerSettings({}).yokais).toEqual([]);
+  });
+  it("preserves unrelated changes from another Yokai editor", () => {
+    const profile = {
+      id: "one",
+      name: "Kappa",
+      role: "Research",
+      instructions: "Original",
+      description: "",
+      projectId: ProjectId.make("project"),
+      threadId: null,
+      modelSelection: null,
+    };
+    const created = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, { upsertYokai: profile });
+    const firstEdit = applyServerSettingsPatch(created, {
+      editYokai: { id: "one", systemPrompt: "Think carefully", instructions: "Updated" },
+    });
+    const secondEdit = applyServerSettingsPatch(firstEdit, {
+      editYokai: { id: "one", role: "Investigator" },
+    });
+    expect(secondEdit.yokais[0]).toMatchObject({
+      role: "Investigator",
+      systemPrompt: "Think carefully",
+      instructions: "Updated",
+    });
+  });
+  it("keeps folder selections through unrelated edits and can restore the default", () => {
+    const profile = {
+      id: "one",
+      name: "Kappa",
+      role: "",
+      instructions: "",
+      description: "",
+      projectId: ProjectId.make("project"),
+      threadId: null,
+      modelSelection: null,
+    };
+    const created = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, { upsertYokai: profile });
+    const selected = applyServerSettingsPatch(created, {
+      editYokai: { id: "one", workspaceFolderPaths: ["/docs"] },
+    });
+    const renamed = applyServerSettingsPatch(selected, { editYokai: { id: "one", name: "Tengu" } });
+    expect(renamed.yokais[0]).toMatchObject({ name: "Tengu", workspaceFolderPaths: ["/docs"] });
+    const reset = applyServerSettingsPatch(renamed, {
+      editYokai: { id: "one", workspaceFolderPaths: null },
+    });
+    expect(reset.yokais[0]).toMatchObject({ name: "Tengu", workspaceFolderPaths: null });
+  });
+  it("preserves Yokai tool access restrictions through unrelated edits", () => {
+    const created = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+      upsertYokai: {
+        id: "one",
+        name: "Kappa",
+        role: "",
+        description: "",
+        instructions: "",
+        projectId: ProjectId.make("project"),
+        threadId: null,
+        modelSelection: null,
+      },
+    });
+    const restricted = applyServerSettingsPatch(created, {
+      editYokai: { id: "one", browserAccess: false, deviceAccess: false },
+    });
+    const renamed = applyServerSettingsPatch(restricted, {
+      editYokai: { id: "one", name: "Tengu" },
+    });
+    expect(renamed.yokais[0]).toMatchObject({
+      name: "Tengu",
+      browserAccess: false,
+      deviceAccess: false,
+    });
+    expect(decodeServerSettings({ yokais: renamed.yokais }).yokais[0]).toMatchObject({
+      browserAccess: false,
+      deviceAccess: false,
+    });
+  });
+  it("keeps each Yokai's backup models through other edits and allows clearing them", () => {
+    const created = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+      upsertYokai: {
+        id: "one",
+        name: "Kappa",
+        role: "",
+        description: "",
+        instructions: "",
+        projectId: ProjectId.make("project"),
+        threadId: null,
+        modelSelection: null,
+      },
+    });
+    const backupModels = {
+      automatic: true,
+      order: [{ instanceId: ProviderInstanceId.make("provider-one"), model: "model-one" }],
+    };
+    const updated = applyServerSettingsPatch(created, { editYokai: { id: "one", backupModels } });
+    const renamed = applyServerSettingsPatch(updated, { editYokai: { id: "one", name: "Tengu" } });
+    expect(renamed.yokais[0]?.backupModels).toEqual(backupModels);
+    expect(
+      applyServerSettingsPatch(renamed, { editYokai: { id: "one", backupModels: null } }).yokais[0]
+        ?.backupModels,
+    ).toBeNull();
+  });
+  it("retains a Yokai's chat color across unrelated edits and allows clearing it", () => {
+    const created = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+      upsertYokai: {
+        id: "one",
+        name: "Kappa",
+        role: "",
+        instructions: "",
+        description: "",
+        projectId: ProjectId.make("project"),
+        threadId: null,
+        modelSelection: null,
+      },
+    });
+    const colored = applyServerSettingsPatch(created, {
+      editYokai: { id: "one", chatColor: "#4699fe" },
+    });
+    const edited = applyServerSettingsPatch(colored, {
+      editYokai: { id: "one", role: "Researcher" },
+    });
+    expect(edited.yokais[0]?.chatColor).toBe("#4699fe");
+    expect(
+      applyServerSettingsPatch(edited, { editYokai: { id: "one", chatColor: null } }).yokais[0]
+        ?.chatColor,
+    ).toBeNull();
+  });
+  it("does not bind the same conversation to two Yokais", () => {
+    const profile = {
+      id: "one",
+      name: "Kappa",
+      role: "",
+      instructions: "",
+      description: "",
+      projectId: ProjectId.make("project"),
+      threadId: null,
+      modelSelection: null,
+    };
+    const second = { ...profile, id: "two", name: "Tengu" };
+    const withBoth = applyServerSettingsPatch(
+      applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, { upsertYokai: profile }),
+      { upsertYokai: second },
+    );
+    const bound = applyServerSettingsPatch(withBoth, {
+      bindYokaiConversation: { id: "one", threadId: ThreadId.make("shared") },
+    });
+    const attempted = applyServerSettingsPatch(bound, {
+      bindYokaiConversation: { id: "two", threadId: ThreadId.make("shared") },
+    });
+    expect(attempted.yokais.find((yokai) => yokai.id === "two")?.threadId).toBeNull();
+    const forged = applyServerSettingsPatch(bound, {
+      upsertYokai: { ...second, id: "three", threadId: ThreadId.make("shared") },
+    });
+    expect(forged.yokais.some((yokai) => yokai.id === "three")).toBe(false);
+  });
+  it("only unbinds the conversation the caller observed", () => {
+    const profile = {
+      id: "one",
+      name: "Kappa",
+      role: "",
+      instructions: "",
+      description: "",
+      projectId: ProjectId.make("project"),
+      threadId: null,
+      modelSelection: null,
+    };
+    const first = ThreadId.make("first");
+    const second = ThreadId.make("second");
+    const created = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, { upsertYokai: profile });
+    const bound = applyServerSettingsPatch(created, {
+      bindYokaiConversation: { id: "one", threadId: first },
+    });
+    const stale = applyServerSettingsPatch(bound, {
+      unbindYokaiConversation: { id: "one", threadId: second },
+    });
+    expect(stale.yokais[0]?.threadId).toBe(first);
+    const unbound = applyServerSettingsPatch(stale, {
+      unbindYokaiConversation: { id: "one", threadId: first },
+    });
+    const rebound = applyServerSettingsPatch(unbound, {
+      bindYokaiConversation: { id: "one", threadId: second },
+    });
+    const late = applyServerSettingsPatch(rebound, {
+      unbindYokaiConversation: { id: "one", threadId: first },
+    });
+    expect(late.yokais[0]?.threadId).toBe(second);
+  });
+});
 
 describe("fallbackTextGenerationModelSelection", () => {
   it("uses Big Pickle when only OpenCode is enabled", () => {

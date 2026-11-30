@@ -56,6 +56,7 @@ import { safeErrorLogAttributes } from "../errors/safeLog.ts";
 import * as Persistence from "../platform/persistence.ts";
 import { runCachePersistence } from "./cachePersistence.ts";
 import { workflowRunRefreshKey } from "../workflows.ts";
+export { rememberYokaiSave, resolveYokaiProfile } from "../yokaiProfileSnapshot.ts";
 import {
   currentSession,
   isRpcClientError,
@@ -1626,6 +1627,31 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.serverGetProviderRuntimeModeLimits,
       staleTimeMs: 5_000,
     }),
+    yokaiMemories: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:yokai:memories",
+      tag: WS_METHODS.yokaiListMemories,
+      staleTimeMs: 0,
+    }),
+    yokaiFiles: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:yokai:files",
+      tag: WS_METHODS.yokaiListFiles,
+      staleTimeMs: 0,
+    }),
+    yokaiUsage: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:yokai:usage",
+      tag: WS_METHODS.yokaiUsage,
+      staleTimeMs: 0,
+    }),
+    yokaiTables: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:yokai:tables",
+      tag: WS_METHODS.yokaiListTables,
+      staleTimeMs: 0,
+    }),
+    yokaiTablePreview: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:yokai:table-preview",
+      tag: WS_METHODS.yokaiPreviewTable,
+      staleTimeMs: 0,
+    }),
     localVault: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:local-vault",
       tag: WS_METHODS.serverListLocalVault,
@@ -1877,6 +1903,38 @@ export function createServerEnvironmentAtoms<R, E>(
       concurrency: configConcurrency,
     }),
     updateSettings,
+    oniTeams: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:yokai:oni-teams",
+      tag: WS_METHODS.yokaiOniTeams,
+    }),
+    oniConnect: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:yokai:oni-connect",
+      tag: WS_METHODS.yokaiOniConnect,
+    }),
+    oniMessages: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:yokai:oni-messages",
+      tag: WS_METHODS.yokaiOniMessages,
+    }),
+    oniDisconnect: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:yokai:oni-disconnect",
+      tag: WS_METHODS.yokaiOniDisconnect,
+    }),
+    yokaiComputerControl: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:yokai:computer-control",
+      tag: WS_METHODS.yokaiComputerControl,
+    }),
+    putYokaiMemory: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:yokai:put-memory",
+      tag: WS_METHODS.yokaiPutMemory,
+    }),
+    removeYokaiMemory: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:yokai:remove-memory",
+      tag: WS_METHODS.yokaiRemoveMemory,
+    }),
+    removeYokaiTable: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:yokai:remove-table",
+      tag: WS_METHODS.yokaiRemoveTable,
+    }),
     mutateProviderInstance: updateSettings,
     prepareAcpRegistryAgent: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:acp-registry:prepare",
@@ -2000,6 +2058,10 @@ export function createServerEnvironmentAtoms<R, E>(
       scheduler: configScheduler,
       concurrency: configConcurrency,
     }),
+    getWorkflowHook: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:workflows:get-hook",
+      tag: WS_METHODS.workflowsGetHook,
+    }),
     answerWorkflowQuestion: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:workflows:answer",
       tag: WS_METHODS.workflowsAnswer,
@@ -2012,6 +2074,10 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:workflows:resume",
       tag: WS_METHODS.workflowsResume,
       concurrency: workflowRunConcurrency,
+    }),
+    startWorkflowRun: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:workflows:start",
+      tag: WS_METHODS.workflowsStart,
     }),
     cancelWorkflowRun: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:workflows:cancel",

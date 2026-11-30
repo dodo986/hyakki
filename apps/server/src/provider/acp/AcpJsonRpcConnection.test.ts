@@ -507,6 +507,64 @@ describe("AcpSessionRuntime", () => {
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
+  it.effect("does not inherit a Prowl capability when extending the ACP child environment", () =>
+    Effect.gen(function* () {
+      yield* Effect.acquireRelease(
+        Effect.sync(() => setProcessEnv("hyakki_prowl_run_capability_file", "/private/stale")),
+        (restore) => Effect.sync(restore),
+      );
+      yield* Effect.acquireRelease(
+        Effect.sync(() => setProcessEnv("hyakki_thread_id", "thread:stale")),
+        (restore) => Effect.sync(restore),
+      );
+      yield* Effect.acquireRelease(
+        Effect.sync(() => setProcessEnv("hyakki_home", "/stale")),
+        (restore) => Effect.sync(restore),
+      );
+      yield* Effect.acquireRelease(
+        Effect.sync(() => setProcessEnv("hyakki_acp_mcp_authorization", "stale-token")),
+        (restore) => Effect.sync(restore),
+      );
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      let spawnedEnvironment: Record<string, unknown> | undefined;
+      const capturing = ChildProcessSpawner.make((command) => {
+        if (command._tag === "StandardCommand") spawnedEnvironment = command.options.env;
+        return spawner.spawn(command);
+      });
+      for (const trustedPath of [undefined, "/private/session"] as const) {
+        yield* Effect.gen(function* () {
+          const runtime = yield* AcpSessionRuntime.make({
+            ...mockRuntimeOptions,
+            spawn: {
+              ...mockRuntimeOptions.spawn,
+              extendEnv: true,
+              env:
+                trustedPath === undefined
+                  ? { HYAKKI_THREAD_ID: "thread:active", HYAKKI_HOME: "/active" }
+                  : {
+                      HYAKKI_THREAD_ID: "thread:active",
+                      HYAKKI_HOME: "/active",
+                      HYAKKI_PROWL_RUN_CAPABILITY_FILE: trustedPath,
+                    },
+            },
+          });
+          yield* runtime.initialize();
+          expect(spawnedEnvironment?.HYAKKI_THREAD_ID).toBe("thread:active");
+          expect(spawnedEnvironment?.HYAKKI_HOME).toBe("/active");
+          expect(spawnedEnvironment?.hyakki_thread_id).toBeUndefined();
+          expect(spawnedEnvironment?.hyakki_home).toBeUndefined();
+          expect(spawnedEnvironment?.hyakki_acp_mcp_authorization).toBeUndefined();
+          expect(yield* runtime.request("_test/prowl-environment", {})).toEqual(
+            trustedPath === undefined ? {} : { HYAKKI_PROWL_RUN_CAPABILITY_FILE: trustedPath },
+          );
+        }).pipe(
+          Effect.scoped,
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, capturing),
+        );
+      }
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
+
   it.effect("drains large stderr output and keeps auth-sized logging chunks", () =>
     Effect.gen(function* () {
       const lengths: Array<number> = [];
@@ -624,7 +682,7 @@ describe("AcpSessionRuntime", () => {
           spawn: {
             command: mockAgentCommand,
             args: mockAgentArgs,
-            env: { HYAKKI_ACP_MCP_ACP: "1" },
+            env: { HYAKKI_TEST_MCP_ACP: "1" },
           },
           cwd: process.cwd(),
           clientInfo: { name: "hyakki-test", version: "0.0.0" },

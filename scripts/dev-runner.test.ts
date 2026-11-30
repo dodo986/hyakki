@@ -25,10 +25,32 @@ import { vi } from "vite-plus/test";
 import {
   checkPortAvailabilityOnHosts,
   createDevRunnerEnv,
+  devProwlGoTarget,
   findFirstAvailableOffset,
+  hashDevProwlBinary,
   resolveModePortOffsets,
   runDevRunnerWithInput,
 } from "./dev-runner.ts";
+
+it("uses the running platform for Go worker builds", () => {
+  assert.deepEqual(devProwlGoTarget("linux", "x64"), { GOOS: "linux", GOARCH: "amd64" });
+  assert.deepEqual(devProwlGoTarget("darwin", "arm64"), { GOOS: "darwin", GOARCH: "arm64" });
+  assert.deepEqual(devProwlGoTarget("win32", "x64"), { GOOS: "windows", GOARCH: "amd64" });
+});
+
+it.effect("fingerprints identical worker builds consistently and changes with the executable", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: "hyakki-dev-prowl-hash-" });
+    const binary = path.join(directory, "worker");
+    yield* fs.writeFileString(binary, "first build");
+    const first = yield* hashDevProwlBinary(binary);
+    assert.equal(yield* hashDevProwlBinary(binary), first);
+    yield* fs.writeFileString(binary, "changed build");
+    assert.notEqual(yield* hashDevProwlBinary(binary), first);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
 
 const emptyConfigLayer = ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} }));
 const netServiceLayer = Layer.succeed(NetService.NetService, {
@@ -78,8 +100,56 @@ const devServerInput = {
   runArgs: ["--inspect", "secret-token-value"],
 } as const;
 
-it.layer(NodeServices.layer)("dev-runner", (it) => {
+const mockProwlPath = NodePath.join(devServerHome, "mock-prowl");
+NodeFS.writeFileSync(mockProwlPath, "mock engine");
+const devRunnerTestServices = Layer.effect(
+  FileSystem.FileSystem,
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const isProwlBinary = (file: string) => /(?:^|[/\\])hyakki-prowl-engine(?:\.exe)?$/.test(file);
+    return {
+      ...fs,
+      exists: (file) => (isProwlBinary(file) ? Effect.succeed(true) : fs.exists(file)),
+      open: (file, options) => fs.open(isProwlBinary(file) ? mockProwlPath : file, options),
+      stat: (file) => fs.stat(isProwlBinary(file) ? mockProwlPath : file),
+    };
+  }),
+).pipe(Layer.provideMerge(NodeServices.layer));
+
+it.layer(devRunnerTestServices)("dev-runner", (it) => {
   describe("createDevRunnerEnv", () => {
+    it.effect("routes backend dev modes to the rebuilt Prowl worker", () =>
+      Effect.gen(function* () {
+        const input = {
+          baseEnv: { HYAKKI_DEV_PROWL_ENGINE_PATH: "/stale" },
+          serverOffset: 0,
+          webOffset: 0,
+          hyakkiHome: undefined,
+          browser: undefined,
+          autoBootstrapProjectFromCwd: undefined,
+          logWebSocketEvents: undefined,
+          host: undefined,
+          port: undefined,
+          devUrl: undefined,
+        } as const;
+        for (const mode of ["dev", "dev:server", "dev:desktop"] as const) {
+          const env = yield* createDevRunnerEnv({ ...input, mode }).pipe(
+            Effect.provideService(HostProcess.Platform, "linux"),
+          );
+          assert.equal(
+            env.HYAKKI_DEV_PROWL_ENGINE_PATH,
+            NodePath.resolve(import.meta.dirname, "../.hyakki/prowl-engine/hyakki-prowl-engine"),
+          );
+        }
+        const web = yield* createDevRunnerEnv({ ...input, mode: "dev:web" });
+        assert.isUndefined(web.HYAKKI_DEV_PROWL_ENGINE_PATH);
+        const windows = yield* createDevRunnerEnv({ ...input, mode: "dev:server" }).pipe(
+          Effect.provideService(HostProcess.Platform, "win32"),
+        );
+        assert.isTrue(windows.HYAKKI_DEV_PROWL_ENGINE_PATH?.endsWith("hyakki-prowl-engine.exe"));
+      }),
+    );
+
     it.effect("forwards the reusable auth token to web dev and removes it for desktop", () =>
       Effect.gen(function* () {
         const input = {
@@ -440,6 +510,30 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
   });
 
   describe("runDevRunnerWithInput", () => {
+    it.effect("stops startup when the Prowl build fails", () => {
+      const commands: string[] = [];
+      const spawner = Layer.succeed(
+        ChildProcessSpawner.ChildProcessSpawner,
+        ChildProcessSpawner.make((command) => {
+          const name = (command as unknown as { command: string }).command;
+          commands.push(name);
+          return Effect.succeed(mockProcess(name === "go" ? 1 : 0));
+        }),
+      );
+      return Effect.gen(function* () {
+        const error = yield* runDevRunnerWithInput(devServerInput).pipe(
+          Effect.provide([emptyConfigLayer, netServiceLayer, spawner]),
+          Effect.provideService(HostProcess.Platform, "linux"),
+          Effect.flip,
+        );
+        assert.equal(error._tag, "DevRunnerProwlBuildError");
+        assert.include(error.message, "build failed");
+        assert.include(commands, "go");
+        assert.notInclude(commands, "vp");
+        assert.equal(NodeFS.readFileSync(mockProwlPath, "utf8"), "mock engine");
+      });
+    });
+
     it.effect("preserves process spawn context and the exact platform cause", () => {
       const cause = PlatformError.systemError({
         _tag: "NotFound",
@@ -449,7 +543,11 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
       });
       const spawnerLayer = Layer.succeed(
         ChildProcessSpawner.ChildProcessSpawner,
-        ChildProcessSpawner.make(() => Effect.fail(cause)),
+        ChildProcessSpawner.make((command) =>
+          (command as unknown as { command: string }).command === "go"
+            ? Effect.succeed(mockProcess(0))
+            : Effect.fail(cause),
+        ),
       );
 
       return Effect.gen(function* () {
@@ -773,7 +871,11 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
     it.effect("reports non-zero exits without manufacturing a cause", () => {
       const spawnerLayer = Layer.succeed(
         ChildProcessSpawner.ChildProcessSpawner,
-        ChildProcessSpawner.make(() => Effect.succeed(mockProcess(17))),
+        ChildProcessSpawner.make((command) =>
+          Effect.succeed(
+            mockProcess((command as unknown as { command: string }).command === "go" ? 0 : 17),
+          ),
+        ),
       );
 
       return Effect.gen(function* () {

@@ -1,5 +1,5 @@
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
-import type { UsageProviderKind } from "@hyakki/contracts";
+import type { UsageProviderKind, UsageProwlSavingsBucket } from "@hyakki/contracts";
 import { T, useGT, useLocale, useMessages } from "gt-react";
 import { useLayoutEffect, useRef, useState } from "react";
 
@@ -30,6 +30,7 @@ interface UsageProviderChartProps {
   readonly daily: readonly DailyTotals[];
   readonly hours: readonly string[];
   readonly hourly: readonly HourlyTotals[];
+  readonly prowlSavings?: readonly UsageProwlSavingsBucket[];
   readonly metric: UsageChartMetric;
   readonly referenceTime: string | undefined;
   readonly resolution: "day" | "hour";
@@ -175,11 +176,12 @@ const PLACEHOLDER_TICKS = Array.from({ length: TICK_COUNT + 1 }, (_, index) => i
 function chartScale(
   columns: readonly DayColumn[],
   loadingProviders: ReadonlySet<UsageProviderKind>,
+  savingsValues: readonly number[],
 ) {
   // Layered series each start at zero; summing peaks would waste plot height.
   const peak = columns.reduce(
     (max, column) => column.bands.reduce((inner, band) => Math.max(inner, band.value), max),
-    0,
+    Math.max(0, ...savingsValues),
   );
   return peak === 0 && loadingProviders.size > 0
     ? { max: TICK_COUNT, ticks: PLACEHOLDER_TICKS, labeled: false }
@@ -196,9 +198,10 @@ function buildChart(
   metric: UsageChartMetric,
   providers: readonly UsageProviderKind[],
   loadingProviders: ReadonlySet<UsageProviderKind>,
+  savingsValues: readonly number[],
 ) {
   const columns = buildPeriodColumns(periods, byPeriod, metric);
-  const scale = chartScale(columns, loadingProviders);
+  const scale = chartScale(columns, loadingProviders, savingsValues);
   const stepX = periods.length < 2 ? 0 : VIEW_WIDTH / (periods.length - 1);
   const paths = providers.map((provider) => {
     const slot = PROVIDER_ORDER.indexOf(provider);
@@ -219,7 +222,15 @@ function buildChart(
     };
   });
 
-  return { columns, scale, stepX, paths: paths.toSorted((a, b) => b.total - a.total) };
+  const savingsPath = curvePath(
+    smoothCurve(
+      savingsValues.map((value, index) => ({
+        x: index * stepX,
+        y: valueToY(value, scale.max),
+      })),
+    ),
+  );
+  return { columns, scale, stepX, savingsPath, paths: paths.toSorted((a, b) => b.total - a.total) };
 }
 
 function UsageChartTooltip({
@@ -229,6 +240,7 @@ function UsageChartTooltip({
   providers,
   loadingProviders,
   format,
+  savings,
 }: {
   readonly tooltipRef: React.Ref<HTMLDivElement>;
   readonly label: string;
@@ -236,6 +248,7 @@ function UsageChartTooltip({
   readonly providers: readonly UsageProviderKind[];
   readonly loadingProviders: ReadonlySet<UsageProviderKind>;
   readonly format: (value: number) => string;
+  readonly savings: number | undefined;
 }) {
   const partial = providers.some((provider) => loadingProviders.has(provider));
   return (
@@ -279,6 +292,14 @@ function UsageChartTooltip({
           {format(column?.total ?? 0)}
         </span>
       </div>
+      {savings === undefined ? null : (
+        <div className="mt-1 flex items-center justify-between gap-3">
+          <span className="text-muted-foreground">
+            <T>Estimated Prowl savings</T>
+          </span>
+          <span className="tabular-nums">{format(savings)}</span>
+        </div>
+      )}
     </div>
   );
 }
@@ -291,6 +312,7 @@ function UsageChartPlot({
   loadingProviders,
   format,
   formatTooltipPeriod,
+  savingsValues,
   children,
 }: {
   readonly periods: readonly string[];
@@ -300,6 +322,7 @@ function UsageChartPlot({
   readonly loadingProviders: ReadonlySet<UsageProviderKind>;
   readonly format: (value: number) => string;
   readonly formatTooltipPeriod: (period: string) => string;
+  readonly savingsValues: readonly number[] | undefined;
   readonly children: React.ReactNode;
 }) {
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
@@ -399,6 +422,7 @@ function UsageChartPlot({
           providers={providers}
           loadingProviders={loadingProviders}
           format={format}
+          savings={savingsValues?.[hoverIndex]}
         />
       )}
     </div>
@@ -412,6 +436,7 @@ export function UsageProviderChart({
   daily,
   hours,
   hourly,
+  prowlSavings = [],
   metric,
   referenceTime,
   resolution,
@@ -426,12 +451,21 @@ export function UsageProviderChart({
   const byPeriod = new Map(
     totals.map((entry) => ["hourStart" in entry ? entry.hourStart : entry.day, entry]),
   );
-  const { columns, scale, paths, stepX } = buildChart(
+  const savings =
+    metric === "tokens" && prowlSavings.length > 0
+      ? new Map(
+          prowlSavings.map((bucket) => [bucket.hourStart ?? bucket.day, bucket.estimatedTokens]),
+        )
+      : undefined;
+  const savingsValues =
+    savings === undefined ? undefined : periods.map((period) => savings.get(period) ?? 0);
+  const { columns, scale, paths, stepX, savingsPath } = buildChart(
     periods,
     byPeriod,
     metric,
     providers,
     loadingProviders,
+    savingsValues ?? [],
   );
 
   const toY = (value: number) => valueToY(value, scale.max);
@@ -472,6 +506,7 @@ export function UsageProviderChart({
           loadingProviders={loadingProviders}
           format={format}
           formatTooltipPeriod={formatTooltipPeriod}
+          savingsValues={savingsValues}
         >
           {scale.ticks.map((tick) => {
             const y = toY(tick);
@@ -510,8 +545,31 @@ export function UsageProviderChart({
               vectorEffect="non-scaling-stroke"
             />
           ))}
+          {savingsValues === undefined ? null : (
+            <path
+              d={savingsPath}
+              fill="none"
+              stroke="currentColor"
+              className="text-warning"
+              strokeWidth={2}
+              strokeDasharray="5 4"
+              vectorEffect="non-scaling-stroke"
+            />
+          )}
         </UsageChartPlot>
       </div>
+
+      {savingsValues === undefined ? null : (
+        <div className="pl-16 text-xs text-muted-foreground">
+          <p>
+            <span className="mr-1.5 inline-block w-4 border-t-2 border-dashed border-warning align-middle" />
+            <T>Estimated Prowl savings</T>
+          </p>
+          <p>
+            <T>Estimated by comparing returned results with the full files they cite.</T>
+          </p>
+        </div>
+      )}
 
       <div
         aria-hidden
@@ -556,6 +614,11 @@ export function UsageProviderChart({
                   <T>Total</T>
                 </th>
               ) : null}
+              {savingsValues === undefined ? null : (
+                <th scope="col">
+                  <T>Estimated Prowl savings</T>
+                </th>
+              )}
             </tr>
           </thead>
           <tbody>
@@ -570,6 +633,9 @@ export function UsageProviderChart({
                     </td>
                   ))}
                   {providers.length > 1 ? <td>{format(column?.total ?? 0)}</td> : null}
+                  {savingsValues === undefined ? null : (
+                    <td>{format(savingsValues[index] ?? 0)}</td>
+                  )}
                 </tr>
               );
             })}

@@ -3473,6 +3473,45 @@ it.effect("SQL list older settled threads below a cursor", () =>
     const next = yield* list({ settledAt: DateTime.formatIso(at(4)), threadId: id("b") }, 10);
     assert.deepEqual(next.threadIds, [id("c"), id("d"), id("snoozed")]);
     assert.deepEqual(yield* list(before, 25, []), { threadIds: [], counts: [] });
+    const filter = { mode: "include" as const, threadIds: [id("b"), id("d")] };
+    assert.deepEqual(
+      (yield* store.listOlderSettledThreads({ before, limit: 10, threadFilter: filter })).threadIds,
+      [id("b"), id("d")],
+    );
+    assert.sameDeepMembers(
+      [
+        ...(yield* store.listOlderSettledThreads({ before, limit: 0, threadFilter: filter }))
+          .counts,
+      ],
+      [
+        { projectId: ProjectId.make("project:a"), count: 1 },
+        { projectId: ProjectId.make("project:b"), count: 1 },
+      ],
+    );
+    assert.deepEqual(
+      (yield* store.listOlderSettledThreads({
+        before,
+        limit: 10,
+        threadFilter: { ...filter, mode: "exclude" },
+      })).threadIds,
+      [id("a"), id("c"), id("snoozed")],
+    );
+    assert.deepEqual(
+      (yield* store.listOlderSettledThreads({
+        before,
+        limit: 10,
+        threadFilter: { mode: "include", threadIds: [] },
+      })).threadIds,
+      [],
+    );
+    assert.deepEqual(
+      (yield* store.listOlderSettledThreads({
+        before,
+        limit: 10,
+        threadFilter: { mode: "exclude", threadIds: [] },
+      })).threadIds,
+      [id("a"), id("b"), id("c"), id("d"), id("snoozed")],
+    );
     yield* assertShellIndexCoversShells();
     const scoped = yield* list(before, 0, [ProjectId.make("project:b")]);
     assert.deepEqual(scoped, {

@@ -9,6 +9,7 @@
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeReadline from "node:readline";
+import * as NodeChildProcess from "node:child_process";
 
 interface LogicalFrame {
   readonly kind: "notification" | "request" | "response";
@@ -44,6 +45,16 @@ const FIXTURES = "../src/orchestration-v2/testkit/fixtures";
 // Use acpRegistry transcripts: vendor transcripts carry state in frames this agent drops.
 export const SCENARIOS = [
   { id: "showcase", name: "Showcase", file: "./dev-replay/showcase_transcript.ndjson" },
+  {
+    id: "yokai-tables",
+    name: "Yokai tables fixture",
+    file: `${FIXTURES}/todo_list/registry_transcript.ndjson`,
+  },
+  {
+    id: "yokai-computer",
+    name: "Yokai computer fixture",
+    file: `${FIXTURES}/todo_list/registry_transcript.ndjson`,
+  },
   {
     id: "todo-list",
     name: "Plan and reads",
@@ -194,13 +205,59 @@ function runAgent(): void {
 
   const sessions = new Map<
     string,
-    { cwd: string; model: string; promptCount: number; cancel: (() => void) | undefined }
+    {
+      cwd: string;
+      model: string;
+      promptCount: number;
+      cancel: (() => void) | undefined;
+      mcp:
+        | { command: string; args: string[]; env: Array<{ name: string; value: string }> }
+        | undefined;
+    }
   >();
   const pendingAgentRequests = new Map<string, (result: unknown) => void>();
   let nextAgentRequestId = 1;
 
   const send = (message: JsonRpcMessage) =>
     process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
+  const callMcp = (
+    server: NonNullable<ReturnType<typeof sessions.get>>["mcp"],
+    tool: string,
+    input: Record<string, unknown>,
+    signal: AbortSignal,
+  ) =>
+    new Promise<void>((resolve, reject) => {
+      if (!server || server.args.at(-1) !== "acp-mcp-bridge")
+        return reject(new Error("Yokai fixture needs a Hyakki MCP connection."));
+      const env = {
+        ...process.env,
+        ...Object.fromEntries(server.env.map(({ name, value }) => [name, value])),
+      };
+      const child = NodeChildProcess.spawn(
+        server.command,
+        [...server.args.slice(0, -1), "acp-mcp-call", tool, "-"],
+        { env, stdio: ["pipe", "pipe", "ignore"], signal },
+      );
+      child.stdin.on("error", () => {});
+      let output = "";
+      child.stdout.setEncoding("utf8");
+      child.stdout.on("data", (chunk: string) => {
+        output += chunk;
+      });
+      child.once("error", reject);
+      child.once("close", (code) => {
+        if (code !== 0)
+          return reject(new Error(`Yokai fixture could not call ${tool} (exit ${code}).`));
+        try {
+          if ((JSON.parse(output) as { isError?: boolean }).isError)
+            return reject(new Error("Yokai MCP tool rejected the fixture."));
+        } catch {
+          return reject(new Error("Yokai fixture received an invalid tool response."));
+        }
+        resolve();
+      });
+      child.stdin.end(JSON.stringify(input));
+    });
   // Resolves when `promise` settles or the turn is cancelled, whichever comes first.
   const untilAbort = (promise: Promise<unknown>, signal: AbortSignal) =>
     new Promise<void>((resolve) => {
@@ -299,7 +356,23 @@ function runAgent(): void {
         const sessionId =
           message.method === "session/load" ? String(params.sessionId) : NodeCrypto.randomUUID();
         const cwd = typeof params.cwd === "string" ? params.cwd : process.cwd();
-        sessions.set(sessionId, { cwd, model: SCENARIOS[0].id, promptCount: 0, cancel: undefined });
+        const servers = Array.isArray(params.mcpServers) ? params.mcpServers : [];
+        const mcp = servers.find(
+          (server) =>
+            server &&
+            typeof server === "object" &&
+            server.name === "hyakki" &&
+            typeof server.command === "string" &&
+            Array.isArray(server.args) &&
+            Array.isArray(server.env),
+        ) as NonNullable<ReturnType<typeof sessions.get>>["mcp"];
+        sessions.set(sessionId, {
+          cwd,
+          model: SCENARIOS[0].id,
+          promptCount: 0,
+          cancel: undefined,
+          mcp,
+        });
         return {
           ...(message.method === "session/new" ? { sessionId } : {}),
           models: {
@@ -335,7 +408,84 @@ function runAgent(): void {
         session.cancel = () => controller.abort();
         let ended: "cancelled" | undefined;
         try {
-          if (turn !== undefined) ended = await playTurn(sessionId, turn, controller.signal);
+          const prompt = JSON.stringify(params.prompt);
+          if (
+            session.model === "yokai-tables" &&
+            (prompt.includes("CHECK_TRUE") || prompt.includes("CHECK_FALSE"))
+          ) {
+            await callMcp(
+              session.mcp,
+              "hyakki_submit_output",
+              { json: prompt.includes("CHECK_TRUE") ? "true" : "false" },
+              controller.signal,
+            );
+            send({
+              method: "session/update",
+              params: {
+                sessionId,
+                update: {
+                  sessionUpdate: "agent_message_chunk",
+                  content: { type: "text", text: "Decision fixture completed." },
+                },
+              },
+            });
+          } else if (session.model === "yokai-computer") {
+            await callMcp(session.mcp, "yokai_computer_open", {}, controller.signal);
+            try {
+              await callMcp(session.mcp, "yokai_computer_open_browser", {}, controller.signal);
+              await callMcp(session.mcp, "yokai_computer_screenshot", {}, controller.signal);
+              await callMcp(
+                session.mcp,
+                "yokai_computer_action",
+                { action: { kind: "key", key: "Escape" } },
+                controller.signal,
+              );
+            } finally {
+              await callMcp(session.mcp, "yokai_computer_close", {}, new AbortController().signal);
+            }
+            send({
+              method: "session/update",
+              params: {
+                sessionId,
+                update: {
+                  sessionUpdate: "agent_message_chunk",
+                  content: {
+                    type: "text",
+                    text: "Opened, inspected, and closed the Yokai computer and browser.",
+                  },
+                },
+              },
+            });
+          } else if (session.model === "yokai-tables") {
+            await callMcp(
+              session.mcp,
+              "yokai_write_table",
+              {
+                sql: "CREATE TABLE IF NOT EXISTS yokai_review_fixture (id TEXT PRIMARY KEY, task TEXT)",
+                parameters: [],
+              },
+              controller.signal,
+            );
+            await callMcp(
+              session.mcp,
+              "yokai_write_table",
+              {
+                sql: "INSERT OR REPLACE INTO yokai_review_fixture VALUES ('one', 'Review the project')",
+                parameters: [],
+              },
+              controller.signal,
+            );
+            send({
+              method: "session/update",
+              params: {
+                sessionId,
+                update: {
+                  sessionUpdate: "agent_message_chunk",
+                  content: { type: "text", text: "Created the Yokai table fixture." },
+                },
+              },
+            });
+          } else if (turn !== undefined) ended = await playTurn(sessionId, turn, controller.signal);
         } finally {
           session.cancel = undefined;
         }

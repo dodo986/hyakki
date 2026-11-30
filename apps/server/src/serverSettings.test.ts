@@ -15,6 +15,7 @@ import {
   SecretProviderId,
   ServerSettings,
   ServerSettingsPatch,
+  ThreadId,
   UsageLimitSourceConfig,
   UsageLimitSourceId,
   type SettingsSecretValue,
@@ -150,6 +151,110 @@ function strictSecretReferencePaths(
 }
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings", (it) => {
+  it.effect.each([
+    { content: '{"yokais":[]}', expected: 0 },
+    { content: '{"yokais":', expected: 1 },
+    { content: null, expected: 1 },
+  ])(
+    "reconciles orphaned Yokai memories on startup only with valid settings ($content)",
+    ({ content, expected }) =>
+      Effect.gen(function* () {
+        const service = yield* ServerSettingsModule.ServerSettingsService;
+        const sql = yield* SqlClient.SqlClient;
+        const config = yield* ServerConfig.ServerConfig;
+        const fs = yield* FileSystem.FileSystem;
+        yield* sql`INSERT INTO yokai_memories (yokai_id, id, content, created_at, updated_at) VALUES ('removed', 'one', 'private', '2026-01-01', '2026-01-01')`;
+        if (content !== null) yield* fs.writeFileString(config.settingsPath, content);
+        yield* service.start;
+        const rows = yield* sql`SELECT id FROM yokai_memories`;
+        assert.lengthOf(rows, expected);
+      }).pipe(Effect.provide(layerServerSettings())),
+  );
+  it.effect("removes only the deleted Yokai's memories and does not resurrect them", () =>
+    Effect.gen(function* () {
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const sql = yield* SqlClient.SqlClient;
+      const profile = {
+        id: "kappa",
+        name: "Kappa",
+        role: "",
+        description: "",
+        instructions: "",
+        projectId: ProjectId.make("project"),
+        threadId: null,
+        modelSelection: null,
+      };
+      yield* service.updateSettings({ upsertYokai: profile });
+      yield* service.updateSettings({ upsertYokai: { ...profile, id: "tengu", name: "Tengu" } });
+      yield* sql`INSERT INTO yokai_memories (yokai_id, id, content, created_at, updated_at) VALUES ('kappa', 'one', 'private', '2026-01-01', '2026-01-01'), ('tengu', 'one', 'keep', '2026-01-01', '2026-01-01')`;
+      yield* service.updateSettings({ removeYokai: "kappa" });
+      yield* service.updateSettings({ upsertYokai: profile });
+      const rows = yield* sql<{
+        readonly yokaiId: string;
+        readonly content: string;
+      }>`SELECT yokai_id AS "yokaiId", content FROM yokai_memories`;
+      assert.deepEqual(rows, [{ yokaiId: "tengu", content: "keep" }]);
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+  it.effect("persists and broadcasts Yokai profiles and their conversation", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const service = yield* ServerSettingsModule.ServerSettingsService;
+        const config = yield* ServerConfig.ServerConfig;
+        const fs = yield* FileSystem.FileSystem;
+        const changes = yield* service.subscribeChanges;
+        const profile = {
+          id: "kappa",
+          name: "Kappa",
+          role: "Research",
+          instructions: "Find sources",
+          description: "",
+          projectId: ProjectId.make("project"),
+          threadId: null,
+          modelSelection: null,
+        };
+        yield* service.updateSettings({ upsertYokai: profile });
+        const first = yield* changes.pipe(Stream.runHead, Effect.timeout("1 second"));
+        assert.equal(Option.getOrUndefined(first)?.yokais[0]?.name, "Kappa");
+        yield* service.updateSettings({
+          bindYokaiConversation: { id: profile.id, threadId: ThreadId.make("conversation") },
+        });
+        const persisted = yield* fs
+          .readFileString(config.settingsPath)
+          .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(ServerSettings))));
+        assert.equal(persisted.yokais[0]?.threadId, "conversation");
+      }),
+    ).pipe(Effect.provide(layerServerSettings())),
+  );
+  it.effect("preserves concurrent edits to different Yokai settings", () =>
+    Effect.gen(function* () {
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      yield* service.updateSettings({
+        upsertYokai: {
+          id: "kappa",
+          name: "Kappa",
+          role: "",
+          instructions: "",
+          description: "",
+          projectId: ProjectId.make("project"),
+          threadId: null,
+          modelSelection: null,
+        },
+      });
+      const first = yield* decodeServerSettingsPatch({
+        editYokai: { id: "kappa", systemPrompt: "Use evidence." },
+      });
+      const second = yield* decodeServerSettingsPatch({
+        editYokai: { id: "kappa", role: "Researcher" },
+      });
+      yield* Effect.all([service.updateSettings(first), service.updateSettings(second)], {
+        concurrency: "unbounded",
+      });
+      const settings = yield* service.getSettings;
+      assert.equal(settings.yokais[0]?.systemPrompt, "Use evidence.");
+      assert.equal(settings.yokais[0]?.role, "Researcher");
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
   it.effect("serializes concurrent model preference edits without cancelling duplicate adds", () =>
     Effect.gen(function* () {
       const service = yield* ServerSettingsModule.ServerSettingsService;

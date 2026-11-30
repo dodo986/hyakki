@@ -230,6 +230,7 @@ describe("command permissions", () => {
     ORCHESTRATION_V2_WS_METHODS.stopWorkflow,
     WS_METHODS.workflowsAnswer,
     WS_METHODS.workflowsResume,
+    WS_METHODS.workflowsStart,
     WS_METHODS.workflowsCancel,
   ])("uses the target grant for both availability and execution of %s", (method) =>
     Effect.gen(function* () {

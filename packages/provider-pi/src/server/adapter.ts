@@ -79,7 +79,12 @@ import {
   materializePiHyakkiMcpExtension,
   resolvePiLaunchArgs,
 } from "./mcpInjection.ts";
-import { PI_FILE_CHANGE_TOOLS, PI_HYAKKI_SERVICE_TIER_COMMAND } from "./mcpExtensionSource.ts";
+import {
+  PI_FILE_CHANGE_TOOLS,
+  PI_HYAKKI_SERVICE_TIER_COMMAND,
+  PI_HYAKKI_PROWL_RUN_COMMAND,
+  PI_HYAKKI_YOKAI_INSTRUCTIONS_COMMAND,
+} from "./mcpExtensionSource.ts";
 import { PI_STANDARD_SERVICE_TIER } from "./modelCapabilities.ts";
 
 export const PI_PROVIDER = ProviderDriverKind.make("pi");
@@ -545,7 +550,11 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           const launch = buildPiRpcLaunch({
             launchArgs: resolvedLaunchArgs.args,
             // PortScanner.AGENT_THREAD_ENV, as a literal because this package cannot reach apps/server.
-            environment: { ...options.environment, HYAKKI_THREAD_ID: input.threadId },
+            environment: {
+              ...options.environment,
+              HYAKKI_HOME: host.paths.baseDir,
+              HYAKKI_THREAD_ID: input.threadId,
+            },
             mcpSession,
             extensionPath,
             sessionPath,
@@ -645,6 +654,22 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
       // Pi can settle immediately after dialog response; serialize so terminal cannot overtake request resolution.
       const sessionEventPermit = yield* Semaphore.make(1);
       let threadState: PiThreadState | null = null;
+      const prowlCapabilities = new Map<
+        ProviderAdapter.ProviderAdapterV2TurnInput,
+        { readonly path: string; readonly revoke: Effect.Effect<void> }
+      >();
+      const revokeProwlCapability = (turnInput: ProviderAdapter.ProviderAdapterV2TurnInput) =>
+        Effect.suspend(() => {
+          const capability = prowlCapabilities.get(turnInput);
+          prowlCapabilities.delete(turnInput);
+          return capability === undefined ? Effect.void : capability.revoke;
+        });
+      yield* Scope.addFinalizer(
+        scope,
+        Effect.suspend(() =>
+          Effect.forEach([...prowlCapabilities.keys()], revokeProwlCapability, { discard: true }),
+        ),
+      );
       let registrationAttempted = initialSessionPath !== undefined;
       let registrationInProgress = false;
       let lastNativeThreadId: string | null = initialSessionPath ?? null;
@@ -694,6 +719,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
       // Pi reloads extensions (resetting the tier) on paths the adapter cannot see, so a chosen tier
       // is resent every turn; Standard sends a clear only when an earlier tier may still be set.
       let serviceTierMayBeSet = false;
+      let yokaiInstructionsApplied = "";
       let appliedSessionName: string | null = null;
       const outOfTurnExtensionErrors: Array<PiRpcRecord> = [];
       let lastKnownLeaf: string | null = null;
@@ -2102,6 +2128,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         const turn = state.activeTurn;
         if (turn === null) return;
         state.activeTurn = null;
+        yield* revokeProwlCapability(turn.turnInput);
         const interrupted = turn.interrupted || turn.nativeAborted;
         const completedAt = yield* DateTime.now;
         yield* completeOpenStreamItems(turn);
@@ -2422,7 +2449,8 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             if (recordString(message, "role") !== "assistant") return;
             yield* completeOpenStreamItems(turn);
             const reportedProvider = recordString(message, "provider");
-            const reportedModelId = recordString(message, "model");
+            const reportedModelId =
+              recordString(message, "responseModel") || recordString(message, "model");
             if (reportedProvider && reportedModelId) {
               turn.reportedModel = `${reportedProvider}/${reportedModelId}`;
             }
@@ -3525,11 +3553,66 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             if (!isLiveSessionOf(state, turnInput.providerThread.nativeThreadRef?.nativeId)) {
               return yield* protocolError("Pi turn requested for a different native session");
             }
+            if (host.issueProwlRunCapability !== undefined) {
+              const catalog = yield* request({ type: "get_commands" }).pipe(
+                Effect.orElseSucceed(() => undefined),
+              );
+              const commands = recordField(catalog, "commands");
+              const available =
+                Array.isArray(commands) &&
+                commands.some(
+                  (command) =>
+                    recordString(command, "name") === PI_HYAKKI_PROWL_RUN_COMMAND &&
+                    recordString(command, "source") === "extension",
+                );
+              if (available) {
+                const issueCapability = host.issueProwlRunCapability;
+                const prowlCapability = yield* Effect.gen(function* () {
+                  const capability = yield* issueCapability({
+                    threadId: turnInput.threadId,
+                    runId: turnInput.runId,
+                    attemptId: turnInput.attemptId,
+                    providerInstanceId: options.instanceId,
+                    providerKind: "pi",
+                  });
+                  if (capability !== undefined) prowlCapabilities.set(turnInput, capability);
+                  return capability;
+                }).pipe(Effect.uninterruptible);
+                if (prowlCapability !== undefined) {
+                  const path = Buffer.from(prowlCapability.path, "utf8").toString("base64");
+                  const accepted = yield* request({
+                    type: "prompt",
+                    message: `/${PI_HYAKKI_PROWL_RUN_COMMAND} ${path}`,
+                  }).pipe(
+                    Effect.map((result) => recordString(result, "disposition") === "handled"),
+                    Effect.orElseSucceed(() => false),
+                  );
+                  if (!accepted) {
+                    yield* revokeProwlCapability(turnInput);
+                  }
+                }
+              }
+            }
             // Fork adoption uses the orchestrator-allocated row; preserve that identity in later updates.
             const continuation =
               turnInput.message.createdBy === "agent" &&
               turnInput.message.creationSource === "provider";
             if (!continuation) yield* applySelection(turnInput.modelSelection);
+            const yokaiInstructions = turnInput.yokaiInstructions ?? "";
+            if (!continuation && yokaiInstructions !== yokaiInstructionsApplied) {
+              const encoded = Buffer.from(yokaiInstructions, "utf8").toString("base64");
+              const result = yield* request({
+                type: "prompt",
+                message: `/${PI_HYAKKI_YOKAI_INSTRUCTIONS_COMMAND} ${encoded}`.trimEnd(),
+              });
+              const disposition = recordString(result, "disposition");
+              if (disposition !== undefined && disposition !== "handled") {
+                return yield* protocolError(
+                  "Hyakki's Pi extension did not apply the Yokai instructions",
+                );
+              }
+              yokaiInstructionsApplied = yokaiInstructions;
+            }
             if (turnInput.appThread.title !== appliedSessionName) {
               yield* request({
                 type: "set_session_name",
@@ -3550,6 +3633,10 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               !continuation && compactCommand === null
                 ? yield* resolvePromptPayload(turnInput.message.text, turnInput.message.attachments)
                 : null;
+            const memory = ProviderAdapter.yokaiMemoryContext(
+              turnInput.appContext,
+              turnInput.message.text,
+            );
             const startedAt = yield* DateTime.now;
             const syntheticNativeTurnId = `${state.providerThread.id}:attempt:${turnInput.attemptId}`;
             const providerTurn: OrchestrationV2ProviderTurn = {
@@ -3637,7 +3724,8 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                     kind: "turn_start",
                     record: {
                       type: "prompt",
-                      message: payload.message,
+                      message:
+                        memory === undefined ? payload.message : `${memory}\n\n${payload.message}`,
                       streamingBehavior: "steer",
                       ...(payload.images.length === 0 ? {} : { images: payload.images }),
                     },
@@ -3689,6 +3777,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           },
           (effect, turnInput) =>
             effect.pipe(
+              Effect.onError(() => revokeProwlCapability(turnInput)),
               Effect.mapError(
                 (cause) =>
                   new ProviderAdapter.ProviderAdapterTurnStartError({

@@ -89,6 +89,15 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function replayValueMatches(expected: unknown, actual: unknown): boolean {
   if (expected === MUSE_REPLAY_ANY) return true;
+  if (typeof expected === "string" && typeof actual === "string") {
+    return (
+      expected ===
+      actual.replace(
+        /For each hyakki code command, pass --thread with "[^"\n]*" and --base-dir with "[^"\n]*"\. Quote these values for your shell\.\n\n/u,
+        "",
+      )
+    );
+  }
   if (Array.isArray(expected)) {
     return (
       Array.isArray(actual) &&

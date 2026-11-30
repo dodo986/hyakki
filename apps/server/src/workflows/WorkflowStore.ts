@@ -406,6 +406,10 @@ export class WorkflowStore extends Context.Service<
     readonly runs: (
       status: WorkflowRunStatus | undefined,
     ) => Effect.Effect<ReadonlyArray<RunSummaryRow>>;
+    readonly runsForThread: (
+      threadId: string,
+      environmentId: string | null,
+    ) => Effect.Effect<ReadonlyArray<RunSummaryRow>>;
     /** Runs by what they are a run of and what they were started as, newest first. */
     readonly runsWhere: (filter: {
       readonly workflow?: string | undefined;
@@ -427,6 +431,7 @@ export class WorkflowStore extends Context.Service<
     readonly triggersKeep: (triggerIds: ReadonlyArray<string>) => Effect.Effect<void>;
     /** The hook's token: the one kept for it, or `fresh` from now on. */
     readonly hookToken: (hookId: string, fresh: string) => Effect.Effect<string>;
+    readonly rotateHookToken: (hookId: string, token: string) => Effect.Effect<void>;
     readonly steps: (runId: string) => Effect.Effect<ReadonlyArray<StepRow>>;
     /** Whether the run's step of that name waits for a place in a pool. */
     readonly queuesForPlace: (runId: string, name: string) => Effect.Effect<boolean>;
@@ -1412,6 +1417,16 @@ export const make = Effect.gen(function* () {
       `.pipe(Effect.orDie);
       return rows[0];
     }),
+    runsForThread: Effect.fn("WorkflowStore.runsForThread")(function* (threadId, environmentId) {
+      return yield* sql<RunSummaryRow>`
+        SELECT ${summaryColumns} FROM workflow_runs r
+        WHERE r.run_id IN (
+          SELECT s.run_id FROM workflow_steps s
+          WHERE s.thread_id = ${threadId} AND s.environment_id IS ${environmentId}
+        )
+        ORDER BY r.started_at DESC, r.rowid DESC LIMIT 500
+      `.pipe(Effect.orDie);
+    }),
     runsWhere: Effect.fn("WorkflowStore.runsWhere")(function* (filter) {
       const prefix = filter.keyPrefix ?? null;
       // Only the filters given, so SQLite can use an index for them.
@@ -1519,6 +1534,9 @@ export const make = Effect.gen(function* () {
         SELECT token FROM workflow_hooks WHERE hook_id = ${hookId}
       `;
       return rows[0]?.token ?? fresh;
+    }, Effect.orDie),
+    rotateHookToken: Effect.fnUntraced(function* (hookId, token) {
+      yield* sql`UPDATE workflow_hooks SET token = ${token} WHERE hook_id = ${hookId}`;
     }, Effect.orDie),
     queuesForPlace: Effect.fn("WorkflowStore.queuesForPlace")(function* (runId, name) {
       const rows = yield* sql`

@@ -1,6 +1,9 @@
 import { m } from "../i18n/messages";
 import { thrownErrorMessage } from "@hyakki/client-runtime/errors";
-import { useGT, useMessages } from "gt-react";
+import { uniqueYokaiForThread } from "./yokai/yokaiIdentity";
+import { YokaiConversationIntro } from "./yokai/YokaiConversationIntro";
+import { useYokaiSettingsPanel } from "./yokai/YokaiSettingsPanel";
+import { T, useGT, useMessages } from "gt-react";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
 import {
   draftRuntimeModeLimitsInstance,
@@ -541,6 +544,8 @@ export default function ChatView(props: ChatViewProps) {
         : null,
   );
   const serverThreadShell = useQuietThreadShell(routeThreadRef);
+  const yokaiProfiles = useAtomValue(serverEnvironment.settingsValueAtom(environmentId))?.yokais;
+  const yokai = routeKind === "server" ? uniqueYokaiForThread(yokaiProfiles, threadId) : undefined;
   const routeThreadDetailRef = resolveThreadDetailRef(routeThreadRef, {
     shellExists: serverThreadShell !== null,
     waitForShell: draftThread !== null,
@@ -1186,7 +1191,8 @@ export default function ChatView(props: ChatViewProps) {
   );
   const canReuseTerminal = activeThreadKnownSessionsRaw !== null;
   const previewPanelOpen = activeRightPanelKind === "preview" && browserAvailable;
-  const rightPanelOpen = rightPanelState.isOpen;
+  const yokaiSettingsOpen = useYokaiSettingsPanel((state) => state.selection !== null);
+  const rightPanelOpen = rightPanelState.isOpen && !yokaiSettingsOpen;
   const { active: panelAnimationsActive, durationMs: panelAnimationDurationMs } =
     usePanelAnimationSettings();
   const rightPanelPresenceValue = {
@@ -3658,6 +3664,8 @@ export default function ChatView(props: ChatViewProps) {
             >
               <WorkspaceMutationIdContext value={workspaceMutationId}>
                 <ThreadTimeline
+                  yokaiName={yokai?.name ?? null}
+                  yokaiColor={yokai?.chatColor ?? null}
                   pendingApprovals={pendingApprovals}
                   heldApprovalRequestIds={heldApprovalRequestIds}
                   respondingRequestIds={respondingRequestIds}
@@ -3759,6 +3767,19 @@ export default function ChatView(props: ChatViewProps) {
                   onViewportAttach={attachTimelineViewport}
                   onFooterGrow={onTimelineFooterGrowStable}
                   hideEmptyPlaceholder={isDraftHeroState || threadDetailLoading}
+                  emptyState={
+                    isServerThread ? (
+                      <YokaiConversationIntro
+                        environmentId={activeThread.environmentId}
+                        threadId={activeThread.id}
+                        fallback={
+                          <p className="text-sm text-muted-foreground">
+                            <T>Send a message to start the conversation.</T>
+                          </p>
+                        }
+                      />
+                    ) : undefined
+                  }
                   emptyPlaceholderInset={composerReservedHeight}
                   topFadeEnabled={!hasTimelineTopBanner}
                   {...(threadHistoryControls === undefined

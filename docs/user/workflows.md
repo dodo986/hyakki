@@ -13,7 +13,7 @@ Workflows are enabled by default on Hyakki servers. Use **Settings → Labs → 
 Place `.ts` files in `~/.hyakki/workflows/` (or the path in `HYAKKI_WORKFLOWS`). The server watches the folder and hot-reloads valid edits.
 
 - **With an agent (recommended)**: Copy the [`hyakki-workflows` skill](https://github.com/Ryoku-dev/hyakki/blob/main/skills/hyakki-workflows/SKILL.md) into your agent's skills folder (e.g. `~/.claude/skills/` or `~/.agents/skills/`) and describe what you want.
-- **Directly**: Edit files in `~/.hyakki/workflows/` or use **Definitions** on the Workflows page (**Open workflows** in the command palette; saving/deleting in the app requires terminal access).
+- **Directly**: Edit files in `~/.hyakki/workflows/` or use **Definitions** on the Workflows page (**Workflows** in the navigation rail, or **Open workflows** in the command palette; saving/deleting in the app requires terminal access).
 
 Example (`~/.hyakki/workflows/release.ts`):
 
@@ -82,7 +82,7 @@ hyakki workflow store set <key> '<json>'
 
 ## Follow runs, agent threads, and failures
 
-Open **Open workflows** from the command palette (web/desktop) to filter **Needs you**, **Running**, or **All**, inspect agent threads, answer questions, resume, or cancel runs.
+Open **Workflows** from the navigation rail or the command palette (web/desktop) to filter **Needs you**, **Running**, or **All**, inspect agent threads, answer questions, resume, or cancel runs.
 
 - **Agent steps**: Each `agent` step runs in a regular thread (hidden from sidebar lists) that you can open live from the run. Supports custom `workspace`, `runtimeMode`, `interactionMode`, `title`, typed `returns`, and [linked environments](./remote-access.md#link-another-environment).
 - **Retries & pausing**: Failed code steps auto-retry after 5, 20, and 80 minutes (or immediately on **Resume**). Failed or timed-out agent steps pause for manual resume (offline-start failures auto-retry). Cancelling stops active agent turns and child runs permanently.

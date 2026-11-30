@@ -26,6 +26,7 @@ import {
   createStageWorkspaceConfig,
   resolveFffNativeDependencies,
   STAGE_INSTALL_ARGS,
+  stageProwlEngine,
 } from "./build-desktop-artifact.ts";
 import { assertLinuxArm64PageCompatibility } from "./lib/linux-arm64-sea.ts";
 import { selectCliRuntimeExternalDependencies } from "./lib/cli-external-packages.ts";
@@ -33,6 +34,7 @@ import { stageRepositoryNotices } from "./lib/repository-notices.ts";
 import { signWithJsign } from "./lib/windows-jsign.ts";
 import { windowsSystemTar } from "./lib/windows-tar.ts";
 import { resolveCatalogDependencies } from "./lib/resolve-catalog.ts";
+import { scanGlibcNeeds } from "./linux-glibc.ts";
 
 const BuildPlatform = Schema.Literals(["mac", "linux", "win"]);
 const BuildArch = Schema.Literals(["arm64", "x64"]);
@@ -90,6 +92,22 @@ export class CliArchiveInputMissingError extends Schema.TaggedError<CliArchiveIn
     return `Missing ${this.inputPath}. ${this.hint}`;
   }
 }
+
+export class CliArchiveGlibcError extends Schema.TaggedError<CliArchiveGlibcError>()(
+  "CliArchiveGlibcError",
+  { cause: Schema.Defect() },
+) {
+  override get message(): string {
+    return `Linux archive glibc validation failed: ${String(this.cause)}`;
+  }
+}
+
+export const checkCliLinuxGlibc = Effect.fn("checkCliLinuxGlibc")((contentDir: string) =>
+  Effect.tryPromise({
+    try: () => scanGlibcNeeds(contentDir),
+    catch: (cause) => new CliArchiveGlibcError({ cause }),
+  }),
+);
 
 export function cliArchivePlatformKey(platform: BuildPlatform, arch: BuildArch): string {
   const nodePlatform = platform === "mac" ? "darwin" : platform === "win" ? "win32" : "linux";
@@ -259,6 +277,22 @@ const stageWebClient = Effect.fn("stageWebClient")(function* (source: string, ta
   );
   for (const entry of maps) {
     yield* fs.remove(path.join(target, entry), { force: true });
+  }
+});
+
+export const checkLinuxArchiveTools = Effect.fn("checkLinuxArchiveTools")(function* () {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  for (const command of ["dpkg-query", "patchelf"]) {
+    const available = yield* spawner.string(ChildProcess.make(command, ["--version"])).pipe(
+      Effect.as(true),
+      Effect.orElseSucceed(() => false),
+    );
+    if (!available) {
+      return yield* new CliArchiveInputMissingError({
+        inputPath: command,
+        hint: "Build Linux release archives in an Ubuntu 24.04 environment with dpkg-query and patchelf installed, so the bundled libatomic has the expected baseline and package source attribution.",
+      });
+    }
   }
 });
 
@@ -433,7 +467,8 @@ export const signMacArchiveContents = Effect.fn("signMacArchiveContents")(functi
         entry.endsWith(".node") ||
         entry.endsWith(".dylib") ||
         entry.endsWith("spawn-helper") ||
-        entry.endsWith("hyakki-resource-monitor"),
+        entry.endsWith("hyakki-resource-monitor") ||
+        entry.endsWith("hyakki-prowl-engine"),
     )
     .map((entry) => path.join(input.contentDir, entry));
 
@@ -461,9 +496,9 @@ export const signMacArchiveContents = Effect.fn("signMacArchiveContents")(functi
     return;
   }
   // notarytool requires an archive; bare executables rely on online tickets because they cannot be stapled.
-  const notarizeZip = path.join(path.dirname(input.executablePath), ".notarize-hyakki.zip");
+  const notarizeZip = path.join(path.dirname(input.contentDir), ".notarize-hyakki.zip");
   yield* runCommand(
-    ChildProcess.make("ditto", ["-c", "-k", "--keepParent", input.executablePath, notarizeZip]),
+    ChildProcess.make("ditto", ["-c", "-k", "--keepParent", input.contentDir, notarizeZip]),
     "ditto (notarization zip)",
   );
   const submission = yield* notarytool(
@@ -631,6 +666,8 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
     "Build the resource monitor or pass --resource-monitor-dir.",
   );
 
+  if (input.platform === "linux") yield* checkLinuxArchiveTools();
+
   const stem = cliArchiveStem(input.version, input.platform, input.arch);
   const stageRoot = yield* fs.makeTempDirectoryScoped({ prefix: "hyakki-cli-archive-" });
   const contentDir = path.join(stageRoot, stem);
@@ -641,6 +678,13 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
   yield* fs.copyFile(builtExecutable, path.join(contentDir, executableName));
   yield* stageWebClient(webClient, path.join(contentDir, "client"));
   yield* fs.copy(resourceMonitorDir, path.join(contentDir, "resource-monitor"));
+  yield* stageProwlEngine({
+    repoRoot,
+    stageResourcesDir: contentDir,
+    platform: input.platform,
+    arch: input.arch,
+    verbose: false,
+  });
   yield* stageRuntimeExternals({
     repoRoot,
     stageDir: contentDir,
@@ -652,6 +696,7 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
   const executablePath = path.join(contentDir, executableName);
   if (input.platform === "linux") {
     yield* bundleLinuxLibatomic({ repoRoot, contentDir, executablePath });
+    yield* checkCliLinuxGlibc(contentDir);
   }
   // TEMPORARY one-time Node fix. Remove when fixed: https://github.com/nodejs/node/issues/67048
   if (input.platform === "linux" && input.arch === "arm64") {
@@ -670,6 +715,7 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
     });
   } else if (input.platform === "win") {
     yield* signWindowsExecutable(executablePath);
+    yield* signWindowsExecutable(path.join(contentDir, "prowl-engine", "hyakki-prowl-engine.exe"));
   }
   if (input.platform !== "win") {
     yield* fs.chmod(executablePath, 0o755);

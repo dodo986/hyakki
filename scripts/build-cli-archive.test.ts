@@ -5,11 +5,17 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as PlatformError from "effect/PlatformError";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-import { awaitCliNotarization, signMacArchiveContents } from "./build-cli-archive.ts";
+import {
+  awaitCliNotarization,
+  checkLinuxArchiveTools,
+  checkCliLinuxGlibc,
+  signMacArchiveContents,
+} from "./build-cli-archive.ts";
 import { stageRepositoryNotices } from "./lib/repository-notices.ts";
 
 const signedEnv = {
@@ -74,6 +80,34 @@ const notarySubcommands = (calls: ReadonlyArray<ReadonlyArray<string>>) =>
   calls.filter((argv) => argv[1] === "notarytool").map((argv) => argv.slice(2));
 
 it.layer(NodeServices.layer)("build-cli-archive", (it) => {
+  it.effect("rejects malformed ELF files anywhere in the staged Linux payload", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const content = yield* makeContent();
+      const nested = path.join(content.contentDir, "resource-monitor");
+      yield* fs.makeDirectory(nested);
+      yield* fs.writeFile(path.join(nested, "helper"), new Uint8Array([0x7f, 0x45, 0x4c, 0x46]));
+      const error = yield* Effect.flip(checkCliLinuxGlibc(content.contentDir));
+      assert.include(error.message, "helper");
+    }).pipe(Effect.scoped),
+  );
+  it.effect("reports missing Linux provenance tools before staging", () =>
+    Effect.gen(function* () {
+      const spawner = ChildProcessSpawner.make(() =>
+        Effect.fail(
+          PlatformError.systemError({ _tag: "NotFound", module: "ChildProcess", method: "spawn" }),
+        ),
+      );
+      const error = yield* Effect.flip(
+        checkLinuxArchiveTools().pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        ),
+      );
+      assert.equal(error.inputPath, "dpkg-query");
+      assert.include(error.hint, "Ubuntu 24.04");
+    }),
+  );
   it.effect("stages the original license and source notice without rewriting them", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -124,6 +158,35 @@ it.layer(NodeServices.layer)("build-cli-archive", (it) => {
         yield* withStubs(awaitCliNotarization(content.submissionFile), stub);
         assert.deepEqual(notarySubcommands(stub.calls)[1]?.slice(0, 2), ["wait", "new-id"]);
       }
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("submits the complete staged CLI including the Prowl worker for notarization", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const content = yield* makeContent();
+      const engineDir = path.join(content.contentDir, "prowl-engine");
+      yield* fs.makeDirectory(engineDir);
+      const engine = path.join(engineDir, "hyakki-prowl-engine");
+      yield* fs.writeFileString(engine, "engine");
+      const stub = stubSpawner(() => ({
+        exitCode: 0,
+        stdout: '{"id":"new-id","status":"Accepted"}',
+      }));
+      yield* withStubs(
+        signMacArchiveContents({
+          repoRoot: content.root,
+          contentDir: content.contentDir,
+          executablePath: content.executablePath,
+          notarySubmissionFile: Option.none(),
+        }),
+        stub,
+      );
+      assert.isTrue(stub.calls.some((call) => call[0] === "codesign" && call.at(-1) === engine));
+      const ditto = stub.calls.find((call) => call[0] === "ditto");
+      assert.equal(ditto?.at(-2), content.contentDir);
+      assert.equal(path.dirname(ditto!.at(-1)!), content.root);
     }).pipe(Effect.scoped),
   );
 

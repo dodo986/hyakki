@@ -1,19 +1,19 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   AuthDiagnosticsReadScope,
-  USAGE_CONTRACT_VERSION,
   type EnvironmentId,
   type UsageSummary,
   type UsageSummaryInput,
 } from "@hyakki/contracts";
 import { refreshUsage, usageSummaryInput } from "@hyakki/client-runtime/state/usage";
 import { resolveUsageAccess } from "@hyakki/client-runtime/state/usage-access";
-import { mergeUsage, type EnvironmentUsage, type MergedUsage } from "@hyakki/shared/usageMerge";
+import { type MergedUsage } from "@hyakki/shared/usageMerge";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { msg, useMessages } from "gt-react-native";
 import { useCallback, useMemo } from "react";
 
 import { keepMarked } from "../i18n/messages";
+import { mergeAnsweredUsage } from "./usageMerge";
 import { appAtomRegistry } from "./atom-registry";
 import { environmentPresentations } from "./presentation";
 import { serverEnvironment } from "./server";
@@ -169,18 +169,7 @@ export function useUsage(
   );
 
   const merged = useMemo(() => {
-    const answered: EnvironmentUsage[] = selectedEnvironments.flatMap((environment) =>
-      environment.summary === null
-        ? []
-        : [
-            {
-              environmentId: environment.environmentId,
-              label: environment.label,
-              summary: environment.summary,
-            },
-          ],
-    );
-    return mergeUsage(answered, USAGE_CONTRACT_VERSION);
+    return mergeAnsweredUsage(selectedEnvironments);
   }, [selectedEnvironments]);
 
   const answeredCount = selectedEnvironments.filter(

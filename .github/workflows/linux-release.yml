@@ -1,0 +1,153 @@
+name: Build Linux release artifacts
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to build (for example 0.1.0); no leading v"
+        required: true
+        type: string
+      create_draft:
+        description: "Create a draft release for the existing matching tag"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Validate version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [[ ! "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo 'Version must be a stable x.y.z version without a leading v.' >&2
+            exit 1
+          fi
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential musl-tools libsqlite3-dev libsecret-1-dev pkg-config imagemagick libgtk-3-0t64 libnss3 libasound2t64 libgbm1 libatomic1 patchelf
+
+      - name: Setup Go
+        uses: actions/setup-go@0a12ed9d6a96ab950c8f026ed9f722fe0da7ef32 # v5.0.2
+        with:
+          go-version-file: packages/prowl-engine/go.mod
+          cache: false
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: stable
+
+      - name: Setup Vite+
+        uses: ./.github/actions/setup-ci-deps
+
+      - name: Align package versions
+        env:
+          VERSION: ${{ inputs.version }}
+        run: node scripts/update-release-package-versions.ts "$VERSION"
+
+      - name: Build Linux AppImage
+        env:
+          VERSION: ${{ inputs.version }}
+        run: node scripts/build-desktop-artifact.ts --platform linux --target AppImage --arch x64 --build-version "$VERSION" --output-dir release
+
+      - name: Build standalone CLI
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          node apps/server/scripts/cli.ts build-exe
+          cargo build --locked --release --manifest-path native/resource-monitor/Cargo.toml --target x86_64-unknown-linux-gnu
+          mkdir -p "$RUNNER_TEMP/cli-resource-monitor/linux-x64"
+          cp native/resource-monitor/target/x86_64-unknown-linux-gnu/release/hyakki-resource-monitor "$RUNNER_TEMP/cli-resource-monitor/linux-x64/"
+          node scripts/build-cli-archive.ts --platform linux --arch x64 --version "$VERSION" --resource-monitor-dir "$RUNNER_TEMP/cli-resource-monitor" --output-dir release-cli
+
+      - name: Verify CLI archive and checksums
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          archive="hyakki-${VERSION}-linux-x64.tar.gz"
+          test -f "release-cli/$archive"
+          mkdir -p "$RUNNER_TEMP/cli-smoke"
+          tar -xzf "release-cli/$archive" -C "$RUNNER_TEMP/cli-smoke"
+          root="$RUNNER_TEMP/cli-smoke/hyakki-${VERSION}-linux-x64"
+          test "$("$root/hyakki" --version)" = "hyakki v$VERSION"
+          test -x "$root/prowl-engine/hyakki-prowl-engine"
+          compgen -G 'release/*.AppImage' > /dev/null
+          mkdir -p release-assets
+          cp "release-cli/$archive" release/*.AppImage release-assets/
+          (cd release-assets && sha256sum * > SHA256SUMS && sha256sum -c SHA256SUMS)
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hyakki-linux-x64-${{ inputs.version }}
+          path: release-assets/*
+          if-no-files-found: error
+          compression-level: 0
+
+  draft:
+    if: ${{ inputs.create_draft }}
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Download verified build artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: hyakki-linux-x64-${{ inputs.version }}
+          path: release-assets
+
+      - name: Verify tag, artifacts and release availability
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          test "$(git rev-parse "refs/tags/$tag^{commit}")" = "$GITHUB_SHA" || {
+            echo "The existing tag $tag must point to the selected commit." >&2
+            exit 1
+          }
+          test -f "release-assets/hyakki-${VERSION}-linux-x64.tar.gz"
+          compgen -G 'release-assets/*.AppImage' > /dev/null
+          (cd release-assets && sha256sum -c SHA256SUMS)
+          set +e
+          response=$(gh api --include "repos/$GITHUB_REPOSITORY/releases/tags/$tag" 2>&1)
+          status=$?
+          set -e
+          if [ "$status" -eq 0 ]; then
+            echo "A release for $tag already exists; refusing to change it." >&2
+            exit 1
+          fi
+          if ! printf '%s\n' "$response" | grep -qE '^HTTP/[0-9.]+ 404([[:space:]]|$)'; then
+            printf '%s\n' "$response" >&2
+            exit 1
+          fi
+
+      - name: Create draft release
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "v$VERSION" release-assets/* --draft --verify-tag --title "Hyakki $VERSION" --notes "Linux x64 preview artifacts for review."

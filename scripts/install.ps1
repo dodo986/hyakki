@@ -37,10 +37,11 @@ if ($interactive) {
   $interactive = $encoding.GetString($encoding.GetBytes($glyphs)) -eq $glyphs
 }
 $esc = [char]27
-$reset = $bold = $muted = $accent = $green = ""
+$reset = $bold = $muted = $accent = $green = $brand = ""
 if ($interactive -and -not $env:NO_COLOR) {
   $reset = "$esc[0m"; $bold = "$esc[1m"; $muted = "$esc[2m"
   $accent = "$esc[94m"; $green = "$esc[32m"
+  $brand = "$esc[38;5;180m"
 }
 function Step([string] $message) {
   if ($interactive) { [Console]::Error.Write("`r$esc[2K  $muted$message$reset") }
@@ -118,20 +119,19 @@ function Fetch([string] $uri, [string] $destination, [switch] $progress) {
   }
 }
 if ($interactive) {
-  # Block characters are constructed so this file also loads correctly in PowerShell 5.1.
   $mark = @(
-    "########## ######## ",
-    "    ###       _##^  ",
-    "    ###       ####_ ",
-    "    ###    _     ###",
-    "    ###    #######^ "
+    '##   ##  ##    ##   #####   ##   ##  ##   ##  ##',
+    '##   ##   ##  ##   ##   ##  ##  ##   ##  ##   ##',
+    '#######    ####    #######  #####    #####    ##',
+    '##   ##     ##     ##   ##  ##  ##   ##  ##   ##',
+    '##   ##     ##     ##   ##  ##   ##  ##   ##  ##'
   )
-  [Console]::Error.WriteLine()
+  [Console]::Error.WriteLine("`n  ${muted}Ryoku$reset`n")
   for ($i = 0; $i -lt $mark.Length; $i++) {
-    $row = $mark[$i].Replace('#', [char]0x2588).Replace('^', [char]0x2580).Replace('_', [char]0x2584)
-    $label = if ($i -eq 1) { "     ${bold}Hyakki$reset" } elseif ($i -eq 2) { "     ${muted}CLI installer$reset" } else { "" }
-    [Console]::Error.WriteLine("  $bold$row$reset$label")
+    $row = $mark[$i].Replace('#', [char]0x2588)
+    [Console]::Error.WriteLine("  $bold$brand$row$reset")
   }
+  [Console]::Error.WriteLine("`n  ${muted}CLI installer$reset")
   [Console]::Error.WriteLine()
 }
 Step "Finding your release..."

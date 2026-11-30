@@ -1,3 +1,5 @@
+import * as YokaiMemoryService from "../../yokai/YokaiMemoryService.ts";
+import * as YokaiTablesService from "../../yokai/YokaiTablesService.ts";
 import * as AssetSigner from "../../assets/AssetSigner.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -8,6 +10,7 @@ import {
   ChatImageAttachment,
   CommandId,
   EnvironmentId,
+  MessageId,
   NodeId,
   OrchestratorMcpThreadReadResult,
   ProjectId,
@@ -19,6 +22,7 @@ import {
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
+  YokaiMemoryError,
   type OrchestrationV2ServerCommand,
   type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2ThreadShell,
@@ -59,6 +63,8 @@ import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService
 import * as ServerSettings from "../../serverSettings.ts";
 import * as McpHttpServer from "../McpHttpServer.ts";
 import * as McpInvocationContext from "../McpInvocationContext.ts";
+import * as OrchestratorMcpService from "../OrchestratorMcpService.ts";
+import * as ThreadMetadataMcpService from "../ThreadMetadataMcpService.ts";
 import * as McpToolAccessTestkit from "../McpToolAccess.testkit.ts";
 import * as AnalyticsService from "../../telemetry/AnalyticsService.ts";
 import { dispatchFailure } from "../threadAccess.ts";
@@ -68,8 +74,12 @@ import { ThreadToolkit } from "./thread/tools.ts";
 import * as PeerForwarding from "../../peer/PeerForwarding.ts";
 import * as PeerLinkRequests from "../../peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../../peer/PeerLinks.ts";
+import * as OrchestratorHandlers from "./orchestrator/handlers.ts";
+import { OrchestratorToolkit } from "./orchestrator/tools.ts";
 
 const layerOrchestratorToolkit = McpHttpServer.layerOrchestratorToolkit.pipe(
+  Layer.provide(Layer.mock(YokaiMemoryService.YokaiMemoryService)({})),
+  Layer.provide(Layer.mock(YokaiTablesService.YokaiTablesService)({})),
   Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
   Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)({})),
 );
@@ -123,6 +133,312 @@ const client = McpSchema.McpServerClient.of({
   },
   getClient: Effect.die("unused"),
 });
+
+it.effect("a Yokai creates shared data through MCP and its settings service previews it", () =>
+  Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const service = yield* YokaiTablesService.YokaiTablesService;
+    const call = (name: string, args: Record<string, unknown>) =>
+      server
+        .callTool({ name, arguments: args })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+    expect(
+      (yield* call("yokai_write_table", { sql: "CREATE TABLE tasks (title TEXT)", parameters: [] }))
+        .isError,
+    ).toBe(false);
+    expect(
+      (yield* call("yokai_write_table", {
+        sql: "INSERT INTO tasks VALUES (?)",
+        parameters: ["Review changes"],
+      })).isError,
+    ).toBe(false);
+    expect((yield* call("yokai_list_tables", {})).structuredContent).toMatchObject({
+      tables: [{ name: "tasks", owner: "kappa" }],
+    });
+    expect(yield* service.preview("kappa", "tasks")).toEqual({
+      columns: ["title"],
+      rows: [["Review changes"]],
+      truncated: false,
+    });
+    const table = (yield* service.list("kappa"))[0]!;
+    yield* service.remove("kappa", table);
+    expect((yield* call("yokai_list_tables", {})).structuredContent).toMatchObject({ tables: [] });
+  }).pipe(
+    Effect.provide(
+      McpHttpServer.toolkitRegistration(OrchestratorToolkit, OrchestratorHandlers.layer).pipe(
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provideMerge(YokaiTablesService.layer),
+        Layer.provide(
+          ServerSettings.layerTest({
+            yokais: [
+              {
+                id: "kappa",
+                name: "Kappa",
+                role: "",
+                description: "",
+                instructions: "",
+                projectId: ProjectId.make("project"),
+                threadId,
+                modelSelection: null,
+              },
+            ],
+          }),
+        ),
+        Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "hyakki-yokai-mcp-" })),
+        Layer.provide(NodeServices.layer),
+        Layer.provide(Layer.mock(YokaiMemoryService.YokaiMemoryService)({})),
+        Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
+        Layer.provide(Layer.mock(OrchestratorMcpService.OrchestratorMcpService)({})),
+        Layer.provide(Layer.mock(ThreadMetadataMcpService.ThreadMetadataMcpService)({})),
+        Layer.provide(Layer.mock(PeerForwarding.PeerForwarding)({})),
+        Layer.provide(Layer.mock(PeerLinkRequests.PeerLinkRequests)({})),
+        Layer.provide(Layer.mock(PeerLinks.PeerLinks)({})),
+        Layer.provide(Layer.mock(RemoteDelegation.RemoteDelegation)({})),
+      ),
+    ),
+  ),
+);
+
+it.effect("Yokai table tools use the caller's conversation and distinguish reads from writes", () =>
+  Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const call = (name: string, args: Record<string, unknown>) =>
+      server
+        .callTool({ name, arguments: args })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+    const listed = yield* call("yokai_list_tables", {});
+    expect(listed.structuredContent).toMatchObject({ tables: [{ name: "tasks", owner: "kappa" }] });
+    expect(
+      (yield* call("yokai_query_table", { sql: "SELECT 1", parameters: [] })).structuredContent,
+    ).toMatchObject({ columns: ["n"], rows: [[1]] });
+    expect(
+      (yield* call("yokai_write_table", { sql: "DELETE FROM tasks", parameters: [] }))
+        .structuredContent,
+    ).toMatchObject({ changes: 1 });
+  }).pipe(
+    Effect.provide(
+      McpHttpServer.toolkitRegistration(OrchestratorToolkit, OrchestratorHandlers.layer).pipe(
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provide(
+          Layer.mock(YokaiTablesService.YokaiTablesService)({
+            ownerForThread: (id) => {
+              expect(id).toBe(threadId);
+              return Effect.succeed("kappa");
+            },
+            list: (id, caller) => {
+              expect([id, caller]).toEqual(["kappa", threadId]);
+              return Effect.succeed([
+                { name: "tasks", sql: "CREATE TABLE tasks (n)", owner: "kappa" },
+              ]);
+            },
+            run: (input, caller) => {
+              expect([input.yokaiId, caller]).toEqual(["kappa", threadId]);
+              return Effect.succeed(
+                input.mode === "read"
+                  ? { columns: ["n"], rows: [[1]], truncated: false }
+                  : { changes: 1 },
+              );
+            },
+          }),
+        ),
+        Layer.provide(Layer.mock(YokaiMemoryService.YokaiMemoryService)({})),
+        Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
+        Layer.provide(Layer.mock(OrchestratorMcpService.OrchestratorMcpService)({})),
+        Layer.provide(Layer.mock(ThreadMetadataMcpService.ThreadMetadataMcpService)({})),
+        Layer.provide(Layer.mock(PeerForwarding.PeerForwarding)({})),
+        Layer.provide(Layer.mock(PeerLinkRequests.PeerLinkRequests)({})),
+        Layer.provide(Layer.mock(PeerLinks.PeerLinks)({})),
+        Layer.provide(Layer.mock(RemoteDelegation.RemoteDelegation)({})),
+      ),
+    ),
+  ),
+);
+
+it.effect("Yokai memory tools derive their owner from the authenticated thread", () =>
+  Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const call = (
+      name: string,
+      args: Record<string, unknown>,
+      thread: typeof scope.thread = scope.thread,
+    ) =>
+      server
+        .callTool({ name, arguments: args })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, { ...scope, thread }),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+    const saved = yield* call("yokai_save_memory", { id: "one", content: "Prefers citations" });
+    expect(saved.isError).toBe(false);
+    expect(saved.structuredContent).toMatchObject({
+      memories: [{ id: "one", content: "Prefers citations" }],
+    });
+    const disabled = yield* call("yokai_list_memories", {});
+    expect(disabled.isError).toBe(true);
+    expect(declaredFailure(disabled)).toMatchObject({
+      code: "invalid_request",
+      message: "Memory is turned off for this Yokai.",
+    });
+    const disabledRemoval = yield* call("yokai_forget_memory", { id: "one" });
+    expect(declaredFailure(disabledRemoval)).toMatchObject({
+      code: "invalid_request",
+      message: "Memory is turned off for this Yokai.",
+    });
+    const other = yield* call(
+      "yokai_list_memories",
+      {},
+      { ...scope.thread!, threadId: ThreadId.make("other-thread") },
+    );
+    expect(declaredFailure(other)).toMatchObject({ code: "invalid_request" });
+    expect(other.isError).toBe(true);
+    const outside = yield* server.callTool({ name: "yokai_list_memories", arguments: {} }).pipe(
+      Effect.flip,
+      Effect.provideService(McpInvocationContext.McpInvocationContext, {
+        ...scope,
+        thread: undefined,
+        client: { sessionId: "outside", label: "Outside", access: "full-access" },
+      }),
+      Effect.provideService(McpSchema.McpServerClient, client),
+    );
+    expect(outside.message).toContain("not found");
+  }).pipe(
+    Effect.provide(
+      McpHttpServer.toolkitRegistration(OrchestratorToolkit, OrchestratorHandlers.layer).pipe(
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provide(Layer.mock(YokaiTablesService.YokaiTablesService)({})),
+        Layer.provide(
+          Layer.mock(YokaiMemoryService.YokaiMemoryService)({
+            ownerForThread: (id) =>
+              id === threadId
+                ? Effect.succeed("kappa")
+                : Effect.fail(new YokaiMemoryError({ reason: "not-found" })),
+            list: (id, agentThreadId) => {
+              expect(id).toBe("kappa");
+              expect(agentThreadId).toBe(threadId);
+              return Effect.fail(new YokaiMemoryError({ reason: "disabled" }));
+            },
+            remove: ({ yokaiId, id, agentThreadId }) => {
+              expect({ yokaiId, id, agentThreadId }).toEqual({
+                yokaiId: "kappa",
+                id: "one",
+                agentThreadId: threadId,
+              });
+              return Effect.fail(new YokaiMemoryError({ reason: "disabled" }));
+            },
+            put: ({ yokaiId, id, content, agentThreadId }) =>
+              Effect.sync(() => {
+                expect(yokaiId).toBe("kappa");
+                expect(agentThreadId).toBe(threadId);
+                return [
+                  {
+                    id,
+                    content,
+                    createdAt: "2026-01-01T00:00:00.000Z",
+                    updatedAt: "2026-01-01T00:00:00.000Z",
+                  },
+                ];
+              }),
+          }),
+        ),
+        Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
+        Layer.provide(Layer.mock(OrchestratorMcpService.OrchestratorMcpService)({})),
+        Layer.provide(Layer.mock(ThreadMetadataMcpService.ThreadMetadataMcpService)({})),
+        Layer.provide(Layer.mock(PeerForwarding.PeerForwarding)({})),
+        Layer.provide(Layer.mock(PeerLinkRequests.PeerLinkRequests)({})),
+        Layer.provide(Layer.mock(PeerLinks.PeerLinks)({})),
+        Layer.provide(Layer.mock(RemoteDelegation.RemoteDelegation)({})),
+      ),
+    ),
+  ),
+);
+
+it.effect(
+  "Yokai teammate tools act as the calling thread and stay hidden from outside clients",
+  () =>
+    Effect.gen(function* () {
+      const server = yield* McpServer.McpServer;
+      const call = (name: string, args: Record<string, unknown>) =>
+        server
+          .callTool({ name, arguments: args })
+          .pipe(
+            Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+            Effect.provideService(McpSchema.McpServerClient, client),
+          );
+      expect((yield* call("yokai_list_teammates", {})).structuredContent).toEqual({
+        teammates: [
+          { id: "tengu", name: "Tengu", role: "", description: "Writes", hasConversation: false },
+        ],
+      });
+      expect(
+        (yield* call("yokai_message_teammate", { teammate: "Tengu", message: "Draft it." }))
+          .structuredContent,
+      ).toMatchObject({ teammate: "Tengu", delivery: "queued" });
+      for (const name of ["yokai_list_teammates", "yokai_message_teammate"]) {
+        const outside = yield* server
+          .callTool({ name, arguments: { teammate: "Tengu", message: "hi" } })
+          .pipe(
+            Effect.flip,
+            Effect.provideService(McpInvocationContext.McpInvocationContext, {
+              ...scope,
+              thread: undefined,
+              client: { sessionId: "outside", label: "Outside", access: "full-access" },
+            }),
+            Effect.provideService(McpSchema.McpServerClient, client),
+          );
+        expect(outside.message).toContain("not found");
+      }
+    }).pipe(
+      Effect.provide(
+        McpHttpServer.toolkitRegistration(OrchestratorToolkit, OrchestratorHandlers.layer).pipe(
+          Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+          Layer.provide(
+            Layer.mock(OrchestratorMcpService.OrchestratorMcpService)({
+              listYokaiTeammates: (caller) => {
+                expect(caller).toBe(scope);
+                return Effect.succeed({
+                  teammates: [
+                    {
+                      id: "tengu",
+                      name: "Tengu",
+                      role: "",
+                      description: "Writes",
+                      hasConversation: false,
+                    },
+                  ],
+                });
+              },
+              messageYokaiTeammate: (caller, input) => {
+                expect([caller, input]).toEqual([
+                  scope,
+                  { teammate: "Tengu", message: "Draft it." },
+                ]);
+                return Effect.succeed({
+                  teammate: "Tengu",
+                  threadId: ThreadId.make("thread:tengu"),
+                  messageId: MessageId.make("message:tengu"),
+                  delivery: "queued",
+                });
+              },
+            }),
+          ),
+          Layer.provide(Layer.mock(YokaiTablesService.YokaiTablesService)({})),
+          Layer.provide(Layer.mock(YokaiMemoryService.YokaiMemoryService)({})),
+          Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
+          Layer.provide(Layer.mock(ThreadMetadataMcpService.ThreadMetadataMcpService)({})),
+          Layer.provide(Layer.mock(PeerForwarding.PeerForwarding)({})),
+          Layer.provide(Layer.mock(PeerLinkRequests.PeerLinkRequests)({})),
+          Layer.provide(Layer.mock(PeerLinks.PeerLinks)({})),
+          Layer.provide(Layer.mock(RemoteDelegation.RemoteDelegation)({})),
+        ),
+      ),
+    ),
+);
 
 it.effect("checks capability through the production registration", () =>
   Effect.gen(function* () {

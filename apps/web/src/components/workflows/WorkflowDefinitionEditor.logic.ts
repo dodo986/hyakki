@@ -13,11 +13,18 @@ export function diskChange(input: {
   return input.dirty ? "stale" : "follow";
 }
 
-/** One change on disk the person has not settled. Each change is its own, even with the same text. */
 export interface DiskChange {
   readonly source: string;
 }
 
-/** The warning after a save: the change the person saved over is settled, any later one stays. */
+export function expectedDefinitionSource(input: {
+  readonly baseline: string;
+  readonly stale: DiskChange | null;
+  readonly newFile: boolean;
+  readonly savedOnce: boolean;
+}) {
+  return input.stale?.source ?? (input.newFile && !input.savedOnce ? null : input.baseline);
+}
+
 export const staleAfterSave = (now: DiskChange | null, overwrote: DiskChange | null) =>
   now === overwrote ? null : now;

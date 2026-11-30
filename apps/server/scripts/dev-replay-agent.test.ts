@@ -120,6 +120,30 @@ describe("dev replay agent", () => {
     expect(received.at(-1)?.error?.code).toBe(-32602);
   });
 
+  it("requires a thread-scoped MCP connection for the Yokai table fixture", async () => {
+    const { received } = await talkToAgent([
+      () => ({ method: "session/new", params: { cwd: "/tmp" } }),
+      (sessionId) => ({
+        method: "session/set_model",
+        params: { sessionId, modelId: "yokai-tables" },
+      }),
+      (sessionId) => ({ method: "session/prompt", params: { sessionId } }),
+    ]);
+    expect(received.at(-1)?.error?.code).toBe(-32603);
+  });
+
+  it("requires a thread-scoped MCP connection for the Yokai computer fixture", async () => {
+    const { received } = await talkToAgent([
+      () => ({ method: "session/new", params: { cwd: "/tmp" } }),
+      (sessionId) => ({
+        method: "session/set_model",
+        params: { sessionId, modelId: "yokai-computer" },
+      }),
+      (sessionId) => ({ method: "session/prompt", params: { sessionId } }),
+    ]);
+    expect(received.at(-1)?.error?.code).toBe(-32603);
+  });
+
   it("ends the turn with a failed tool call when the user rejects an approval", async () => {
     const { received } = await talkToAgent(
       [

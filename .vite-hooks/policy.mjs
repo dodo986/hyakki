@@ -1,5 +1,8 @@
 import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
 const dash = "\u2014";
@@ -42,6 +45,7 @@ function commentStats(path, text) {
   for (const [index, source] of lines.entries()) {
     const line = source.trim();
     if (!line || (index === 0 && line.startsWith("#!"))) continue;
+    if (path.endsWith(".go") && /^\/\/(?:go:build| \+build)\b/.test(line)) continue;
     nonblank += 1;
     let counted = Boolean(end);
     const fragments = [];
@@ -93,14 +97,47 @@ function commentStats(path, text) {
   return { commentLines, nonblank };
 }
 
+const hashLine = (line) => NodeCrypto.createHash("sha256").update(line).digest("hex");
+
+export function makeInheritedBaseline(path, text) {
+  const { commentLines, nonblank } = commentStats(path, text);
+  return {
+    nonblank,
+    comments: commentLines.map(hashLine),
+    flaggedLines: text
+      .split(/\r?\n/)
+      .filter((line) => line.includes(dash) || hasAttribution(line))
+      .map(hashLine),
+  };
+}
+
 export function commentCounts(path, text) {
   const { commentLines, nonblank } = commentStats(path, text);
   return { comments: commentLines.length, nonblank };
 }
 
-export function commentDensityIssue(path, text, previousText) {
+export function commentDensityIssue(path, text, previousText, previousBaseline) {
   const current = commentCounts(path, text);
   if (current.comments * 10 <= current.nonblank) return;
+  if (previousBaseline !== undefined && previousText === undefined) {
+    const inherited = new Map();
+    for (const hash of previousBaseline.comments)
+      inherited.set(hash, (inherited.get(hash) ?? 0) + 1);
+    let addedComments = 0;
+    for (const line of commentStats(path, text).commentLines) {
+      const hash = hashLine(line);
+      const remaining = inherited.get(hash) ?? 0;
+      if (remaining > 0) inherited.set(hash, remaining - 1);
+      else addedComments += 1;
+    }
+    const addedLines = Math.max(0, current.nonblank - previousBaseline.nonblank);
+    if (
+      addedComments === 0 ||
+      (previousBaseline.comments.length * 10 > previousBaseline.nonblank &&
+        addedComments * 10 <= addedLines)
+    )
+      return;
+  }
   if (previousText !== undefined) {
     const previous = commentCounts(path, previousText);
     const inherited = new Map();
@@ -147,15 +184,58 @@ function readBlobs(objectIds) {
   return blobs;
 }
 
-export function addedLineIssues(diff) {
+export function goFormattingIssues(entries, generated) {
+  const files = entries.filter(
+    ({ file, blob }) =>
+      file.startsWith("packages/prowl-engine/") && file.endsWith(".go") && generated[file] !== blob,
+  );
+  if (!files.length) return [];
+  const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "hyakki-gofmt-"));
+  try {
+    const lookup = new Map();
+    for (const [index, entry] of files.entries()) {
+      const path = NodePath.join(dir, `${index}.go`);
+      NodeFS.writeFileSync(path, entry.bytes);
+      lookup.set(path, entry.file);
+    }
+    const output = NodeChildProcess.execFileSync("gofmt", ["-l", ...lookup.keys()], {
+      maxBuffer: 8 * 1024 * 1024,
+    }).toString();
+    return output
+      .split("\n")
+      .filter(Boolean)
+      .map((path) => `${lookup.get(path) ?? path}: run gofmt on the staged Go source.`);
+  } finally {
+    NodeFS.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+export function indexedProvenance(stagedEntries, readIndexedBlobs) {
+  const baselineBlob = stagedEntries.get(".vite-hooks/prowl-upstream-blobs.json");
+  if (!baselineBlob) throw new Error("Prowl provenance manifest must be present in the Git index.");
+  const bytes = readIndexedBlobs([baselineBlob]).get(baselineBlob);
+  if (!bytes) throw new Error("Prowl provenance manifest blob is unavailable.");
+  return JSON.parse(bytes.toString());
+}
+
+export function matchesUpstreamBaseline(file, blob, baseline) {
+  return typeof blob === "string" && baseline[file] === blob;
+}
+
+export function addedLineIssues(diff, upstreamFiles = new Set(), inheritedBaselines = {}) {
   const issues = [];
   let path = "";
   let inHunk = false;
+  let inheritedLines = new Map();
   let addedDashes = 0;
   let removedDashes = 0;
   let addedCredits = 0;
   let removedCredits = 0;
   const finish = () => {
+    if (upstreamFiles.has(path.startsWith("b/") ? path.slice(2) : path)) {
+      addedDashes = removedDashes = addedCredits = removedCredits = 0;
+      return;
+    }
     if (addedDashes > removedDashes)
       issues.push(`${path}: remove the em dash from the added line.`);
     if (addedCredits > removedCredits) issues.push(`${path}: remove the attribution.`);
@@ -166,9 +246,23 @@ export function addedLineIssues(diff) {
       finish();
       inHunk = false;
     }
-    if (!inHunk && line.startsWith("+++ ")) path = line.slice(4);
+    if (!inHunk && line.startsWith("+++ ")) {
+      path = line.slice(4);
+      inheritedLines = new Map();
+      for (const hash of inheritedBaselines[path.startsWith("b/") ? path.slice(2) : path]
+        ?.flaggedLines ?? [])
+        inheritedLines.set(hash, (inheritedLines.get(hash) ?? 0) + 1);
+    }
     if (line.startsWith("@@")) inHunk = true;
     if (!inHunk || (line[0] !== "+" && line[0] !== "-")) continue;
+    if (line[0] === "+") {
+      const hash = hashLine(line.slice(1));
+      const remaining = inheritedLines.get(hash) ?? 0;
+      if (remaining > 0) {
+        inheritedLines.set(hash, remaining - 1);
+        continue;
+      }
+    }
     const count = line.split(dash).length - 1;
     const credits = Number(hasAttribution(line.slice(1)));
     if (line[0] === "+") {
@@ -185,7 +279,7 @@ export function addedLineIssues(diff) {
 
 function stagedIssues() {
   const diff = git("diff", "--cached", "--no-ext-diff", "--no-textconv", "--unified=0").toString();
-  const issues = addedLineIssues(diff);
+  const issues = [];
   const renames = new Map();
   const renamedPaths = git(
     "diff",
@@ -212,10 +306,34 @@ function stagedIssues() {
         return match ? [[match[3], match[2]]] : [];
       }),
   );
+  const provenance = indexedProvenance(stagedEntries, readBlobs);
+  const baseline = provenance.blobs;
+  const upstreamFiles = new Set(
+    [...stagedEntries]
+      .filter(([file, blob]) => matchesUpstreamBaseline(file, blob, baseline))
+      .map(([file]) => file),
+  );
+  const addedFiles = new Set(
+    git("diff", "--cached", "--name-only", "--diff-filter=A", "-z").toString().split("\0"),
+  );
+  const inherited = Object.fromEntries(
+    Object.entries(provenance.inherited ?? {}).filter(([file]) => addedFiles.has(file)),
+  );
+  issues.push(...addedLineIssues(diff, upstreamFiles, inherited));
   const stagedBlobs = readBlobs(files.flatMap((file) => stagedEntries.get(file) ?? []));
+  issues.push(
+    ...goFormattingIssues(
+      files.flatMap((file) => {
+        const blob = stagedEntries.get(file),
+          bytes = stagedBlobs.get(blob);
+        return bytes ? [{ file, blob, bytes }] : [];
+      }),
+      provenance.generatedGo ?? {},
+    ),
+  );
   const candidates = files.flatMap((file) => {
     const bytes = stagedBlobs.get(stagedEntries.get(file));
-    if (!bytes || bytes.includes(0)) return [];
+    if (!bytes || bytes.includes(0) || upstreamFiles.has(file)) return [];
     const text = bytes.toString();
     return commentDensityIssue(file, text) ? [{ file, text }] : [];
   });
@@ -233,7 +351,12 @@ function stagedIssues() {
   );
   for (const { file, text } of candidates) {
     const previous = previousBlobs.get(previousEntries.get(renames.get(file) ?? file));
-    const issue = commentDensityIssue(file, text, previous?.toString());
+    const issue = commentDensityIssue(
+      file,
+      text,
+      previous?.toString(),
+      previous ? undefined : provenance.inherited?.[file],
+    );
     if (issue) issues.push(issue);
   }
   return [...new Set(issues)];

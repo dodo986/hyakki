@@ -33,6 +33,10 @@ rl.on("line", (line) => {
   if (!line.trim()) return;
   const req = JSON.parse(line);
   if (req.type === "open") {
+    if (mode === "check-prowl-env" && Object.keys(process.env).some((key) => key.toUpperCase() === "HYAKKI_PROWL_RUN_CAPABILITY_FILE")) {
+      send({ type: "response", id: req.id, ok: false, error: { method: "agent.create", cause: { name: "Error", message: "Prowl capability leaked into worker" } } });
+      return;
+    }
     if (mode === "config-error") {
       send({
         type: "response",
@@ -271,6 +275,55 @@ describe("CursorAgentSdkProcessRunner", () => {
     yield* fs.writeFileString(scriptPath, FAKE_WORKER_SCRIPT);
     return scriptPath;
   });
+
+  it.live("does not pass inherited Prowl capabilities to the shared worker", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const scriptPath = yield* writeFakeWorker;
+        const executable = yield* HostProcess.ExecutablePath;
+        const inheritedEnvironment = yield* HostProcess.Environment;
+        let spawnedEnvironment: NodeJS.ProcessEnv | undefined;
+        const runner = yield* CursorAgentSdkProcessRunner.makeCursorAgentSdkProcessRunner({
+          resolveLaunch: Effect.succeed({
+            command: executable,
+            args: [scriptPath],
+            env: {
+              Hyakki_Prowl_Run_Capability_File: "/private/launch",
+              hyakki_prowl_sandbox_worker: "/stale/worker",
+              FAKE_WORKER_MODE: "check-prowl-env",
+            },
+          }),
+          protocolLoggerFor: () => undefined,
+        }).pipe(
+          Effect.provideService(HostProcess.Environment, {
+            PATH: inheritedEnvironment.PATH,
+            HYAKKI_PROWL_RUN_CAPABILITY_FILE: "/private/stale",
+            hyakki_prowl_run_capability_file: "/private/stale-lower",
+            HYAKKI_PROWL_SANDBOX_REQUIRED: "1",
+            HYAKKI_PROWL_SANDBOX_WORKSPACE_FILE: "/stale/workspace",
+          }),
+          Effect.provideService(AgentScope, {
+            wrap: ({ command, args, env }) => {
+              spawnedEnvironment = env;
+              return Effect.succeed({ command, args });
+            },
+            oomKilled: () => Effect.succeed(false),
+            stop: () => Effect.void,
+            kill: () => Effect.succeed(false),
+            clear: () => Effect.void,
+          }),
+        );
+        const session = yield* runner.open(openInput);
+        assert.isUndefined(spawnedEnvironment?.HYAKKI_PROWL_RUN_CAPABILITY_FILE);
+        assert.isUndefined(spawnedEnvironment?.hyakki_prowl_run_capability_file);
+        assert.isUndefined(spawnedEnvironment?.Hyakki_Prowl_Run_Capability_File);
+        assert.isUndefined(spawnedEnvironment?.hyakki_prowl_sandbox_worker);
+        assert.isUndefined(spawnedEnvironment?.HYAKKI_PROWL_SANDBOX_REQUIRED);
+        assert.isUndefined(spawnedEnvironment?.HYAKKI_PROWL_SANDBOX_WORKSPACE_FILE);
+        yield* session.close;
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
+  );
 
   it.live(
     "runs a full session out of process with ordered deltas, scope hooks, and clean shutdown",

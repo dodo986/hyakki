@@ -2,8 +2,8 @@ import { workflowReferenceThreadId } from "@hyakki/client-runtime/workflows";
 import { EnvironmentId, type WorkflowRunSubject } from "@hyakki/contracts";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { FileCode2Icon } from "lucide-react";
-import { lazy, Suspense, useState, type MouseEvent } from "react";
+import { ExternalLinkIcon, FileCode2Icon, PlusIcon } from "lucide-react";
+import { lazy, Suspense, useEffect, useState, type MouseEvent } from "react";
 
 import { isElectron } from "~/env";
 import { type FileContextMenuAction, useFileContextMenu } from "../../fileContextMenu";
@@ -29,8 +29,13 @@ import {
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { WorkflowRunsView, WorkflowsEmpty } from "./WorkflowRunsView";
 import WorkflowPane from "./WorkflowPane";
+import { readCanvas } from "./workflowCanvas.logic";
+import { openCanvasWindow } from "./openCanvasWindow";
+import { WorkflowsHome } from "./WorkflowsHome";
+import type { WorkflowTemplateId } from "./workflowTemplates";
 import {
   activeWorkflowPaneTab,
+  builderEnvironment,
   toggleWorkflowPaneTab,
   type WorkflowPaneState,
 } from "./workflowPane.logic";
@@ -39,6 +44,7 @@ const COPY_PATH = "copy-path";
 
 // The editor brings the code view's highlighter with it, which the run list has no use for.
 const WorkflowDefinitionEditor = lazy(() => import("./WorkflowDefinitionEditor"));
+const WorkflowCanvasBuilder = lazy(() => import("./WorkflowCanvasBuilder"));
 
 export interface WorkflowsSearch extends WorkflowPaneState {
   readonly env?: string;
@@ -46,6 +52,13 @@ export interface WorkflowsSearch extends WorkflowPaneState {
   /** Show the definition files instead of the runs: all of them, or `file` in the editor. */
   readonly definitions?: boolean;
   readonly file?: string;
+  readonly builder?: boolean;
+  readonly canvasWindow?: boolean;
+  readonly yokai?: string;
+  /** A new canvas in the builder starts from this template. */
+  readonly template?: WorkflowTemplateId;
+  /** Show the run list even with no run picked, instead of the overview. */
+  readonly runs?: boolean;
 }
 
 export function WorkflowsPage() {
@@ -87,7 +100,16 @@ export function WorkflowsPage() {
       ? (environments.find((environment) => environment.environmentId === asked)?.label ?? asked)
       : null;
   const run = search.run === undefined ? {} : { run: search.run };
-  const editing = search.definitions === true || search.file !== undefined;
+  const building = search.builder === true;
+  const editing = search.definitions === true || search.file !== undefined || building;
+  const showRuns = !editing && (search.run !== undefined || search.runs === true);
+  const builderEnvironmentId = builderEnvironment(building, environmentId, asked);
+  // oxlint-disable-next-line hyakki/no-unreasoned-state-sync -- Pin a direct builder link to the environment that loaded it so reconnects retain its draft.
+  useEffect(() => {
+    if (building && search.env === undefined && environmentId !== null) {
+      void navigate({ to: "/workflows", search: { ...search, env: environmentId }, replace: true });
+    }
+  }, [building, search, environmentId, navigate]);
   // An open file stays open while its environment is away, so a draft in it is not lost.
   const fileEnvironmentId =
     environmentId ?? (search.file === undefined || turnedOff ? null : asked);
@@ -97,6 +119,35 @@ export function WorkflowsPage() {
       ? null
       : serverEnvironment.workflowDefinition({ environmentId: fileEnvironmentId, input: {} }),
   );
+  const availableCanvasFile =
+    building && search.file
+      ? definitions.data?.files.find(
+          (candidate) => candidate.name === search.file && readCanvas(candidate.source),
+        )
+      : undefined;
+  const canvasFileKey = JSON.stringify([builderEnvironmentId, search.file]);
+  const [canvasFileSnapshot, setCanvasFileSnapshot] = useState<{
+    key: string;
+    file: NonNullable<typeof definitions.data>["files"][number];
+  } | null>(null);
+  // oxlint-disable-next-line hyakki/no-unreasoned-state-sync -- Keep the opening snapshot while a remote definition changes or disconnects.
+  useEffect(() => {
+    if (!availableCanvasFile || canvasFileSnapshot?.key === canvasFileKey) return;
+    let active = true;
+    queueMicrotask(() => {
+      if (active) setCanvasFileSnapshot({ key: canvasFileKey, file: availableCanvasFile });
+    });
+    return () => {
+      active = false;
+    };
+  }, [availableCanvasFile, canvasFileKey, canvasFileSnapshot]);
+  const canvasFile =
+    canvasFileSnapshot?.key === canvasFileKey ? canvasFileSnapshot.file : availableCanvasFile;
+  // A save names its file in the address, so Back and reload reopen it. The open editor already
+  // holds that file, so it stays mounted rather than reloading it from the definitions list.
+  const [savedHere, setSavedHere] = useState<{ file: string; origin: string | null } | null>(null);
+  const keptOpen = building && search.file !== undefined && savedHere?.file === search.file;
+  const builderOrigin = keptOpen ? savedHere!.origin : (search.file ?? search.template ?? null);
   const fileMenu = useFileContextMenu(fileEnvironmentId);
   /** What a right click on the open file's name offers: its path, and the editors on that machine. */
   const showFileMenu = (event: MouseEvent) => {
@@ -154,11 +205,11 @@ export function WorkflowsPage() {
             className="border-b"
           >
             <WorkspaceBreadcrumb ariaLabel={gt("Workflows breadcrumb")} className="flex-1">
-              <WorkspaceBreadcrumbItem current={!editing}>
-                {editing ? (
+              <WorkspaceBreadcrumbItem current={!editing && !showRuns}>
+                {editing || showRuns ? (
                   <button
                     type="button"
-                    onClick={() => go({ ...env, ...run })}
+                    onClick={() => go(editing ? { ...env, ...run } : env)}
                     className="inline-flex min-w-0 max-w-full cursor-pointer items-center rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                   >
                     <WorkspaceBreadcrumbText>
@@ -171,7 +222,29 @@ export function WorkflowsPage() {
                   </h1>
                 )}
               </WorkspaceBreadcrumbItem>
-              {editing ? (
+              {showRuns ? (
+                <>
+                  <WorkspaceBreadcrumbSeparator>
+                    <WorkspaceBreadcrumbText>/</WorkspaceBreadcrumbText>
+                  </WorkspaceBreadcrumbSeparator>
+                  <WorkspaceBreadcrumbItem current>
+                    <h1 className="truncate">
+                      <T context="workflow runs">Runs</T>
+                    </h1>
+                  </WorkspaceBreadcrumbItem>
+                </>
+              ) : building ? (
+                <>
+                  <WorkspaceBreadcrumbSeparator>
+                    <WorkspaceBreadcrumbText>/</WorkspaceBreadcrumbText>
+                  </WorkspaceBreadcrumbSeparator>
+                  <WorkspaceBreadcrumbItem current>
+                    <h1 className="truncate">
+                      <T>Builder</T>
+                    </h1>
+                  </WorkspaceBreadcrumbItem>
+                </>
+              ) : editing ? (
                 <>
                   <WorkspaceBreadcrumbSeparator>
                     <WorkspaceBreadcrumbText>/</WorkspaceBreadcrumbText>
@@ -246,13 +319,68 @@ export function WorkflowsPage() {
               <div ref={setFileActions} className="flex shrink-0 items-center gap-2" />
             )}
             {environmentId === null || editing ? null : (
-              <Button size="sm" variant="outline" onClick={() => openDefinitions(null)}>
-                <FileCode2Icon />
-                <T context="workflow definition files">Definitions</T>
-              </Button>
+              <>
+                <Button size="sm" onClick={() => go({ ...env, builder: true, template: "blank" })}>
+                  <PlusIcon />
+                  <T>New workflow</T>
+                </Button>
+                {window.desktopBridge?.openWorkflowWindow ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      void openCanvasWindow(
+                        { environmentId },
+                        gt("Could not open the workflow window"),
+                      )
+                    }
+                  >
+                    <ExternalLinkIcon />
+                    <T>Open in new window</T>
+                  </Button>
+                ) : null}
+                <Button size="sm" variant="outline" onClick={() => openDefinitions(null)}>
+                  <FileCode2Icon />
+                  <T context="workflow definition files">Definitions</T>
+                </Button>
+              </>
             )}
           </WorkspacePageHeader>
-          {editing && fileEnvironmentId !== null ? (
+          {building && builderEnvironmentId !== null && search.file && !canvasFile && !keptOpen ? (
+            <p className="p-6 text-sm text-muted-foreground" role="status">
+              {definitions.data || definitions.error ? (
+                <T>Workflow unavailable</T>
+              ) : (
+                <T>Loading the editor…</T>
+              )}
+            </p>
+          ) : building && builderEnvironmentId !== null ? (
+            <Suspense
+              fallback={
+                <p className="p-6 text-sm text-muted-foreground" role="status">
+                  <T>Loading the editor…</T>
+                </p>
+              }
+            >
+              <WorkflowCanvasBuilder
+                key={JSON.stringify([builderEnvironmentId, search.yokai ?? null, builderOrigin])}
+                onSaved={(file) => {
+                  if (file === search.file) return;
+                  setSavedHere({ file, origin: builderOrigin });
+                  const { template: _template, ...rest } = search;
+                  select({ ...rest, ...env, builder: true, file });
+                }}
+                environmentId={builderEnvironmentId}
+                connected={environmentId !== null}
+                initiallyExpanded={search.canvasWindow === true}
+                {...(canvasFile ? { initialFile: canvasFile } : {})}
+                {...(search.yokai === undefined ? {} : { initialYokaiThreadId: search.yokai })}
+                {...(search.template === undefined || search.file !== undefined
+                  ? {}
+                  : { initialTemplate: search.template })}
+              />
+            </Suspense>
+          ) : editing && fileEnvironmentId !== null ? (
             <Suspense
               fallback={
                 <p className="p-6 text-sm text-muted-foreground" role="status">
@@ -294,6 +422,16 @@ export function WorkflowsPage() {
               title={gt("No environment connected")}
               description={gt("Connect an environment to see its workflow runs.")}
             />
+          ) : !showRuns ? (
+            <WorkflowsHome
+              key={environmentId}
+              environmentId={environmentId}
+              onOpenCanvas={(file) => go({ ...env, builder: true, file })}
+              onOpenCode={openDefinitions}
+              onNew={(template) => go({ ...env, builder: true, template })}
+              onOpenRun={(runId) => go({ ...env, run: runId })}
+              onShowRuns={() => go({ ...env, runs: true })}
+            />
           ) : (
             <WorkflowRunsView
               key={environmentId}
@@ -302,7 +440,9 @@ export function WorkflowsPage() {
               selectedRunId={search.run ?? null}
               paneOpen={paneOpen}
               shownTab={shownTab}
-              onSelect={(runId) => select({ ...env, ...(runId === null ? {} : { run: runId }) })}
+              onSelect={(runId) =>
+                select({ ...env, ...(runId === null ? { runs: true } : { run: runId }) })
+              }
               onOpenThread={(runId, thread) =>
                 togglePane(runId, {
                   thread: thread.threadId,

@@ -247,6 +247,9 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
     onUsageLimits: (update) => snapshot.applyUsageLimits(update),
     models,
     resolveRuntime: runtime.resolve,
+    ...(host.issueProwlRunCapability === undefined
+      ? {}
+      : { issueProwlRunCapability: host.issueProwlRunCapability }),
   }).pipe(
     Effect.mapError(
       (cause) =>

@@ -292,7 +292,7 @@ it.layer(layerTest)("ThreadSearch", (it) => {
       for (const match of ['"needle"', null]) {
         const plan = yield* sql<{
           readonly detail: string;
-        }>`EXPLAIN QUERY PLAN ${ThreadSearch.messageHitsQuery(sql, { match, substrings: "[]", shortSpellings: "[]", hitLimit: 2000, projectId: null, excludedThreadIds: "[]" })}`;
+        }>`EXPLAIN QUERY PLAN ${ThreadSearch.messageHitsQuery(sql, { match, substrings: "[]", shortSpellings: "[]", hitLimit: 2000, projectId: null, excludedThreadIds: "[]", includedThreadIds: null })}`;
         assert.isFalse(
           plan.some((row) => row.detail.includes("TEMP B-TREE")),
           plan.map((row) => row.detail).join("\n"),
@@ -1271,6 +1271,24 @@ it.layer(layerTest)("ThreadSearch.searchOlderSettled", (it) => {
         }),
         [id("old"), id("note")],
       );
+      assert.deepEqual(
+        yield* search.searchOlderSettled({
+          query: "kestrel",
+          before,
+          threadIds: [id("note")],
+          messageThreadIds,
+        }),
+        [id("note")],
+      );
+      assert.deepEqual(
+        yield* search.searchOlderSettled({
+          query: "kestrel",
+          before,
+          threadIds: [],
+          messageThreadIds,
+        }),
+        [],
+      );
       // A palette also matches the environment's name.
       assert.include(
         yield* search.searchOlderSettled({
@@ -1388,6 +1406,42 @@ it.layer(layerTest)("ThreadSearch.searchThreadsWithOlderSettledRows", (it) => {
 });
 
 it.layer(layerTest)("ThreadSearch.searchThreads", (it) => {
+  it.effect("limits message search to the requested conversations before the hit limit", () =>
+    Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const search = yield* ThreadSearch.ThreadSearch;
+      const sql = yield* SqlClient.SqlClient;
+      const project = ProjectId.make("project:yokai-search");
+      const wanted = ThreadId.make("thread:yokai-search");
+      const other = ThreadId.make("thread:other-search");
+      yield* createProject(project);
+      yield* Effect.forEach(
+        [
+          thread(wanted, project),
+          message(wanted, "yokai-hit", "user", "lantern signal", { minute: 1 }),
+          thread(other, project),
+          message(other, "other-hit", "user", "lantern signal", { minute: 2 }),
+        ],
+        projections.apply,
+        { discard: true },
+      );
+      yield* sql`
+        WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2000)
+        INSERT INTO orchestration_v2_projection_messages
+          (message_id, thread_id, role, streaming, created_at, updated_at, payload_json)
+        SELECT 'other-lantern-' || i, ${other}, 'assistant', 0, ${DateTime.formatIso(at(5))},
+          ${DateTime.formatIso(at(5))}, json_object('text', 'lantern signal')
+        FROM n
+      `;
+      assert.deepEqual(
+        (yield* search.search({ query: "lantern", threadIds: [wanted] })).matches.map(
+          (item) => item.threadId,
+        ),
+        [wanted],
+      );
+      assert.deepEqual((yield* search.search({ query: "lantern", threadIds: [] })).matches, []);
+    }),
+  );
   it.effect("keeps room for a message-only thread behind many titled ones", () =>
     Effect.gen(function* () {
       const projections = yield* ProjectionStore.ProjectionStoreV2;

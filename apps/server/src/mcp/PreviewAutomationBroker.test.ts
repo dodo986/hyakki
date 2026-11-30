@@ -25,6 +25,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import { PreviewBrowserRootError } from "../preview/PreviewBrowserHost.ts";
 import * as PreviewAutomationBroker from "./PreviewAutomationBroker.ts";
+import * as PreviewManager from "../preview/Manager.ts";
 
 const makeBroker = PreviewAutomationBroker.make.pipe(
   Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
@@ -90,6 +91,45 @@ it.effect("atomically registers a connected host and correlates its response", (
 
     expect(result).toEqual({ available: true });
   }),
+);
+
+it.effect("a Yokai cannot reuse a tab from another browser profile", () =>
+  Effect.gen(function* () {
+    const oldTab = PreviewTabId.make("tab-old");
+    const manager = Layer.mock(PreviewManager.PreviewManager)({
+      yokaiProfileForThread: () => Effect.succeed("yokai-private"),
+      list: () => Effect.succeed({ sessions: [{ tabId: oldTab, profileId: "default" }] } as never),
+    });
+    const broker = yield* PreviewAutomationBroker.make.pipe(Effect.provide(manager));
+    const routed: RoutedRequest[] = [];
+    const requests = requestsFrom(yield* broker.connect(makeHost()));
+    yield* Stream.runForEach(requests, (request) => {
+      routed.push(request);
+      return broker.respond({
+        clientId: "client-1",
+        connectionId: request.connectionId,
+        requestId: request.requestId,
+        ok: true,
+        result: { available: true, tabId: "tab-new" },
+      });
+    }).pipe(Effect.forkScoped);
+    yield* Effect.yieldNow;
+    yield* broker.invoke({ scope, operation: "open", input: {} });
+    expect(routed[0]?.input).toEqual({ reuseExistingTab: false });
+    const denied = yield* broker
+      .invoke<void>({ scope, operation: "snapshot", input: {}, tabId: oldTab })
+      .pipe(Effect.flip);
+    expect(denied._tag).toBe("PreviewAutomationExecutionError");
+    expect(denied.message).toContain("different browser profile");
+    expect(
+      yield* broker.invoke({
+        scope,
+        operation: "open",
+        input: { reuseExistingTab: false },
+        tabId: oldTab,
+      }),
+    ).toEqual({ available: true, tabId: "tab-new" });
+  }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)), Effect.scoped),
 );
 
 it.effect("targets multiple tabs explicitly while retaining a default tab", () =>

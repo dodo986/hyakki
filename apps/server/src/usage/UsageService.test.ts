@@ -18,6 +18,9 @@ import {
   EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
+  RunAttemptId,
+  RunId,
+  ThreadId,
   UsageDay,
   type UsageSource,
   type UsageSummary,
@@ -43,6 +46,7 @@ import { HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse } fr
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
+import { PersistenceSqlError } from "../persistence/Errors.ts";
 import * as CodexUsageHistory from "./CodexUsageHistory.ts";
 import * as CursorAccountReader from "@hyakki/provider-cursor/server/CursorAccountReader";
 import * as CursorUsageAccounts from "@hyakki/provider-cursor/server/CursorUsageAccounts";
@@ -52,6 +56,7 @@ import * as AntigravityUsage from "../provider/Drivers/AntigravityUsage.ts";
 import * as ProviderHostLive from "../provider/ProviderHostLive.ts";
 import { totalTokens, type UsageRecord } from "@hyakki/provider-core/server/usage";
 import * as UsageService from "./UsageService.ts";
+import * as ProwlSavings from "../prowl/ProwlSavings.ts";
 import { DESKTOP_HOST_SCOPE_ENV, physicalSourceIdOf } from "./usageTranscriptReader.ts";
 import * as MuseSdk from "../../../../packages/provider-muse/src/server/sdk.ts";
 import { MuseUsageHome } from "@hyakki/provider-muse/server";
@@ -528,6 +533,107 @@ describe("Codex usage history", () => {
 });
 
 describe("UsageService", () => {
+  it.effect("keeps failed Prowl savings reads unavailable", () =>
+    Effect.gen(function* () {
+      const { home, settings } = yield* setup;
+      const service = yield* UsageService.make.pipe(
+        Effect.provideService(ProwlSavings.ProwlSavings, {
+          record: () => Effect.void,
+          read: () => Effect.fail(new PersistenceSqlError({ operation: "readProwlSavings" })),
+        }),
+        Effect.provide(layerService({ prefix: "prowl-read-error", home, settings })),
+      );
+      const result = yield* service.readSummary(WINDOW);
+      assert.isUndefined(result.prowlSavings);
+    }),
+  );
+  it.effect("reads persisted Prowl estimates into the usage summary", () =>
+    Effect.gen(function* () {
+      const { home, settings } = yield* setup;
+      yield* Effect.gen(function* () {
+        const savings = yield* ProwlSavings.ProwlSavings;
+        yield* TestClock.setTime(Date.parse("2026-08-01T10:00:00Z"));
+        yield* savings.record({ baseline_bytes: 1000, answer_bytes: 200 });
+        yield* savings.record(
+          { baseline_bytes: 1000, answer_bytes: 200 },
+          {
+            threadId: ThreadId.make("thread:pi"),
+            runId: RunId.make("run:pi"),
+            attemptId: RunAttemptId.make("attempt:pi"),
+            providerInstanceId: ProviderInstanceId.make("custom-pi-instance"),
+            providerKind: "pi",
+            model: "provider/model",
+          },
+        );
+        const service = yield* UsageService.make;
+        const result = yield* service.readSummary(WINDOW);
+        assert.deepEqual(result.prowlSavings, [
+          { day: UsageDay.make("2026-08-01"), estimatedTokens: 140 },
+          { day: UsageDay.make("2026-08-01"), estimatedTokens: 140, provider: "pi" },
+        ]);
+        const filtered = yield* service.readSummary({
+          ...WINDOW,
+          modelFilter: { include: [{ model: "provider/model", provider: "pi" }] },
+        });
+        assert.isUndefined(filtered.prowlSavings);
+      }).pipe(
+        Effect.provide(
+          ProwlSavings.layer.pipe(
+            Layer.provideMerge(layerService({ prefix: "prowl-persisted", home, settings })),
+          ),
+        ),
+      );
+    }),
+  );
+  it.effect(
+    "filters attributed Prowl estimates by model without guessing unknown attribution",
+    () =>
+      Effect.gen(function* () {
+        const { home, settings } = yield* setup;
+        yield* Effect.gen(function* () {
+          const service = yield* UsageService.make.pipe(
+            Effect.provideService(ProwlSavings.ProwlSavings, {
+              record: () => Effect.void,
+              read: () =>
+                Effect.succeed([
+                  {
+                    timestampMs: Date.parse("2026-08-01T10:00:00Z"),
+                    estimatedTokens: 45,
+                    provider: "pi",
+                    model: "one",
+                  },
+                  {
+                    timestampMs: Date.parse("2026-08-01T10:00:00Z"),
+                    estimatedTokens: 67,
+                    provider: "codex",
+                    model: "one",
+                  },
+                ]),
+            }),
+          );
+          const result = yield* service.readSummary(WINDOW);
+          assert.deepEqual(result.prowlSavings, [
+            { day: UsageDay.make("2026-08-01"), estimatedTokens: 45, provider: "pi" },
+            { day: UsageDay.make("2026-08-01"), estimatedTokens: 67, provider: "codex" },
+          ]);
+          assert.deepEqual(result.buckets, []);
+          const filtered = yield* service.readSummary({
+            ...WINDOW,
+            modelFilter: { include: [{ model: "one", provider: "pi" }] },
+          });
+          assert.deepEqual(filtered.prowlSavings, [
+            { day: UsageDay.make("2026-08-01"), estimatedTokens: 45, provider: "pi" },
+          ]);
+          const excluded = yield* service.readSummary({
+            ...WINDOW,
+            modelFilter: { exclude: [{ model: "one", provider: "pi" }] },
+          });
+          assert.deepEqual(excluded.prowlSavings, [
+            { day: UsageDay.make("2026-08-01"), estimatedTokens: 67, provider: "codex" },
+          ]);
+        }).pipe(Effect.provide(layerService({ prefix: "prowl", home, settings })));
+      }),
+  );
   it.effect("keeps pricing metadata paired with the rates used during a concurrent refresh", () =>
     Effect.gen(function* () {
       const { home, settings } = yield* setup;

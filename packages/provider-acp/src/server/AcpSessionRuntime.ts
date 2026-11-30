@@ -34,6 +34,7 @@ import * as HostProcess from "@hyakki/shared/HostProcess";
 import { windowsSystem32Path } from "@hyakki/shared/windowsSystem";
 
 import { signalProcessGroup } from "@hyakki/provider-core/server/processGroup";
+import { isProwlSessionEnvironment } from "@hyakki/provider-core/server/instanceEnvironment";
 import { appendAcpStderrTail, sanitizeAcpStderrExcerpt } from "./stderr.ts";
 import {
   collectSessionConfigOptionValues,
@@ -105,6 +106,26 @@ export interface AcpSpawnInput {
 
 // A provided env is the complete child environment, as in OpenCodeRuntime. Extending it would
 // put back variables the AppImage scrub deleted, such as a mount-only LD_LIBRARY_PATH.
+export function mergeAcpSessionEnvironment(
+  base: NodeJS.ProcessEnv | undefined,
+  session: NodeJS.ProcessEnv | undefined,
+): NodeJS.ProcessEnv {
+  return {
+    ...Object.fromEntries(
+      Object.entries(base ?? {}).filter(([name]) => {
+        const key = name.toUpperCase();
+        return (
+          !isProwlSessionEnvironment(key) &&
+          key !== "HYAKKI_THREAD_ID" &&
+          key !== "HYAKKI_HOME" &&
+          !key.startsWith("HYAKKI_ACP_MCP_")
+        );
+      }),
+    ),
+    ...session,
+  };
+}
+
 const spawnExtendsEnv = (spawn: AcpSpawnInput): boolean =>
   spawn.extendEnv ?? spawn.env === undefined;
 
@@ -1463,16 +1484,16 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
       ),
     );
 
+  const commandLookupEnv = spawnExtendsEnv(options.spawn)
+    ? mergeAcpSessionEnvironment(process.env, options.spawn.env)
+    : (options.spawn.env ?? {});
   const spawnCommand =
     options.spawn.shell === false
       ? { command: options.spawn.command, args: options.spawn.args, shell: false }
       : yield* resolveSpawnCommand(options.spawn.command, options.spawn.args, {
-          ...(options.spawn.env ? { env: options.spawn.env } : {}),
-          extendEnv: spawnExtendsEnv(options.spawn),
+          env: commandLookupEnv,
+          extendEnv: false,
         });
-  const commandLookupEnv = spawnExtendsEnv(options.spawn)
-    ? { ...process.env, ...options.spawn.env }
-    : (options.spawn.env ?? {});
   const linuxCgroupLease =
     options.ownDescendantProcessGroups === true && options.processGroupPlatform === "linux"
       ? yield* Effect.sync(() => {
@@ -1536,9 +1557,9 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
         };
   const spawnEnvironment =
     linuxCgroupLease === undefined
-      ? options.spawn.env
+      ? commandLookupEnv
       : {
-          ...options.spawn.env,
+          ...commandLookupEnv,
           ELECTRON_RUN_AS_NODE: "1",
           HYAKKI_ACP_CGROUP_WRAPPER: "1",
         };
@@ -1547,7 +1568,7 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
       ChildProcess.make(containedSpawnCommand.command, containedSpawnCommand.args, {
         ...(options.spawn.cwd ? { cwd: options.spawn.cwd } : {}),
         ...(spawnEnvironment ? { env: spawnEnvironment } : {}),
-        extendEnv: spawnExtendsEnv(options.spawn),
+        extendEnv: false,
         // Windows `detached` gives the child its own console, which breaks stdio pipes through
         // `.cmd` shims; taskkill /T cleans up the tree there without it.
         ...(options.ownDetachedProcessGroup === undefined

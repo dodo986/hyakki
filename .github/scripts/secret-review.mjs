@@ -4,7 +4,8 @@ import * as NodeURL from "node:url";
 
 const owner = "@neur0map";
 const marker = "<!-- hyakki-secret-review -->";
-const gh = (...args) => NodeChildProcess.execFileSync("gh", args, { encoding: "utf8" });
+const gh = (...args) =>
+  NodeChildProcess.execFileSync("gh", args, { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
 
 export function protectedPaths(codeowners) {
   return codeowners.split(/\r?\n/).flatMap((line) => {

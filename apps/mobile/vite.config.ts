@@ -4,6 +4,13 @@ import { defineConfig, normalizePath } from "vite-plus";
 import "vite-plus/test/config";
 
 const reactTests = [
+  "src/features/threads/CreateYokaiSheet.test.tsx",
+  "src/features/threads/YokaiSettingsSheet.test.tsx",
+  "src/features/threads/YokaiRoutines.test.tsx",
+  "src/features/threads/YokaiWorkflows.test.tsx",
+  "src/features/threads/YokaiFiles.test.tsx",
+  "src/features/threads/YokaiTables.test.tsx",
+  "src/features/threads/useOpenYokaiConversation.test.tsx",
   "src/features/browser/LocalPreviewRouteScreen.test.tsx",
   "src/features/threads/LinkedThreadSheet.test.tsx",
   "src/features/workflows/WorkflowStepCard.test.tsx",

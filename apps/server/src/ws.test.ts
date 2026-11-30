@@ -69,6 +69,11 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as VcsProcess from "./vcs/VcsProcess.ts";
 import * as ProviderInstallationGate from "./provider/ProviderInstallationGate.ts";
 import * as Ws from "./ws.ts";
+import * as YokaiMemoryService from "./yokai/YokaiMemoryService.ts";
+import * as YokaiFilesService from "./yokai/YokaiFilesService.ts";
+import * as YokaiComputerService from "./yokai/YokaiComputerService.ts";
+import * as YokaiUsageService from "./yokai/YokaiUsageService.ts";
+import * as YokaiTablesService from "./yokai/YokaiTablesService.ts";
 import { RpcGroup, RpcMessage, RpcServer } from "effect/rpc";
 import * as RpcTest from "effect/rpc/RpcTest";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -831,6 +836,10 @@ it.effect("shell snapshots omit idle children and older settled threads only on 
 
 // Build the production RPC layer; unrelated capabilities fail if this test calls them.
 const layerUnusedConfigRpcServices = Layer.mergeAll(
+  Layer.mock(YokaiMemoryService.YokaiMemoryService)({}),
+  Layer.mock(YokaiFilesService.YokaiFilesService)({}),
+  Layer.mock(YokaiUsageService.YokaiUsageService)({}),
+  Layer.mock(YokaiTablesService.YokaiTablesService)({}),
   Layer.mock(DocumentText.DocumentText)({}),
   Layer.mock(ServerSecretStore.ServerSecretStore)({}),
   Layer.mock(SecretCheck.SecretCheck)({}),
@@ -953,6 +962,7 @@ it.live.each([
     Effect.gen(function* () {
       const services = Layer.mergeAll(
         layerUnusedConfigRpcServices,
+        Layer.mock(YokaiComputerService.YokaiComputerService)({}),
         Layer.mock(ServerBrowser.ServerBrowser)({
           profileReporter: Effect.succeed(() => Effect.void),
         }),
@@ -2896,7 +2906,10 @@ it.effect("ACP session RPCs list a thread missing its history and repair it on i
 );
 
 const workflowTags = [
+  WS_METHODS.yokaiComputerControl,
+  WS_METHODS.workflowsGetHook,
   WS_METHODS.workflowsGet,
+  WS_METHODS.workflowsStart,
   WS_METHODS.workflowsAnswer,
   WS_METHODS.workflowsResume,
   WS_METHODS.workflowsCancel,
@@ -2966,6 +2979,23 @@ const makeWorkflowClient = Effect.fn("test.makeWorkflowClient")(function* (
         ] as never),
     }),
     Layer.mock(Workflows.Workflows)({
+      hooks: Effect.sync(() => {
+        calls.push("hooks");
+        return [
+          { workflow: "release", name: "incoming", path: "/api/hooks/fixture/secret" },
+          { workflow: "other", name: "incoming", path: "/api/hooks/other/secret" },
+        ];
+      }),
+      rotateHook: (workflow, name) =>
+        Effect.sync(() => {
+          calls.push({ rotate: workflow, name });
+          return { workflow, name, path: "/api/hooks/fixture/new-secret" };
+        }),
+      start: (workflow, input, options) =>
+        Effect.as(
+          Effect.sync(() => calls.push({ start: workflow, input, options })),
+          { runId: "run-1" },
+        ),
       get: (runId) =>
         runId === workflowRun.runId
           ? Effect.succeed({ run: workflowRun, steps: [workflowStep], references: [] })
@@ -2974,6 +3004,13 @@ const makeWorkflowClient = Effect.fn("test.makeWorkflowClient")(function* (
         Effect.sync(() => calls.push({ answer: [runId, name], value, answeredBy })),
       resume: (runId) => Effect.sync(() => calls.push({ resume: runId })),
       cancel: (runId, reason) => Effect.sync(() => calls.push({ cancel: runId, reason })),
+    }),
+    Layer.mock(YokaiComputerService.YokaiComputerService)({
+      control: (threadId, yokaiId, action) =>
+        Effect.sync(() => {
+          calls.push({ threadId, yokaiId, action });
+          return { content: [{ type: "image", mimeType: "image/png", data: "aGVsbG8=" }] };
+        }),
     }),
   );
   return yield* RpcTest.makeClient(workflowRpcs).pipe(
@@ -2997,6 +3034,36 @@ const layerWorkflowRpcTest = Layer.mergeAll(
   Layer.fresh(layerConfigSources),
   Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
   Layer.mock(ServerBrowser.ServerBrowser)({}),
+);
+
+it.effect(
+  "workflow webhook paths require operation permission and are scoped to the requested workflow",
+  () =>
+    Effect.gen(function* () {
+      const calls: Array<unknown> = [];
+      const readOnly = yield* makeWorkflowClient([AuthOrchestrationReadScope], calls);
+      const denied = yield* readOnly[WS_METHODS.workflowsGetHook]({ workflow: "release" }).pipe(
+        Effect.flip,
+      );
+      assert.equal(denied._tag, "EnvironmentAuthorizationError");
+      assert.deepEqual(calls, []);
+      const operator = yield* makeWorkflowClient([AuthOrchestrationOperateScope], calls);
+      assert.deepEqual(yield* operator[WS_METHODS.workflowsGetHook]({ workflow: "release" }), {
+        workflow: "release",
+        name: "incoming",
+        path: "/api/hooks/fixture/secret",
+      });
+      assert.isNull(yield* operator[WS_METHODS.workflowsGetHook]({ workflow: "missing" }));
+      assert.deepEqual(
+        yield* operator[WS_METHODS.workflowsGetHook]({ workflow: "release", rotate: true }),
+        {
+          workflow: "release",
+          name: "incoming",
+          path: "/api/hooks/fixture/new-secret",
+        },
+      );
+      assert.deepEqual(calls.at(-1), { rotate: "release", name: "incoming" });
+    }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
 );
 
 /** A client for the ACP Registry RPCs; `calls` records what reached the agent or the catalog. */
@@ -3133,6 +3200,14 @@ it.effect("workflow RPCs read a run and pass an answer, a resume and a cancel to
       steps: [workflowStep],
       references: [],
     });
+    assert.deepEqual(
+      yield* client[WS_METHODS.workflowsStart]({
+        workflow: "release",
+        input: {},
+        idempotencyKey: "start-1",
+      }),
+      { runId: "run-1" },
+    );
     const missing = yield* client[WS_METHODS.workflowsGet]({ runId: "gone" }).pipe(Effect.flip);
     assert.deepEqual(
       [missing._tag, missing.message],
@@ -3151,6 +3226,7 @@ it.effect("workflow RPCs read a run and pass an answer, a resume and a cancel to
     yield* client[WS_METHODS.workflowsCancel]({ runId: "run-1", reason: "Wrong branch" });
 
     assert.deepEqual(calls, [
+      { start: "release", input: {}, options: { idempotencyKey: "start-1" } },
       {
         answer: ["run-1", "approve"],
         value: { choice: "yes", reason: "Looks good" },
@@ -3175,6 +3251,11 @@ it.effect("a session that can only read sees a workflow run but cannot steer it"
 
     assert.equal((yield* client[WS_METHODS.workflowsGet]({ runId: "run-1" })).run.runId, "run-1");
     const refused = yield* Effect.all([
+      client[WS_METHODS.workflowsStart]({
+        workflow: "release",
+        input: {},
+        idempotencyKey: "start-1",
+      }).pipe(Effect.flip),
       client[WS_METHODS.workflowsAnswer]({ runId: "run-1", name: "approve", choice: "yes" }).pipe(
         Effect.flip,
       ),
@@ -3183,8 +3264,32 @@ it.effect("a session that can only read sees a workflow run but cannot steer it"
     ]);
     assert.deepEqual(
       refused.map((error) => error._tag),
-      Array.from({ length: 3 }, () => "EnvironmentAuthorizationError"),
+      Array.from({ length: 4 }, () => "EnvironmentAuthorizationError"),
     );
     assert.deepEqual(calls, []);
+  }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
+);
+
+it.effect("Yokai computer RPC requires operation permission and forwards the bound identity", () =>
+  Effect.gen(function* () {
+    const calls: Array<unknown> = [];
+    const input = {
+      threadId: ThreadId.make("thread-yokai"),
+      yokaiId: "kappa",
+      action: { kind: "screen" as const },
+    };
+    const readOnly = yield* makeWorkflowClient([AuthOrchestrationReadScope], calls);
+    const denied = yield* readOnly[WS_METHODS.yokaiComputerControl](input).pipe(Effect.flip);
+    assert.equal(denied._tag, "EnvironmentAuthorizationError");
+    assert.deepEqual(calls, []);
+    const operator = yield* makeWorkflowClient(
+      [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+      calls,
+    );
+    const result = yield* operator[WS_METHODS.yokaiComputerControl](input);
+    assert.deepEqual(result, {
+      content: [{ type: "image", mimeType: "image/png", data: "aGVsbG8=" }],
+    });
+    assert.deepEqual(calls, [input]);
   }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
 );

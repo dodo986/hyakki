@@ -375,6 +375,19 @@ describe("ClaudeAdapterV2 native resume history", () => {
 });
 
 describe("ClaudeAdapterV2 runtime query policy", () => {
+  it("appends Yokai instructions to the Claude system prompt", () => {
+    const options = ClaudeAdapterV2.makeClaudeQueryOptions({
+      modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+      nativeThreadId: "yokai-thread",
+      resume: false,
+      cwd: "/workspace",
+      yokaiInstructions: "Always cite primary sources.",
+    });
+    assert.include(
+      (options.systemPrompt as { append: string }).append,
+      "Always cite primary sources.",
+    );
+  });
   it.each([
     "-- --thinking-display omitted",
     "--thinking-display summarized -- --thinking-display omitted",
@@ -456,6 +469,18 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
     });
     assert.isUndefined(bare.plugins);
     assert.isNull(bare.extraArgs?.["plugin-dir"]);
+  });
+
+  it("uses the authoritative Hyakki thread and home despite inherited casing", () => {
+    const environment = ClaudeAdapterV2.claudeThreadEnvironment(
+      { HYAKKI_HOME: "/correct", hyakki_home: "/wrong", hyakki_thread_id: "wrong", PATH: "/bin" },
+      "thread:correct",
+    );
+    assert.equal(environment.HYAKKI_HOME, "/correct");
+    assert.equal(environment.HYAKKI_THREAD_ID, "thread:correct");
+    assert.isUndefined(environment.hyakki_home);
+    assert.isUndefined(environment.hyakki_thread_id);
+    assert.equal(environment.PATH, "/bin");
   });
 
   it("gives delegated children Claude's subagent prompt cache TTL", () => {
@@ -992,6 +1017,12 @@ describe("ClaudeAdapterV2 Hyakki tool instructions", () => {
     assert.notInclude(append({ mcp: false, deviceToolsAvailable: true }), "## Hyakki devices");
   });
 
+  it("supplies native code search guidance without MCP", () => {
+    const text = append({ mcp: false, deviceToolsAvailable: false });
+    assert.include(text, "code find");
+    assert.include(text, "code search");
+  });
+
   it("gives the agent feedback line only to a session with Hyakki tools", () => {
     const feedback = (mcp: boolean, agentFeedback: "off" | "auto") =>
       append({ mcp, deviceToolsAvailable: false, agentFeedback }).includes("hyakki_feedback");
@@ -1242,6 +1273,126 @@ describe("ClaudeAdapterV2 session permissions", () => {
 });
 
 describe("ClaudeAdapterV2 Auto-accept edits", () => {
+  it.effect(
+    "binds Prowl to each Claude thread and revokes capabilities with the session scope",
+    () =>
+      Effect.gen(function* () {
+        const issued: Array<{ threadId: ThreadId; providerKind?: string }> = [];
+        const revoked: string[] = [];
+        const opened: Array<ClaudeAdapterV2.ClaudeAgentSdkQueryOptions> = [];
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const fileSystem = yield* FileSystem.FileSystem;
+            const adapter = yield* ClaudeAdapterV2.makeClaudeAdapterV2({
+              instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
+              settings: DEFAULT_CLAUDE_SETTINGS,
+              environment: {
+                HYAKKI_PROWL_RUN_CAPABILITY_FILE: "/stale",
+                hyakki_prowl_run_capability_file: "/stale-mixed-case",
+              },
+              attachmentsDir: yield* fileSystem.makeTempDirectoryScoped(),
+              fileSystem,
+              path: yield* Path.Path,
+              random: yield* SecureRandom.SecureRandom,
+              idAllocator: yield* IdAllocator.IdAllocatorV2,
+              issueProwlRunCapability: (identity) =>
+                Effect.sync(() => {
+                  issued.push(identity);
+                  return {
+                    path: `/private/${identity.threadId}`,
+                    revoke: Effect.sync(() => {
+                      revoked.push(identity.threadId);
+                    }),
+                  };
+                }),
+              queryRunner: {
+                allocateSessionId: Effect.succeed("native-thread-prowl"),
+                open: (input) =>
+                  Effect.sync(() => {
+                    opened.push(input.options);
+                    return {
+                      messages: Stream.never,
+                      offer: () => Effect.void,
+                      setModel: () => Effect.void,
+                      applyFlagSettings: () => Effect.void,
+                      setPermissionMode: () => Effect.void,
+                      renameSession: () => Effect.void,
+                      backgroundTasks: () => Effect.succeed(false),
+                      mcpServerStatus: Effect.succeed([]),
+                      readMcpResource: () => Effect.die("unused"),
+                      callMcpTool: () => Effect.die("unused"),
+                      mcpAuthenticate: () => Effect.die("unused"),
+                      mcpSubmitOAuthCallbackUrl: () => Effect.die("unused"),
+                      reconnectMcpServer: () => Effect.die("unused"),
+                      listPermissionRules: Effect.die("unused"),
+                      stopTask: () => Effect.void,
+                      interrupt: Effect.void,
+                      close: Effect.void,
+                    };
+                  }),
+                forkSession: () => Effect.die("unused"),
+                subagentLaunchToolUseId: () => Effect.succeed(null),
+                subagentModel: () => Effect.succeed(null),
+                assertComplete: Effect.void,
+              },
+            });
+            const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+              runtimeMode: "auto-accept-edits",
+              interactionMode: "default",
+              cwd: "/workspace",
+            });
+            for (const name of ["thread:one", "thread:two"]) {
+              const threadId = ThreadId.make(name);
+              const runtime = yield* adapter.openSession({
+                threadId,
+                providerSessionId: ProviderSessionId.make(`session:${name}`),
+                modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+                runtimePolicy,
+              });
+              const providerThread = yield* runtime.ensureThread({
+                threadId,
+                modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+                runtimePolicy,
+              });
+              yield* runtime.startTurn(
+                makeClaudeTestTurnInput({
+                  threadId,
+                  providerThread,
+                  now: yield* DateTime.now,
+                  attemptId: RunAttemptId.make(`attempt:${name}`),
+                  text: "Find a symbol.",
+                  attachments: [],
+                  runtimePolicy,
+                }),
+              );
+            }
+            assert.deepEqual(
+              issued.map(({ threadId, providerKind }) => ({ threadId, providerKind })),
+              [
+                { threadId: ThreadId.make("thread:one"), providerKind: "claude" },
+                { threadId: ThreadId.make("thread:two"), providerKind: "claude" },
+              ],
+            );
+            assert.deepEqual(
+              opened.map((options) => options.env?.HYAKKI_PROWL_RUN_CAPABILITY_FILE),
+              ["/private/thread:one", "/private/thread:two"],
+            );
+            assert.isUndefined(opened[0]?.env?.hyakki_prowl_run_capability_file);
+          }),
+        );
+        assert.sameMembers(revoked, ["thread:one", "thread:two"]);
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
+  );
+
   it.effect("asks before a command instead of allowing it", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -2015,6 +2166,7 @@ const captureSdkExecutablePaths = Effect.fn("captureSdkExecutablePaths")(functio
 ) {
   const executablePaths: Array<string | undefined> = [];
   const taskToolEnvironment: Array<string | undefined> = [];
+  const hyakkiHomes: Array<string | undefined> = [];
   const adapter = yield* ClaudeAdapterV2.createClaudeAdapterV2(
     {
       instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
@@ -2036,6 +2188,7 @@ const captureSdkExecutablePaths = Effect.fn("captureSdkExecutablePaths")(functio
         Effect.sync(() => {
           executablePaths.push(input.options.pathToClaudeCodeExecutable);
           taskToolEnvironment.push(input.options.env?.CLAUDE_CODE_ENABLE_TODO_TOOLS);
+          hyakkiHomes.push(input.options.env?.HYAKKI_HOME);
           return {
             messages: Stream.never,
             offer: () => Effect.void,
@@ -2084,10 +2237,28 @@ const captureSdkExecutablePaths = Effect.fn("captureSdkExecutablePaths")(functio
       attachments: [],
     }),
   );
-  return { executablePaths, taskToolEnvironment };
+  return { executablePaths, taskToolEnvironment, hyakkiHomes };
 });
 
 describe("ClaudeAdapterV2 executable path", () => {
+  it.effect("passes the active Hyakki home to Claude", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { hyakkiHomes } = yield* captureSdkExecutablePaths("claude");
+        assert.match(hyakkiHomes[0] ?? "", /hyakki-claude-binary-path-/);
+      }),
+    ).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          ProviderInstallationGate.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
   it.effect("follows a bare claude on Windows to the npm package executable", () =>
     Effect.scoped(
       Effect.gen(function* () {

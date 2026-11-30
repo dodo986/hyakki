@@ -404,6 +404,170 @@ describe("DesktopBackendConfiguration", () => {
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
+  it.effect("resolveWsl builds and selects the Linux dev worker in the pinned distro", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "hyakki-desktop-backend-config-test-",
+      });
+      const entryPath = path.join(baseDir, "apps/server/dist/bin.mjs");
+      yield* fileSystem.makeDirectory(path.dirname(entryPath), { recursive: true });
+      yield* fileSystem.writeFileString(entryPath, "");
+
+      const observedDistros: Array<string | null> = [];
+      const config = yield* Effect.gen(function* () {
+        const configuration = yield* DesktopBackendConfiguration.DesktopBackendConfiguration;
+        return yield* configuration.resolveWsl({ port: 5000, distro: null });
+      }).pipe(
+        Effect.provide(
+          layerBackendConfiguration().pipe(
+            Layer.provideMerge(layerServerExposure),
+            Layer.provideMerge(DesktopAppSettings.layerTest()),
+            Layer.provideMerge(
+              DesktopWslServerTree.layerTest({ result: { ok: true, root: baseDir } }),
+            ),
+            Layer.provideMerge(
+              DesktopWslEnvironment.layerTest({
+                isAvailable: true,
+                distros: [
+                  { name: "Debian", isDefault: false, version: 2 },
+                  { name: "Ubuntu", isDefault: true, version: 2 },
+                ],
+                windowsToWslPath: (distro) => {
+                  observedDistros.push(distro);
+                  return Option.some("/repo");
+                },
+                ensureDevProwl: (distro, root) => {
+                  observedDistros.push(distro);
+                  return { ok: true, path: `${root}/.hyakki/prowl-engine/hyakki-prowl-engine` };
+                },
+                ensureNodePty: (distro) => {
+                  observedDistros.push(distro);
+                  return {
+                    ok: true,
+                    nodePath: "/usr/bin/node",
+                    resolvedPath: "/usr/bin:/bin",
+                    hyakkiHome: null,
+                  };
+                },
+                getDistroIp: (distro) => {
+                  observedDistros.push(distro);
+                  return Option.some("172.27.0.99");
+                },
+              }),
+            ),
+            Layer.provideMerge(
+              layerEnvironment(baseDir, {
+                isPackaged: false,
+                appPath: baseDir,
+                platform: "win32",
+                resourcesPath: baseDir,
+              }),
+            ),
+          ),
+        ),
+        Effect.provideService(HostProcess.Environment, {
+          HYAKKI_DEV_PROWL_ENGINE_PATH: "C:\\old.exe",
+          WSLENV: "HYAKKI_DEV_PROWL_ENGINE_PATH/p",
+        }),
+      );
+
+      assert.isTrue(
+        Option.isNone(config.preflightFailure),
+        JSON.stringify(config.preflightFailure),
+      );
+      assert.equal(config.runningDistro, "Ubuntu");
+      assert.deepEqual(config.args.slice(0, 5), ["-d", "Ubuntu", "--cd", "~", "--exec"]);
+      assert.deepEqual(observedDistros, ["Ubuntu", "Ubuntu", "Ubuntu", "Ubuntu"]);
+      assert.equal(
+        config.bootstrap.prowlEnginePath,
+        "/repo/.hyakki/prowl-engine/hyakki-prowl-engine",
+      );
+      assert.isUndefined(config.env.HYAKKI_DEV_PROWL_ENGINE_PATH);
+      assert.isTrue(Option.isNone(config.preflightFailure));
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
+
+  it.effect("resolveWsl blocks startup if the Linux dev worker build fails", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "hyakki-desktop-backend-config-test-",
+      });
+      const entryPath = path.join(baseDir, "apps/server/dist/bin.mjs");
+      yield* fileSystem.makeDirectory(path.dirname(entryPath), { recursive: true });
+      yield* fileSystem.writeFileString(entryPath, "");
+
+      const observedDistros: Array<string | null> = [];
+      const config = yield* Effect.gen(function* () {
+        const configuration = yield* DesktopBackendConfiguration.DesktopBackendConfiguration;
+        return yield* configuration.resolveWsl({ port: 5000, distro: null });
+      }).pipe(
+        Effect.provide(
+          layerBackendConfiguration().pipe(
+            Layer.provideMerge(layerServerExposure),
+            Layer.provideMerge(DesktopAppSettings.layerTest()),
+            Layer.provideMerge(
+              DesktopWslServerTree.layerTest({ result: { ok: true, root: baseDir } }),
+            ),
+            Layer.provideMerge(
+              DesktopWslEnvironment.layerTest({
+                isAvailable: true,
+                distros: [
+                  { name: "Debian", isDefault: false, version: 2 },
+                  { name: "Ubuntu", isDefault: true, version: 2 },
+                ],
+                windowsToWslPath: (distro) => {
+                  observedDistros.push(distro);
+                  return Option.some("/repo");
+                },
+                ensureDevProwl: (distro, root) => {
+                  observedDistros.push(distro);
+                  return { ok: false, reason: `cannot build ${root}` };
+                },
+                ensureNodePty: (distro) => {
+                  observedDistros.push(distro);
+                  return {
+                    ok: true,
+                    nodePath: "/usr/bin/node",
+                    resolvedPath: "/usr/bin:/bin",
+                    hyakkiHome: null,
+                  };
+                },
+                getDistroIp: (distro) => {
+                  observedDistros.push(distro);
+                  return Option.some("172.27.0.99");
+                },
+              }),
+            ),
+            Layer.provideMerge(
+              layerEnvironment(baseDir, {
+                isPackaged: false,
+                appPath: baseDir,
+                platform: "win32",
+                resourcesPath: baseDir,
+              }),
+            ),
+          ),
+        ),
+        Effect.provideService(HostProcess.Environment, {
+          HYAKKI_DEV_PROWL_ENGINE_PATH: "C:\\old.exe",
+          WSLENV: "HYAKKI_DEV_PROWL_ENGINE_PATH/p",
+        }),
+      );
+
+      assert.isTrue(Option.isSome(config.preflightFailure));
+      if (Option.isSome(config.preflightFailure)) {
+        assert.isTrue(config.preflightFailure.value.fatal);
+        assert.include(config.preflightFailure.value.reason, "cannot build /repo");
+      }
+      assert.isUndefined(config.bootstrap.prowlEnginePath);
+      assert.isUndefined(config.env.HYAKKI_DEV_PROWL_ENGINE_PATH);
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
+
   it.effect("resolveWsl launches a packaged backend from the WSL-local runtime cache", () => {
     const observedArchives: Array<{
       windowsArchivePath: string;
@@ -1011,6 +1175,7 @@ describe("DesktopBackendConfiguration", () => {
       const dirname = `${resourcesPath}/app.asar/apps/desktop/dist-electron`;
       const embeddedMonitorPath = `${resourcesPath}/app.asar/apps/desktop/prod-resources/resource-monitor/hyakki-resource-monitor`;
       const monitorPath = path.join(resourcesPath, "resource-monitor/hyakki-resource-monitor");
+      const prowlPath = path.join(resourcesPath, "prowl-engine/hyakki-prowl-engine");
       yield* fileSystem.makeDirectory(
         `${resourcesPath}/app.asar/apps/desktop/prod-resources/resource-monitor`,
         { recursive: true },
@@ -1018,14 +1183,18 @@ describe("DesktopBackendConfiguration", () => {
       yield* fileSystem.makeDirectory(`${resourcesPath}/resource-monitor`, {
         recursive: true,
       });
+      yield* fileSystem.makeDirectory(`${resourcesPath}/prowl-engine`, { recursive: true });
       yield* fileSystem.writeFileString(embeddedMonitorPath, "embedded");
       yield* fileSystem.writeFileString(monitorPath, "binary");
       yield* fileSystem.chmod(monitorPath, 0o755);
+      yield* fileSystem.writeFileString(prowlPath, "binary");
+      yield* fileSystem.chmod(prowlPath, 0o755);
 
       yield* Effect.gen(function* () {
         const configuration = yield* DesktopBackendConfiguration.DesktopBackendConfiguration;
         const config = yield* configuration.resolvePrimary;
         assert.equal(config.bootstrap.resourceMonitorPath, monitorPath);
+        assert.equal(config.bootstrap.prowlEnginePath, prowlPath);
         assert.equal(config.bootstrap.desktopTelemetryFd, 4);
         assert.equal(config.bootstrap.desktopTelemetryControlFd, 5);
       }).pipe(

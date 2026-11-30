@@ -8,6 +8,27 @@ import * as HostProcess from "@hyakki/shared/HostProcess";
 import { mergeProviderInstanceEnvironment } from "./instanceEnvironment.ts";
 
 describe("mergeProviderInstanceEnvironment", () => {
+  it.effect("does not inherit Prowl session routing through provider environment", () =>
+    Effect.gen(function* () {
+      const environment = yield* mergeProviderInstanceEnvironment(
+        [
+          { name: "HYAKKI_PROWL_RUN_CAPABILITY_FILE", value: "/private/config", sensitive: false },
+          { name: "hyakki_prowl_sandbox_required", value: "1", sensitive: false },
+          { name: "Hyakki_Prowl_Sandbox_Worker", value: "/stale/worker", sensitive: false },
+        ],
+        {
+          hyakki_prowl_run_capability_file: "/private/inherited",
+          HYAKKI_PROWL_SANDBOX_REQUIRED: "1",
+          HYAKKI_PROWL_SANDBOX_WORKER: "/stale/worker",
+          HYAKKI_PROWL_SANDBOX_WORKSPACE: "/stale/workspace",
+          HYAKKI_PROWL_SANDBOX_WORKSPACE_FILE: "/stale/workspace.json",
+          PATH: "/bin",
+        },
+      );
+      expect(environment).toEqual({ PATH: "/bin" });
+    }),
+  );
+
   it.effect.each([
     { value: "~/.account", tail: ".account" },
     { value: "~\\.account\\work", tail: ".account\\work" },

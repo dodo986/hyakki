@@ -12,6 +12,7 @@ import {
   EnvironmentId,
   PreviewTabId,
   ProviderInstanceId,
+  ProjectId,
   ThreadId,
   type PreviewAutomationLoadError,
   type PreviewAutomationResizeResult,
@@ -36,6 +37,7 @@ import { chromium, type BrowserContext, type Page } from "playwright-core";
 import { beforeEach, expect, vi } from "vite-plus/test";
 
 import * as ServerConfig from "../config.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as Broker from "../mcp/PreviewAutomationBroker.ts";
 import * as DesktopChannel from "./DesktopBrowserChannel.ts";
@@ -456,7 +458,24 @@ const asSession = (providerSessionId: string) => ({
 });
 const dependencies = Layer.mergeAll(
   Broker.layer,
-  Manager.layer,
+  Manager.layer.pipe(
+    Layer.provide(
+      ServerSettings.ServerSettingsService.layerTest({
+        yokais: [
+          {
+            id: "browser-yokai",
+            name: "Kappa",
+            role: "",
+            description: "",
+            instructions: "",
+            projectId: ProjectId.make("project"),
+            threadId: ThreadId.make("yokai-browser-thread"),
+            modelSelection: null,
+          },
+        ],
+      }),
+    ),
+  ),
   Layer.succeed(ServerEnvironment.ServerEnvironment, {
     getEnvironmentId: Effect.succeed(scope.environmentId),
     getDescriptor: Effect.die("unused descriptor"),
@@ -3887,6 +3906,42 @@ it.effect(
         });
       }),
     ).pipe(Effect.provide(layer)),
+);
+
+it.effect("a Yokai can open another tab using its own persistent profile", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const broker = yield* Broker.PreviewAutomationBroker;
+      const yokaiScope = {
+        ...scope,
+        thread: { ...scope.thread, threadId: ThreadId.make("yokai-browser-thread") },
+      };
+      yield* Effect.yieldNow;
+      const first = yield* broker.invoke<PreviewAutomationStatus>({
+        scope: yokaiScope,
+        operation: "open",
+        input: { reuseExistingTab: false, show: false },
+      });
+      const profile = first.tabs?.find((tab) => tab.tabId === first.tabId)?.profileId;
+      expect(profile).toMatch(/^yokai-/);
+      expect(first.defaultProfileId).toBe(profile);
+      expect(first.profiles).toEqual([{ id: profile, name: "Yokai browser" }]);
+      const second = yield* broker.invoke<PreviewAutomationStatus>({
+        scope: yokaiScope,
+        operation: "open",
+        input: { reuseExistingTab: false, show: false, profileId: profile },
+      });
+      expect(second.tabs?.find((tab) => tab.tabId === second.tabId)?.profileId).toBe(profile);
+      const other = yield* broker
+        .invoke<PreviewAutomationStatus>({
+          scope: yokaiScope,
+          operation: "open",
+          input: { reuseExistingTab: false, show: false, profileId: "default" },
+        })
+        .pipe(Effect.flip);
+      expect(other.message).toContain("This Yokai uses its own browser profile");
+    }),
+  ).pipe(Effect.provide(layer)),
 );
 
 // Holds the next profile save at its temp-file cleanup, after the rename, until released.

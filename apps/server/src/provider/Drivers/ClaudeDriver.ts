@@ -193,6 +193,9 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
         scopedLimitNames,
         onUsageLimits: (update) => snapshot.applyUsageLimits(update),
         onSessionInit: (cwd) => Queue.offer(workspaceRescans, cwd).pipe(Effect.asVoid),
+        ...(host.issueProwlRunCapability === undefined
+          ? {}
+          : { issueProwlRunCapability: host.issueProwlRunCapability }),
         modelCatalog,
         routeModelCatalog: modelRoutes.route,
       },

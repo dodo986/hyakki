@@ -42,7 +42,6 @@ import { TestClock } from "effect/testing";
 
 import type * as ProviderAdapter from "@hyakki/provider-core/server/ProviderAdapter";
 import * as McpProviderSessions from "@hyakki/provider-core/server/McpProviderSessions";
-import { buildRuntimeInstructions } from "@hyakki/provider-core/server/runtimeInstructions";
 import { HYAKKI_CREDENTIAL_INSTRUCTIONS } from "@hyakki/provider-core/server/orchestrationInstructions";
 import { htmlRenderFromToolItem, sentMessageFromToolItem } from "@hyakki/shared/toolOutput";
 import * as IdAllocator from "@hyakki/provider-core/server/IdAllocator";
@@ -345,6 +344,7 @@ const resumed = (
     readonly resolveExtractedTextPath?: (path: string) => Effect.Effect<string | undefined>;
     readonly fileSystem?: FileSystem.FileSystem;
     readonly onPrompt?: (input: unknown) => void;
+    readonly onInstructions?: (input: unknown) => void;
   },
 ) =>
   Effect.gen(function* () {
@@ -382,6 +382,9 @@ const resumed = (
         ...(options?.borrowers === undefined ? {} : { borrowers: options.borrowers }),
         ...(options?.fileSystem === undefined ? {} : { fileSystem: options.fileSystem }),
         ...(options?.onPrompt === undefined ? {} : { onPrompt: options.onPrompt }),
+        ...(options?.onInstructions === undefined
+          ? {}
+          : { onInstructions: options.onInstructions }),
         ...(options?.external === undefined ? {} : { external: options.external }),
         ...(options?.processExit === undefined ? {} : { processExit: options.processExit }),
         ...(options?.beforeResponse === undefined
@@ -486,6 +489,29 @@ const nativeGoal = (status: "active" | "paused" | "complete") => ({
 });
 
 it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
+  it.effect("sends Yokai memories with its own conversation prompt", () =>
+    Effect.gen(function* () {
+      const prompts: Array<unknown> = [];
+      const { runtime, thread } = yield* resumed(
+        [
+          out("session.prompt", { sessionID: SESSION, text: "<any>" }),
+          promptAccepted,
+          event("session.execution.succeeded", { sessionID: SESSION }),
+        ],
+        { onPrompt: (input) => prompts.push(input) },
+      );
+      const terminal = yield* terminalOf(runtime).pipe(Effect.forkScoped);
+      yield* runtime.startTurn({
+        ...turnInput(thread),
+        yokaiInstructions: "Cite primary sources.",
+        appContext: [{ key: "yokai_memories", text: '["Prefers citations."]' }],
+      });
+      assert.deepInclude(prompts[0], {
+        text: '<external_yokai_memories>["Prefers citations."]</external_yokai_memories>\n\nhi',
+      });
+      assert.equal((yield* Fiber.join(terminal))?.status, "completed");
+    }),
+  );
   it.effect("switches the session's model and variant before a turn that changed them", () =>
     Effect.gen(function* () {
       const { runtime, thread } = yield* resumed([
@@ -5924,6 +5950,7 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
         event("session.execution.succeeded", { sessionID: SESSION }),
       ];
       const prompts: Array<unknown> = [];
+      const instructionUpdates: Array<unknown> = [];
       // Idle Location eviction drops OpenCode's runtime MCP servers without a reconnect.
       const { runtime, thread } = yield* resumed(
         [
@@ -5935,17 +5962,17 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
           out("session.instructions.entry.put", {
             sessionID: SESSION,
             key: "hyakki",
-            value: [
-              buildRuntimeInstructions({ harness: "OpenCode", model: bigPickle.model }),
-              HYAKKI_CREDENTIAL_INSTRUCTIONS,
-            ].join("\n\n"),
+            value: "<any>",
           }),
           reply("session.instructions.entry.put", null),
           ...turn,
           out("mcp.remove", { server, "location[directory]": WORK }),
           reply("mcp.remove", null),
         ],
-        { onPrompt: (input) => prompts.push(input) },
+        {
+          onPrompt: (input) => prompts.push(input),
+          onInstructions: (input) => instructionUpdates.push(input),
+        },
       );
       for (let index = 0; index < 2; index++) {
         const terminal = yield* terminalOf(runtime).pipe(Effect.forkScoped);
@@ -5959,6 +5986,13 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
         yield* Fiber.join(started);
         assert.equal((yield* Fiber.join(terminal))?.status, "completed");
       }
+      const update = instructionUpdates[0];
+      assert.isObject(update);
+      const value = Reflect.get(update as object, "value");
+      assert.isString(value);
+      assert.include(value as string, HYAKKI_CREDENTIAL_INSTRUCTIONS);
+      assert.include(value as string, threadId);
+      assert.include(value as string, "--base-dir");
     }),
   );
 

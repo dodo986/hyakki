@@ -72,6 +72,14 @@ export const UsageBucket = Schema.Struct({
 });
 export type UsageBucket = typeof UsageBucket.Type;
 
+export const UsageProwlSavingsBucket = Schema.Struct({
+  day: UsageDay,
+  hourStart: Schema.optional(TrimmedNonEmptyString),
+  provider: Schema.optional(UsageProviderKind),
+  estimatedTokens: NonNegativeInt,
+});
+export type UsageProwlSavingsBucket = typeof UsageProwlSavingsBucket.Type;
+
 export const UsageSourceFingerprint = Schema.Struct({
   hostId: TrimmedNonEmptyString,
   provider: UsageProviderKind,
@@ -155,6 +163,7 @@ export const UsageSummary = Schema.Struct({
   sinceDay: UsageDay,
   untilDay: UsageDay,
   buckets: ForwardCompatibleArray(UsageBucket),
+  prowlSavings: Schema.optional(ForwardCompatibleArray(UsageProwlSavingsBucket)),
   sources: ForwardCompatibleArray(UsageSource),
   pricing: UsagePricing,
   scanDurationMs: NonNegativeInt,

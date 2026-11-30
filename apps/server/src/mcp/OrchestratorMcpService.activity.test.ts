@@ -1712,6 +1712,8 @@ it("gmailListRecent binds a PIN card to the tagged user turn, mailbox operation,
   const ref = SecretRef.make("secret-ref:0123456789abcdef0123456789abcdef");
   let text = 'Show my latest messages from vault:"gmail".';
   let sourceMessageId = "current-user-message";
+  let disableGmail = false;
+  let revokeGmailBeforeRead = false;
   let failServiceRead = false;
   const serviceReads: Array<unknown> = [];
   let serviceRevision = "a".repeat(32);
@@ -1803,7 +1805,33 @@ it("gmailListRecent binds a PIN card to the tagged user turn, mailbox operation,
               browserToolsAvailable: false,
             }),
         }),
-        ServerSettings.layerTest(),
+        Layer.effect(
+          ServerSettings.ServerSettingsService,
+          Effect.gen(function* () {
+            const settings = yield* ServerSettings.ServerSettingsService;
+            return {
+              ...settings,
+              getSettings: settings.getSettings.pipe(
+                Effect.map((value) => ({
+                  ...value,
+                  yokais: [
+                    {
+                      id: "kappa",
+                      name: "Kappa",
+                      role: "",
+                      description: "",
+                      instructions: "",
+                      projectId,
+                      threadId: parentThreadId,
+                      modelSelection: null,
+                      disabledPrivateReadServices: disableGmail ? ["gmail" as const] : [],
+                    },
+                  ],
+                })),
+              ),
+            };
+          }),
+        ).pipe(Layer.provide(ServerSettings.layerTest())),
         Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
         Layer.mock(ProjectService.ProjectService)({}),
         Layer.mock(SecretRequests.SecretRequests)({
@@ -1834,8 +1862,11 @@ it("gmailListRecent binds a PIN card to the tagged user turn, mailbox operation,
                 })
               : Effect.fail(new SecretRequestError({ reason: "vault_tag_unavailable" })),
           savedRef: () => Effect.succeedSome(ref),
-          consumeGmail: (input) =>
-            Effect.sync(() => {
+          consumeGmail: (input, current) =>
+            Effect.gen(function* () {
+              if (revokeGmailBeforeRead) disableGmail = true;
+              if (!(yield* current))
+                return yield* new SecretRequestError({ reason: "agent_stopped" });
               reads.push(input);
               return { status: "displayed" as const, count: 5 };
             }),
@@ -1851,6 +1882,13 @@ it("gmailListRecent binds a PIN card to the tagged user turn, mailbox operation,
   await Effect.gen(function* () {
     const service = yield* OrchestratorMcpService.OrchestratorMcpService;
     const input = { vaultTitle: "gmail", clientRequestId: "read-mail" };
+    disableGmail = true;
+    expect((yield* service.gmailListRecent(scope, input).pipe(Effect.flip)).code).toBe(
+      "capability_denied",
+    );
+    expect(cards).toHaveLength(0);
+    expect(reads).toHaveLength(0);
+    disableGmail = false;
     expect(
       (yield* service
         .gmailListRecent(
@@ -2024,5 +2062,11 @@ it("gmailListRecent binds a PIN card to the tagged user turn, mailbox operation,
     yield* TestClock.adjust("500 millis");
     expect(yield* Fiber.join(onboarding)).toEqual({ status: "displayed", count: 5 });
     expect(cards).toHaveLength(1);
+    const readCount = reads.length;
+    revokeGmailBeforeRead = true;
+    expect((yield* service.gmailListRecent(scope, input).pipe(Effect.flip)).message).toBe(
+      "The private read could not be completed.",
+    );
+    expect(reads).toHaveLength(readCount);
   }).pipe(Effect.provide(Layer.merge(layer, TestClock.layer())), Effect.runPromise);
 });

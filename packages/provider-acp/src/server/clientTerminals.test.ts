@@ -108,30 +108,44 @@ describe("AcpClientTerminals", () => {
             : {
                 HYAKKI_ACP_MCP_AUTHORIZATION: sessionId === "session-a" ? "token-a" : "token-b",
                 HYAKKI_THREAD_ID: sessionId,
+                HYAKKI_HOME: "/trusted/home",
+                ...(sessionId === "session-b"
+                  ? { HYAKKI_PROWL_RUN_CAPABILITY_FILE: "/private/session-b" }
+                  : {}),
               },
       });
       yield* Effect.addFinalizer(() => terminals.disposeAll);
       inheritedEnvironment.HYAKKI_TEST_INHERITED = "refreshed";
 
       for (const [sessionId, expected] of [
-        ["session-a", "token-a||session-a|refreshed|HYAKKI_TEST_OVERRIDE=request"],
-        ["session-b", "token-b||session-b|refreshed|HYAKKI_TEST_OVERRIDE=request"],
-        ["unknown", "|||refreshed|HYAKKI_TEST_OVERRIDE=inherited"],
+        ["session-a", "token-a||session-a|/trusted/home|refreshed||HYAKKI_TEST_OVERRIDE=request"],
+        [
+          "session-b",
+          "token-b||session-b|/trusted/home|refreshed|HYAKKI_PROWL_RUN_CAPABILITY_FILE=/private/session-b||HYAKKI_TEST_OVERRIDE=request",
+        ],
+        ["unknown", "||||refreshed||HYAKKI_TEST_OVERRIDE=inherited"],
       ] as const) {
         const created = yield* terminals.create({
           sessionId,
           command: process.execPath,
           args: [
             "-e",
-            "const env = process.env; process.stdout.write([env.HYAKKI_ACP_MCP_AUTHORIZATION ?? '', env.hyakki_Acp_Mcp_Endpoint ?? '', env.HYAKKI_THREAD_ID ?? '', env.HYAKKI_TEST_INHERITED, ...Object.keys(env).filter((name) => name.toUpperCase() === 'HYAKKI_TEST_OVERRIDE').map((name) => name + '=' + env[name])].join('|'))",
+            "const env = process.env; process.stdout.write([env.HYAKKI_ACP_MCP_AUTHORIZATION ?? '', env.hyakki_Acp_Mcp_Endpoint ?? '', env.HYAKKI_THREAD_ID ?? '', env.HYAKKI_HOME ?? '', env.HYAKKI_TEST_INHERITED, ...Object.keys(env).filter((name) => name.toUpperCase().startsWith('HYAKKI_PROWL_')).map((name) => name + '=' + env[name]), '', ...Object.keys(env).filter((name) => name.toUpperCase() === 'HYAKKI_TEST_OVERRIDE').map((name) => name + '=' + env[name])].join('|'))",
           ],
           ...(sessionId === "unknown"
             ? {}
             : {
                 env: [
+                  { name: "hyakki_thread_id", value: "other-thread" },
+                  { name: "hyakki_home", value: "/untrusted/home" },
+                  { name: "hyakki_acp_mcp_authorization", value: "other-token" },
                   { name: "HYAKKI_TEST_OVERRIDE", value: "first" },
                   { name: "hyakki_Test_Override", value: "second" },
                   { name: "HYAKKI_TEST_OVERRIDE", value: "request" },
+                  { name: "HYAKKI_PROWL_RUN_CAPABILITY_FILE", value: "/private/request" },
+                  { name: "hyakki_prowl_run_capability_file", value: "/private/request-lower" },
+                  { name: "HYAKKI_PROWL_SANDBOX_REQUIRED", value: "1" },
+                  { name: "hyakki_prowl_sandbox_worker", value: "/untrusted/worker" },
                 ],
               }),
         });
@@ -145,6 +159,8 @@ describe("AcpClientTerminals", () => {
         HYAKKI_ACP_MCP_AUTHORIZATION: "launching-thread-token",
         hyakki_Acp_Mcp_Endpoint: "launching-thread-endpoint",
         HYAKKI_THREAD_ID: "launching-thread",
+        hyakki_prowl_run_capability_file: "/private/stale",
+        HYAKKI_PROWL_SANDBOX_WORKSPACE_FILE: "/stale/workspace",
         HYAKKI_TEST_INHERITED: "kept",
         HYAKKI_TEST_OVERRIDE: "inherited",
       }),

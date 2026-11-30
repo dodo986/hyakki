@@ -7,6 +7,30 @@ import {
 } from "./runtimeInstructions.ts";
 
 describe("buildRuntimeInstructions", () => {
+  it("omits code intelligence when it is supplied separately", () => {
+    const instructions = buildRuntimeInstructions({ harness: "Codex", codeIntelligence: false });
+    assert.notInclude(instructions, "<hyakki_code>");
+  });
+  it("gives the exact launcher-safe command for symbol discovery", () => {
+    const instructions = buildRuntimeInstructions({ harness: "Codex" });
+    assert.include(instructions, '"${HYAKKI_CLI_PATH:-hyakki}" code find "symbol"');
+  });
+  it("uses PowerShell syntax to select the bundled launcher on Windows", () => {
+    const instructions = buildRuntimeInstructions({ harness: "Codex" });
+    assert.include(instructions, '& $env:HYAKKI_CLI_PATH code find "symbol"');
+    assert.include(instructions, 'hyakki code find "symbol"');
+  });
+  it("supplies explicit code search scope for a shared harness", () => {
+    const options = { harness: "OpenCode" } as const;
+    const instructions = buildRuntimeInstructions({
+      ...options,
+      codeScope: { threadId: "thread:test", baseDir: "/tmp/hyakki test" },
+    });
+    assert.include(instructions, "thread:test");
+    assert.include(instructions, "/tmp/hyakki test");
+    assert.include(instructions, "--thread");
+    assert.include(instructions, "--base-dir");
+  });
   it("leaves PR linking to a session that already carries it, and keeps runtime identity", () => {
     const instructions = buildRuntimeInstructions({
       harness: "Antigravity",
@@ -16,6 +40,15 @@ describe("buildRuntimeInstructions", () => {
 
     assert.include(instructions, "through the Antigravity harness, as gemini-3.8-flash.");
     assert.notInclude(instructions, "<pull_request_linking>");
+  });
+
+  it("allows a scoped manual review when structured review is unavailable", () => {
+    const instructions = buildRuntimeInstructions({ harness: "Codex" });
+    assert.include(
+      instructions,
+      "If structured review is unavailable, review the scoped changes with available tools",
+    );
+    assert.include(instructions, "say structured validation was unavailable");
   });
 
   it("links PRs the agent creates, takes over, or pushes to, and no others", () => {

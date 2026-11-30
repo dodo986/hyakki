@@ -160,6 +160,7 @@ export const WorkflowDefinitionGetInput = Schema.Struct({});
 export const WorkflowDefinitionSaveInput = Schema.Struct({
   name: Schema.String,
   source: Schema.String,
+  expectedSource: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 export const WorkflowDefinitionDeleteInput = Schema.Struct({ name: Schema.String });
 export const WorkflowDefinitionChangeResult = Schema.Struct({
@@ -267,6 +268,7 @@ export const WorkflowRunGetInput = Schema.Struct({ runId: Schema.String });
  */
 export const WorkflowRunsAboutInput = Schema.Struct({
   subject: Schema.String,
+  threadId: Schema.optionalKey(Schema.String),
   issue: Schema.optionalKey(IssueRef),
   pullRequest: Schema.optionalKey(PullRequestRef),
 });
@@ -323,6 +325,12 @@ export const WorkflowAnswerInput = Schema.Struct({
 });
 
 export const WorkflowRunResumeInput = Schema.Struct({ runId: Schema.String });
+export const WorkflowRunStartInput = Schema.Struct({
+  workflow: Schema.String,
+  input: Schema.Json,
+  idempotencyKey: Schema.String,
+});
+export const WorkflowRunStartResult = Schema.Struct({ runId: Schema.String });
 
 export const WorkflowRunCancelInput = Schema.Struct({
   runId: Schema.String,

@@ -229,6 +229,7 @@ import {
 import { planThreadDeletion } from "./ThreadDeletion.ts";
 import type * as ProviderAdapter from "@hyakki/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
+import { withYokaiThreadBinding } from "../yokai/YokaiThreadSettingsGuard.ts";
 
 const isMessageQuestionAnswer = Schema.is(
   Schema.Union([TrimmedNonEmptyString, Schema.NonEmptyArray(TrimmedNonEmptyString)]),
@@ -7397,6 +7398,30 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (command.manualContinuationOfRunId !== undefined) {
       const source = projection.runs.find((run) => run.id === command.manualContinuationOfRunId);
       const limited = latestRootProviderFailure(source ?? null, projection.turnItems);
+      const now = yield* DateTime.now;
+      let backupStillAllowed = true;
+      if (command.automaticYokaiContinuation === true) {
+        const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+        const selection = command.modelSelection;
+        const owners = settings.yokais.filter((profile) => profile.threadId === command.threadId);
+        backupStillAllowed =
+          selection !== undefined &&
+          owners.length === 1 &&
+          resolveProjectProviderInstanceEnabled(
+            settings,
+            projection.thread.projectId,
+            selection.instanceId,
+          ) &&
+          owners.some(
+            (profile) =>
+              profile.projectId === projection.thread.projectId &&
+              profile.backupModels?.automatic === true &&
+              profile.backupModels.order.some(
+                (model) =>
+                  model.instanceId === selection.instanceId && model.model === selection.model,
+              ),
+          );
+      }
       if (
         command.dispatchMode.type !== "start_immediately" ||
         source === undefined ||
@@ -7405,7 +7430,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         latestExecutedRun(projection.runs)?.id !== source.id ||
         projection.thread.archivedAt !== null ||
         projection.thread.deletedAt !== null ||
-        projection.runtimeRequests.some((request) => request.status === "pending")
+        projection.runtimeRequests.some((request) => request.status === "pending") ||
+        !backupStillAllowed ||
+        (command.automaticYokaiContinuation === true &&
+          (limited?.class !== "usage_limit" ||
+            projection.thread.settledOverride === "settled" ||
+            (projection.thread.snoozedUntil != null &&
+              DateTime.toEpochMillis(projection.thread.snoozedUntil) >
+                DateTime.toEpochMillis(now))))
       ) {
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
@@ -7969,7 +8001,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         : {
             source: { kind: "system" as const },
             outcome: "updated" as const,
-            summary: "Resumed thread",
+            summary:
+              command.automaticYokaiContinuation === true
+                ? `Switched to backup model ${command.modelSelection?.model ?? ""}`.trim()
+                : "Resumed thread",
           };
     const dispatchText =
       command.manualContinuationOfRunId !== undefined
@@ -16909,7 +16944,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     );
 
   // dispatchWithReceiptEffect owns the dispatch span; this wrapper selects the thread locks.
-  const dispatchWithReceipt = Effect.fnUntraced(function* (command: OrchestrationV2ServerCommand) {
+  const dispatchWithReceipt = Effect.fnUntraced(function* (
+    command: OrchestrationV2ServerCommand,
+  ): Effect.fn.Return<OrchestratorV2DispatchResult, OrchestratorV2Error> {
     // The latest stable run is the one with a checkpoint. Wait for a just-completed run's capture,
     // outside the locks its commit takes, so a fork right after a turn starts from that turn.
     if (
@@ -16929,6 +16966,33 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       commandThreadId(command),
       dispatchWithReceiptEffect(command),
     );
+    if (
+      (command.type === "thread.model-selection.set" ||
+        command.type === "thread.runtime-mode.set") &&
+      command.expectedYokaiId !== undefined
+    ) {
+      return yield* withYokaiThreadBinding(
+        serverSettings,
+        command.threadId,
+        command.expectedYokaiId,
+        dispatch,
+        () =>
+          new OrchestratorCommandRejectedError({
+            commandId: command.commandId,
+            commandType: command.type,
+          }),
+      ).pipe(
+        Effect.mapError((error) =>
+          error._tag === "ServerSettingsError"
+            ? new OrchestratorDispatchError({
+                commandId: command.commandId,
+                commandType: command.type,
+                cause: error,
+              })
+            : error,
+        ),
+      );
+    }
     // A fork holds its source's lock, so a source deletion and its fork never interleave. A
     // parent's lock comes before its side chats' locks. A side chat fork from a side chat or a
     // fork onto an existing thread would invert that order; dispatch rejects both, so they skip it.

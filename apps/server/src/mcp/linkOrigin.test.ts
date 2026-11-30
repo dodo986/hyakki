@@ -1,3 +1,5 @@
+import * as YokaiMemoryService from "../yokai/YokaiMemoryService.ts";
+import * as YokaiTablesService from "../yokai/YokaiTablesService.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -115,7 +117,10 @@ const layerLaunches = Layer.effect(
 );
 
 const layerTools = Layer.mergeAll(
-  McpHttpServer.layerOrchestratorToolkit,
+  McpHttpServer.layerOrchestratorToolkit.pipe(
+    Layer.provide(Layer.mock(YokaiMemoryService.YokaiMemoryService)({})),
+    Layer.provide(Layer.mock(YokaiTablesService.YokaiTablesService)({})),
+  ),
   McpHttpServer.layerThreadToolkit,
   McpHttpServer.layerProjectRegistration,
 ).pipe(

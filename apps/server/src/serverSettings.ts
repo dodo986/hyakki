@@ -751,6 +751,23 @@ const make = Effect.gen(function* () {
   const emitChange = (settings: ServerSettings) =>
     PubSub.publish(changesPubSub, settings).pipe(Effect.asVoid);
 
+  const reconcileYokaiMemories = Effect.fn("ServerSettings.reconcileYokaiMemories")(
+    function* (settings: ServerSettings) {
+      const owners = yield* sql<{
+        readonly yokaiId: string;
+      }>`SELECT DISTINCT yokai_id AS "yokaiId" FROM yokai_memories`;
+      const active = new Set(settings.yokais.map((yokai) => yokai.id));
+      yield* Effect.forEach(
+        owners.filter((owner) => !active.has(owner.yokaiId)),
+        (owner) => sql`DELETE FROM yokai_memories WHERE yokai_id = ${owner.yokaiId}`,
+        { discard: true },
+      );
+    },
+    Effect.catch((cause) =>
+      Effect.logWarning("Could not clean up removed Yokai memories", { cause }),
+    ),
+  );
+
   const readConfigExists = fs.exists(settingsPath).pipe(
     Effect.mapError(
       (cause) =>
@@ -1297,6 +1314,9 @@ const make = Effect.gen(function* () {
           }).pipe(Effect.ensuring(invalidateMaterialized)),
         );
         yield* Cache.set(settingsCache, cacheKey, { settings: next, parseFailure: Option.none() });
+        if (current.yokais.some((old) => !next.yokais.some((yokai) => yokai.id === old.id))) {
+          yield* reconcileYokaiMemories(next);
+        }
         const resolved = toEffective(materializedNext);
         materialized = { source: next, value: resolved };
         yield* emitChange(next);
@@ -1309,7 +1329,9 @@ const make = Effect.gen(function* () {
 
   const revalidateAndEmit = writeSemaphore.withPermits(1)(
     Effect.gen(function* () {
-      const { settings } = yield* reloadSettings;
+      const { settings, parseFailure } = yield* reloadSettings;
+      if (Option.isNone(parseFailure) && (yield* readConfigExists))
+        yield* reconcileYokaiMemories(settings);
       yield* emitChange(settings);
     }),
   );
@@ -1433,7 +1455,13 @@ const make = Effect.gen(function* () {
 
     const startup = Effect.gen(function* () {
       yield* startWatcher;
-      yield* reloadSettings;
+      yield* writeSemaphore.withPermits(1)(
+        Effect.gen(function* () {
+          const { settings, parseFailure } = yield* reloadSettings;
+          if (Option.isNone(parseFailure) && (yield* readConfigExists))
+            yield* reconcileYokaiMemories(settings);
+        }),
+      );
     });
 
     const startupExit = yield* Effect.exit(startup);

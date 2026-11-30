@@ -19,6 +19,7 @@ import WorkflowRunTagsMigration from "../persistence/Migrations/115_WorkflowRunT
 import WorkflowMailSenderMigration from "../persistence/Migrations/117_WorkflowMailSender.ts";
 import WorkflowPoolsMigration from "../persistence/Migrations/118_WorkflowPools.ts";
 import WorkflowRunSubjectMigration from "../persistence/Migrations/119_WorkflowRunSubject.ts";
+import WorkflowStepThreadIndexMigration from "../persistence/Migrations/122_WorkflowStepThreadIndex.ts";
 import * as MilestoneHub from "../milestones/MilestoneHub.ts";
 import * as WorkflowStore from "./WorkflowStore.ts";
 
@@ -45,6 +46,7 @@ const withStore = <A, E>(
         Effect.andThen(WorkflowMailSenderMigration),
         Effect.andThen(WorkflowPoolsMigration),
         Effect.andThen(WorkflowRunSubjectMigration),
+        Effect.andThen(WorkflowStepThreadIndexMigration),
       ),
     );
     return yield* Effect.provide(
@@ -55,6 +57,44 @@ const withStore = <A, E>(
       ),
     );
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped);
+
+it.effect("finds workflow runs by their agent conversation without mixing environments", () =>
+  withStore(
+    Effect.gen(function* () {
+      const store = yield* WorkflowStore.WorkflowStore;
+      for (const runId of ["local", "remote", "other"]) {
+        yield* store.runStarted({
+          runId,
+          workflow: "research",
+          version: 1,
+          engineTag: "research@1",
+          idempotencyKey: runId,
+          input: {},
+        });
+        yield* store.stepStarted(runId, "work", "agent");
+      }
+      yield* store.stepThread("local", "work", "kappa", null, "turn-a");
+      yield* store.stepStarted("local", "review", "agent");
+      yield* store.stepThread("local", "review", "kappa", null, "turn-b");
+      yield* store.stepThread("remote", "work", "kappa", "remote-env", "turn-c");
+      yield* store.stepThread("other", "work", "other-thread", null, "turn-d");
+      assert.deepStrictEqual(
+        (yield* store.runsForThread("kappa", null)).map((run) => run.run_id),
+        ["local"],
+      );
+      assert.deepStrictEqual(
+        (yield* store.runsForThread("kappa", "remote-env")).map((run) => run.run_id),
+        ["remote"],
+      );
+      const sql = yield* SqlClient.SqlClient;
+      const plan = yield* sql<{ detail: string }>`
+        EXPLAIN QUERY PLAN SELECT run_id FROM workflow_steps
+        WHERE thread_id = ${"kappa"} AND environment_id IS ${null}
+      `;
+      assert.isTrue(plan.some((row) => row.detail.includes("workflow_steps_thread")));
+    }),
+  ),
+);
 
 it.effect("a run still waits while one of the things it started side by side is out", () =>
   withStore(

@@ -43,6 +43,8 @@ import {
 } from "@hyakki/shared/projectScripts";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { useConnectionsReady } from "../../state/workspace";
+import { useYokaiThreadProfiles } from "../../state/yokai-thread-profiles";
+import { yokaiThreadKey } from "../../state/yokai-thread-profiles.logic";
 import { useEnvironmentShellReadiness } from "../../state/shell";
 import { restoredNewTaskDraftKey } from "../../state/new-task-draft-key";
 import { clearPendingThreadCreationOutcome } from "../../state/pending-thread-creation";
@@ -377,6 +379,11 @@ function ThreadRouteContent(
     selectedThreadProject,
     selectedEnvironmentConnection,
   } = useThreadSelection();
+  const yokaiProfiles = useYokaiThreadProfiles();
+  const yokai =
+    selectedThread === null
+      ? undefined
+      : yokaiProfiles.get(yokaiThreadKey(selectedThread.environmentId, selectedThread.id));
   useRememberThreadProject(selectedThreadProject);
   const canOperateThread = useEnvironmentScope(
     selectedThread?.environmentId ?? null,
@@ -1052,12 +1059,29 @@ function ThreadRouteContent(
         header={
           props.inspectorPresentation ? null : (
             <ThreadHeader
-              title={selectedThread.title}
-              subtitle={threadStatusLabel ?? headerSubtitle}
+              title={yokai?.name ?? selectedThread.title}
+              subtitle={
+                yokai
+                  ? [gt("Yokai"), threadStatusLabel ?? (yokai.role || headerSubtitle)]
+                      .filter(Boolean)
+                      .join(" · ")
+                  : (threadStatusLabel ?? headerSubtitle)
+              }
               gitControls={threadGitControlProps}
               hasThreadCwd={selectedThreadCwd !== null}
               inspectorMode={inspectorMode}
               onOpenFilesInspector={handleOpenFilesInspector}
+              onOpenYokaiSettings={
+                yokai?.id
+                  ? () =>
+                      navigation.dispatch(
+                        StackActions.push("YokaiSettings", {
+                          environmentId: selectedThread.environmentId,
+                          yokaiId: yokai.id,
+                        }),
+                      )
+                  : undefined
+              }
               onReturnToThread={props.onReturnToThread}
             />
           )

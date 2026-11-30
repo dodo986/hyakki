@@ -23,6 +23,7 @@ export function ThreadHeader(props: {
   readonly hasThreadCwd: boolean;
   readonly inspectorMode: ThreadInspectorMode | null;
   readonly onOpenFilesInspector: () => void;
+  readonly onOpenYokaiSettings?: () => void;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -44,6 +45,12 @@ export function ThreadHeader(props: {
         },
       ]
     : [];
+  if (props.onOpenYokaiSettings)
+    actions.push({
+      accessibilityLabel: gt("Yokai settings"),
+      icon: "gearshape",
+      onPress: props.onOpenYokaiSettings,
+    });
   const menus = [gitMenu, terminalMenu].filter((menu): menu is AppBarMenu => menu !== null);
 
   return (

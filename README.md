@@ -4,6 +4,8 @@
 
 Hyakki runs the coding agents on your machine and gives them one fast interface. Start a thread at your desk, then approve the next step from another device.
 
+The navigation rail separates the two ways you work with agents: **Code** threads for one task each, and **Yokais** for agents that stay on, remember, and work on a schedule.
+
 It works with Claude Code, Codex, Cursor, OpenCode, Grok Build, Antigravity, Kiro, Pi, Muse Code, fx, and any [ACP](./docs/user/providers-acp.md) agent. If an agent is set up on your computer, Hyakki can control it.
 
 ## What you get
@@ -13,11 +15,23 @@ It works with Claude Code, Codex, Cursor, OpenCode, Grok Build, Antigravity, Kir
 - **Desktop, web, and phone.** One server, and every client shows the same threads.
 - **Remote ready.** Run agents on any machine and connect over your local network or Tailscale.
 - **Git built in.** Each thread can work in its own worktree. Review the diff, then commit, push, and open a pull request with one button.
+- **Yokais.** Always-on agents with a role, memory, skills, tools, and their own computer and browser. Each keeps one ongoing conversation with you, runs routines on a schedule, and can hand work to its teammates. Oni teams group Yokais under a lead.
+- **Workflows.** Chain agents, approvals, conditions, and parallel steps on a canvas, start from a template, and run them by hand, on a schedule, or from a webhook. Runs survive restarts.
+- **Schedule.** See every scheduled task's upcoming runs on a day, week, or month calendar.
+- **Marketplace.** Connect apps your agents can read, add ready-made Yokais or share your own as templates, and browse the skills your agents already have.
 - **Open.** The source code is MIT licensed.
 
-## Build from source
+## Install on Linux
 
-Hyakki has no published releases yet. Build it with the [development runbook](./docs/operations/00_development.md#first-checkout); the [architecture overview](./docs/internals/01_architecture.md) explains how it fits together.
+Once a Linux release is published, install the CLI with:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Ryoku-dev/hyakki/main/scripts/install.sh | sh
+```
+
+Run `hyakki` to start the server and open the web app. Linux desktop AppImages will also be available from [GitHub Releases](https://github.com/Ryoku-dev/hyakki/releases). Download an AppImage, make it executable with `chmod +x Hyakki-*.AppImage`, and run it.
+
+Releases are built by the **Build Linux release artifacts** workflow (`.github/workflows/linux-release.yml`), which maintainers run from the Actions tab with a version number. Until the first release is published, the installer requires a configured release mirror. For now, use the [development runbook](./docs/operations/00_development.md#first-checkout) to build from source.
 
 Hyakki needs one agent that is installed and signed in. For example, install [Claude Code](https://claude.com/product/claude-code) and run `claude auth login`, or install [Codex CLI](https://developers.openai.com/codex/cli) and run `codex login`. [Provider setup](./docs/user/install.md#providers) has the steps for each agent.
 
@@ -27,6 +41,8 @@ Hyakki needs one agent that is installed and signed in. For example, install [Cl
 - [Remote access from a phone or another machine](./docs/user/remote-access.md)
 - [Permission modes](./docs/user/permission-modes.md)
 - [Source control](./docs/user/source-control.md)
+- [Threads, Yokais, and the navigation rail](./docs/user/thread-sidebar.md)
+- [Workflows](./docs/user/workflows.md)
 - [Connect outside agents over MCP](./docs/user/outside-agents.md)
 - [FAQ](./docs/user/faq.md)
 

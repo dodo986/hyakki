@@ -11,6 +11,7 @@ import {
   findBrowserProfile,
   INCOGNITO_BROWSER_PROFILE_ID,
   isBuiltInBrowserProfileId,
+  isYokaiBrowserProfileId,
   resolveBrowserProfiles,
   type PreviewReportProfilesInput,
   type PreviewReportStatusInput,
@@ -2161,7 +2162,10 @@ const make = Effect.gen(function* () {
     ),
   );
 
-  const profileStatus = () => {
+  const profileStatus = (profileId?: string) => {
+    if (profileId && isYokaiBrowserProfileId(profileId)) {
+      return { profiles: [{ id: profileId, name: "Yokai browser" }], defaultProfileId: profileId };
+    }
     const profiles = reportedProfiles?.profiles ?? BUILT_IN_BROWSER_PROFILES;
     return {
       profiles: profiles.map((profile) => ({
@@ -2291,7 +2295,7 @@ const make = Effect.gen(function* () {
           visible: isVisible(candidate),
           ...(candidate.profileId === undefined ? {} : { profileId: candidate.profileId }),
         })),
-      ...profileStatus(),
+      ...profileStatus(tab.profileId),
       downloads: tab.downloads.map(({ fileName, path, sizeBytes, url, completedAt }) => ({
         fileName,
         path,
@@ -2732,7 +2736,19 @@ const make = Effect.gen(function* () {
             ? found
             : undefined;
         const navigationTimeout = Math.min(request.timeoutMs, NAVIGATION_TIMEOUT_MS);
-        const profileId = existing ? undefined : resolveOpenProfile(open.profileId);
+        const yokaiProfile = existing
+          ? undefined
+          : await runPromise(manager.yokaiProfileForThread(ThreadId.make(request.threadId)));
+        if (yokaiProfile && open.profileId !== undefined && open.profileId !== yokaiProfile) {
+          throw new ServerBrowserPage.ServerBrowserOperationError({
+            tag: "PreviewAutomationUnknownProfileError",
+            message:
+              "This Yokai uses its own browser profile. Omit profileId or use the Yokai browser profile from preview_status.",
+          });
+        }
+        const profileId = existing
+          ? undefined
+          : (yokaiProfile ?? resolveOpenProfile(open.profileId));
         if (!existing) closeIdleAgentTabs();
         const tab =
           existing ??

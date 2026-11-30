@@ -216,7 +216,7 @@ const layerHyakkiHome = ServerConfig.layerTest(process.cwd(), { prefix: "hyakki-
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("layerCliConfig", (it) => {
   it.effect("does not migrate a Hyakki home a running server owns", () =>
     Effect.gen(function* () {
-      const recorded = Math.max(...migrationManifest.map(([id]) => id)) - 1;
+      const recorded = migrationManifest.toSorted(([a], [b]) => b - a)[1]![0];
       yield* migrateTo(recorded);
       yield* ownHyakkiHome();
 

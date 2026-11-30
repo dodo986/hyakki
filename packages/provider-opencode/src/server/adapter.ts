@@ -289,6 +289,7 @@ function openCodeContextUsage(
 }
 
 interface ActiveOpenCodeTurn {
+  readonly yokaiInstructions?: string;
   readonly usage: OpenCodeTurnTokenUsageAccumulator;
   readonly isRoot: boolean;
   readonly threadId: ThreadId;
@@ -3436,7 +3437,15 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
           if (text.length === 0 && files.length === 0) {
             throw protocolError("OpenCode turns require text or at least one valid attachment");
           }
-          return [...(text.length === 0 ? [] : [{ type: "text" as const, text }]), ...files];
+          const memory = ProviderAdapter.yokaiMemoryContext(
+            turnInput.appContext,
+            turnInput.message.text,
+          );
+          return [
+            ...(memory === undefined ? [] : [{ type: "text" as const, text: memory }]),
+            ...(text.length === 0 ? [] : [{ type: "text" as const, text }]),
+            ...files,
+          ];
         });
 
         const readSnapshot = Effect.fnUntraced(function* (
@@ -3521,9 +3530,11 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
             ...(variant === undefined ? {} : { variant }),
             system: [
               orchestrationSystemPrompt,
+              turn.yokaiInstructions,
               buildRuntimeInstructions({
                 harness: "OpenCode",
                 model: turn.modelSelection.model,
+                codeScope: { threadId: turn.threadId, baseDir: host.paths.baseDir },
                 agentFeedback: hasHyakkiMcp ? turn.agentFeedback : "off",
                 runtimePolicy: turn.runtimePolicy,
               }),
@@ -3825,6 +3836,9 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                 modelSelection: turnInput.modelSelection,
                 runtimePolicy: turnInput.runtimePolicy,
                 agentFeedback: turnInput.agentFeedback ?? "off",
+                ...(turnInput.yokaiInstructions === undefined
+                  ? {}
+                  : { yokaiInstructions: turnInput.yokaiInstructions }),
                 providerTurnId,
                 providerThreadId: turnInput.providerThread.id,
                 runOrdinal: turnInput.runOrdinal,
