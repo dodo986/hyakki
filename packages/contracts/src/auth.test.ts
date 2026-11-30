@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema";
 
 import {
   AuthEnvironmentScopes,
+  AuthTokenExchangeRequest,
   AuthEnvironmentScope,
   authScopeRequiredResponse,
   AuthGrantScopes,
@@ -11,6 +12,8 @@ import {
   AuthSessionState,
   sessionGrantsScope,
 } from "./auth.ts";
+
+const decodeAuthTokenExchangeRequest = Schema.decodeUnknownSync(AuthTokenExchangeRequest);
 
 describe("authorization grants", () => {
   it("decodes legacy review credentials without offering them in new grants", () => {
@@ -128,5 +131,17 @@ describe("authorization grants", () => {
     },
   ] as const)("sessionGrantsScope accepts $label", ({ session, scope, expected }) => {
     expect(sessionGrantsScope(session, scope)).toBe(expected);
+  });
+});
+
+describe("token exchange compatibility", () => {
+  it("accepts the upstream T3 bootstrap token type for mobile pairing", () => {
+    const payload = {
+      grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
+      subject_token: "test-pairing-credential",
+      subject_token_type: "urn:t3:params:oauth:token-type:environment-bootstrap",
+      requested_token_type: "urn:ietf:params:oauth:token-type:access_token",
+    };
+    expect(decodeAuthTokenExchangeRequest(payload)).toEqual(payload);
   });
 });
