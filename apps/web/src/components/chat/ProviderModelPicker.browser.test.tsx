@@ -177,7 +177,7 @@ it("keeps a docked picker open after a pick and hands focus to that model's effo
   await expect.element(search).not.toBeInTheDocument();
 });
 
-it("shows the effort card first and opens the model list from its header", async () => {
+it("shows the effort card first and opens the model list from the composer button", async () => {
   const instanceId = ProviderInstanceId.make("codex");
   const entries = deriveProviderInstanceEntries([
     {
@@ -208,7 +208,7 @@ it("shows the effort card first and opens the model list from its header", async
     const picker = use(DockedPickerContext);
     return (
       <>
-        <button type="button" data-effort-models-trigger onClick={() => picker.openModelList?.()}>
+        <button type="button" data-effort-row data-effort-level aria-checked="true">
           High
         </button>
         <span>{picker.modelLabel}</span>
@@ -234,16 +234,23 @@ it("shows the effort card first and opens the model list from its header", async
     );
   }
 
-  await using screen = await render(<Picker />);
-  await screen.getByRole("button", { name: "Choose model" }).click();
-  const header = page.getByRole("button", { name: "High" });
-  await expect.element(header).toHaveFocus();
+  await using screen = await render(
+    // Room above, as the composer has: the card opens above its trigger instead of covering it.
+    <div style={{ paddingTop: 420 }}>
+      <Picker />
+    </div>,
+  );
+  const trigger = screen.getByRole("button", { name: "Choose model" });
+  await trigger.click();
+  const level = page.getByRole("button", { name: "High" });
+  await expect.element(level).toHaveFocus();
   await expect.element(page.getByPlaceholder("Search models...")).not.toBeInTheDocument();
 
-  await header.click();
+  // The card has no header, so the composer's model button is what opens the list.
+  await trigger.click();
   const search = page.getByPlaceholder("Search models...");
   await expect.element(search).toHaveFocus();
-  await expect.element(header).not.toBeInTheDocument();
+  await expect.element(level).not.toBeInTheDocument();
   // The slide is one-shot; a lingering animated layer leaves the list text rasterized soft.
   const listView = search
     .element()
@@ -251,10 +258,10 @@ it("shows the effort card first and opens the model list from its header", async
   await vi.waitFor(() => expect(listView?.classList.contains("effort-view-forward")).toBe(false));
 
   await userEvent.keyboard("{Escape}");
-  await expect.element(page.getByRole("button", { name: "High" })).toBeInTheDocument();
+  await expect.element(page.getByRole("button", { name: "High" })).toHaveFocus();
   await expect.element(page.getByPlaceholder("Search models...")).not.toBeInTheDocument();
 
-  await page.getByRole("button", { name: "High" }).click();
+  await trigger.click();
   await page.getByRole("option", { name: /Second model/ }).click();
   await expect.element(page.getByRole("button", { name: "High" })).toBeInTheDocument();
   await expect.element(page.getByPlaceholder("Search models...")).not.toBeInTheDocument();

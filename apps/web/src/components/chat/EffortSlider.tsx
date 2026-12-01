@@ -1,5 +1,12 @@
 import { useGT } from "gt-react";
-import { type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { DEFAULT_VARIANT_CHOICE_ID } from "@hyakki/shared/model";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
@@ -24,6 +31,10 @@ export function EffortSlider(props: {
   locked: boolean;
   /** The card header names the level, so the slider omits its own value row there. */
   showValue?: boolean;
+  /** The compact card prints the level inside the track instead of above it. */
+  levelInside?: boolean;
+  /** Sits after the track, such as the reset button. */
+  trailing?: ReactNode;
   onChange: (id: string) => void;
 }) {
   const gt = useGT();
@@ -159,7 +170,7 @@ export function EffortSlider(props: {
           energy > 0 ? `inset 0 0 0 1px rgba(168,85,247,${ringAlpha.toFixed(2)})` : undefined,
       }}
     >
-      {props.showValue === false ? null : (
+      {props.showValue === false || props.levelInside ? null : (
         <div className="flex min-w-0 items-center justify-end gap-1.5">
           {shown.isDefault ? (
             <span className="text-3xs text-muted-foreground/70">
@@ -177,123 +188,142 @@ export function EffortSlider(props: {
           </span>
         </div>
       )}
-      <div
-        ref={trackRef}
-        role="slider"
-        aria-label={props.label}
-        aria-valuemin={0}
-        aria-valuemax={lastIndex}
-        aria-valuenow={shownIndex}
-        aria-valuetext={shown.label}
-        aria-disabled={props.locked || undefined}
-        tabIndex={props.locked ? -1 : 0}
-        data-effort-row
-        data-effort-level={props.choices[committedIndex]?.label ?? shown.label}
-        data-disabled={props.locked || undefined}
-        className={cn(
-          "relative h-7 w-full touch-none select-none rounded-full bg-foreground/10 outline-none",
-          "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-          props.locked ? "cursor-not-allowed opacity-60" : "cursor-pointer",
-        )}
-        style={{
-          boxShadow:
-            energy > 0 ? `0 0 ${Math.round(energy * 16)}px rgba(168,85,247,.5)` : undefined,
-        }}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={(event) => finishDrag(event, false)}
-        onPointerCancel={(event) => finishDrag(event, true)}
-        onKeyDown={onKeyDown}
-      >
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-y-0 left-0 overflow-hidden rounded-l-full"
+      <div className="flex items-center gap-1.5">
+        <div
+          ref={trackRef}
+          role="slider"
+          aria-label={props.label}
+          aria-valuemin={0}
+          aria-valuemax={lastIndex}
+          aria-valuenow={shownIndex}
+          aria-valuetext={shown.label}
+          aria-disabled={props.locked || undefined}
+          tabIndex={props.locked ? -1 : 0}
+          data-effort-row
+          data-effort-level={props.choices[committedIndex]?.label ?? shown.label}
+          data-disabled={props.locked || undefined}
+          className={cn(
+            "relative h-7 min-w-0 flex-1 touch-none select-none rounded-full bg-foreground/10 outline-none",
+            "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+            props.locked ? "cursor-not-allowed opacity-60" : "cursor-pointer",
+          )}
           style={{
-            width: knobOffsetOf(position),
-            background: `linear-gradient(90deg, ${rgbOf(COLOR_BLUE)}, ${fillColorFor(position)})`,
+            boxShadow:
+              energy > 0 ? `0 0 ${Math.round(energy * 16)}px rgba(168,85,247,.5)` : undefined,
           }}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={(event) => finishDrag(event, false)}
+          onPointerCancel={(event) => finishDrag(event, true)}
+          onKeyDown={onKeyDown}
         >
           <span
-            className="absolute inset-0 rounded-l-full"
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 left-0 overflow-hidden rounded-l-full"
             style={{
-              background: "linear-gradient(90deg,#3b1178 0%,#6d28d9 30%,#9333ea 62%,#c084fc 100%)",
-              opacity: energy,
-              transition: reducedMotion ? undefined : "opacity .2s ease",
+              width: knobOffsetOf(position),
+              background: `linear-gradient(90deg, ${rgbOf(COLOR_BLUE)}, ${fillColorFor(position)})`,
             }}
           >
-            {energy > 0 && !reducedMotion ? (
-              <span
-                className="absolute inset-0"
-                style={{
-                  background:
-                    "linear-gradient(100deg,transparent 18%,rgba(255,255,255,.30) 50%,transparent 82%)",
-                  animation: "effort-energy-sweep 2.4s linear infinite",
-                }}
-              />
-            ) : null}
-          </span>
-          {starProgress > 0 ? (
             <span
               className="absolute inset-0 rounded-l-full"
               style={{
-                opacity: starLayerOpacity,
+                background:
+                  "linear-gradient(90deg,#3b1178 0%,#6d28d9 30%,#9333ea 62%,#c084fc 100%)",
+                opacity: energy,
                 transition: reducedMotion ? undefined : "opacity .2s ease",
               }}
             >
-              {STARS.map((star) => {
-                const reveal = clamp01((starProgress - star.threshold) / 0.22);
-                const brightness = star.brightness * starGlow;
-                return (
-                  <span
-                    key={star.index}
-                    data-effort-star
-                    className="pointer-events-none absolute inset-x-0 h-[3px]"
-                    style={{
-                      top: `${star.y}%`,
-                      animationName: "effort-star-sweep",
-                      animationTimingFunction: "linear",
-                      animationIterationCount: "infinite",
-                      animationDuration: `${star.duration}s`,
-                      animationDelay: `${star.delay}s`,
-                      animationPlayState: energy > 0 && !reducedMotion ? "running" : "paused",
-                    }}
-                  >
-                    <span
-                      className="absolute top-0 left-full size-[3px] rounded-full bg-white"
-                      style={{
-                        opacity: brightness * reveal,
-                        transform: `translateX(-50%) scale(${brightness.toFixed(3)})`,
-                        boxShadow: "0 0 4px rgba(255,255,255,.85)",
-                      }}
-                    />
-                  </span>
-                );
-              })}
+              {energy > 0 && !reducedMotion ? (
+                <span
+                  className="absolute inset-0"
+                  style={{
+                    background:
+                      "linear-gradient(100deg,transparent 18%,rgba(255,255,255,.30) 50%,transparent 82%)",
+                    animation: "effort-energy-sweep 2.4s linear infinite",
+                  }}
+                />
+              ) : null}
             </span>
+            {starProgress > 0 ? (
+              <span
+                className="absolute inset-0 rounded-l-full"
+                style={{
+                  opacity: starLayerOpacity,
+                  transition: reducedMotion ? undefined : "opacity .2s ease",
+                }}
+              >
+                {STARS.map((star) => {
+                  const reveal = clamp01((starProgress - star.threshold) / 0.22);
+                  const brightness = star.brightness * starGlow;
+                  return (
+                    <span
+                      key={star.index}
+                      data-effort-star
+                      className="pointer-events-none absolute inset-x-0 h-[3px]"
+                      style={{
+                        top: `${star.y}%`,
+                        animationName: "effort-star-sweep",
+                        animationTimingFunction: "linear",
+                        animationIterationCount: "infinite",
+                        animationDuration: `${star.duration}s`,
+                        animationDelay: `${star.delay}s`,
+                        animationPlayState: energy > 0 && !reducedMotion ? "running" : "paused",
+                      }}
+                    >
+                      <span
+                        className="absolute top-0 left-full size-[3px] rounded-full bg-white"
+                        style={{
+                          opacity: brightness * reveal,
+                          transform: `translateX(-50%) scale(${brightness.toFixed(3)})`,
+                          boxShadow: "0 0 4px rgba(255,255,255,.85)",
+                        }}
+                      />
+                    </span>
+                  );
+                })}
+              </span>
+            ) : null}
+          </span>
+          {props.levelInside ? (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 flex items-center px-2"
+            >
+              <span
+                className={cn(
+                  "max-w-[46%] truncate rounded-full bg-black/30 px-2 py-0.5 font-medium text-3xs text-white leading-none",
+                  position < 0.5 ? "ms-auto" : "me-auto",
+                )}
+              >
+                {shown.label}
+              </span>
+            </div>
           ) : null}
-        </span>
-        {props.choices.map((choice, index) => (
+          {props.choices.map((choice, index) => (
+            <span
+              key={choice.id}
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1/2 size-[3px] -translate-x-1/2 -translate-y-1/2 rounded-full"
+              style={{
+                left: knobOffsetOf(targetFor(index)),
+                backgroundColor:
+                  index <= shownIndex
+                    ? "rgba(255,255,255,.5)"
+                    : "color-mix(in srgb, currentColor 26%, transparent)",
+              }}
+            />
+          ))}
           <span
-            key={choice.id}
             aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 size-[3px] -translate-x-1/2 -translate-y-1/2 rounded-full"
+            className="pointer-events-none absolute top-1/2 size-7 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white"
             style={{
-              left: knobOffsetOf(targetFor(index)),
-              backgroundColor:
-                index <= shownIndex
-                  ? "rgba(255,255,255,.5)"
-                  : "color-mix(in srgb, currentColor 26%, transparent)",
+              left: knobOffsetOf(position),
+              boxShadow: "0 1px 5px rgba(0,0,0,.34), 0 0 0 .5px rgba(0,0,0,.06)",
             }}
           />
-        ))}
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute top-1/2 size-7 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white"
-          style={{
-            left: knobOffsetOf(position),
-            boxShadow: "0 1px 5px rgba(0,0,0,.34), 0 0 0 .5px rgba(0,0,0,.06)",
-          }}
-        />
+        </div>
+        {props.trailing}
       </div>
       {shown.description ? (
         <p className="text-pretty text-3xs text-muted-foreground/80 leading-snug">
@@ -315,7 +345,7 @@ function fillColorFor(pct: number) {
   return rgbOf(mixColor(COLOR_VIOLET, COLOR_DEEP, (t - ENERGY_END) / (1 - ENERGY_END)));
 }
 
-export function effortValueColor(pct: number) {
+function effortValueColor(pct: number) {
   return rgbOf(mixColor(COLOR_BLUE, COLOR_TEXT_VIOLET, energyFor(pct)));
 }
 

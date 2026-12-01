@@ -89,9 +89,8 @@ function lockBackgroundScroll(popup: HTMLElement | null) {
 /** What a docked effort column needs from its picker: the model it serves. */
 export const DockedPickerContext = createContext<{
   modelLabel: string;
-  /** The compact card hides the model list behind its header. */
+  /** The compact card shows the slider alone; the composer's model button opens the list. */
   compact?: boolean;
-  openModelList?: () => void;
 }>({ modelLabel: "" });
 
 export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
@@ -164,10 +163,12 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const isCoarsePointer = useMediaQuery({ pointer: "coarse" });
   const size = props.size ?? "sm";
   const docked = props.effortColumn !== undefined;
-  const effortCard = docked && props.effortCard === true && props.selectedModels === undefined;
+  // On touch the backdrop covers the trigger, so a headerless card could never reach the list.
+  const effortCard =
+    docked && props.effortCard === true && props.selectedModels === undefined && !isCoarsePointer;
   const [showModelList, setShowModelList] = useState(false);
   const [viewMotion, setViewMotion] = useState<"none" | "forward" | "back">("none");
-  const cardFocusRef = useRef<"header" | "levels" | null>(null);
+  const restoreFocusRef = useRef(false);
 
   const activeEntry =
     props.instanceEntries.find((entry) => entry.instanceId === props.activeInstanceId) ?? null;
@@ -241,7 +242,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     setShowModelList(true);
   };
   const hideModels = () => {
-    cardFocusRef.current = "header";
+    restoreFocusRef.current = true;
     setViewMotion("back");
     setShowModelList(false);
   };
@@ -256,20 +257,13 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       searchInputRef.current?.focus({ preventScroll: true });
       return;
     }
-    const focus = cardFocusRef.current;
-    if (!focus) return;
+    if (!restoreFocusRef.current) return;
     let inner = 0;
     const outer = window.requestAnimationFrame(() => {
       // The popup moves focus to itself after a content change, so the card takes it back one frame later.
       inner = window.requestAnimationFrame(() => {
-        cardFocusRef.current = null;
-        if (focus === "levels") {
-          void focusEffort("levels");
-          return;
-        }
-        popupRef.current
-          ?.querySelector<HTMLElement>("[data-effort-models-trigger]")
-          ?.focus({ preventScroll: true });
+        restoreFocusRef.current = false;
+        void focusEffort("levels");
       });
     });
     return () => {
@@ -405,12 +399,8 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
           setIsMenuOpen(false);
           return;
         }
-        if (open && effortCard) {
-          // composer.effort opens on the levels; any other open lands on the card's header.
-          cardFocusRef.current =
-            takeOpenTarget(triggerRef.current) === "effort" ? "levels" : "header";
-        } else if (!open) {
-          cardFocusRef.current = null;
+        if (!open) {
+          restoreFocusRef.current = false;
           setViewMotion("none");
           setShowModelList(false);
         }
@@ -437,6 +427,14 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
             data-composer-shortcut={props.triggerShortcuts}
             onClick={(event) => {
               if (!isMenuOpen || !docked) return;
+              // The card has no header, so its model button is what opens the list.
+              if (effortCard && !showModelList) {
+                (
+                  event as typeof event & { preventBaseUIHandler?: () => void }
+                ).preventBaseUIHandler?.();
+                showModels();
+                return;
+              }
               const target = takeOpenTarget(triggerRef.current);
               if (!target) return;
               // A shortcut aimed at the open picker moves within it instead of closing it.
@@ -538,11 +536,8 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         initialFocus={
           effortCard
             ? () =>
-                popupRef.current?.querySelector<HTMLElement>(
-                  cardFocusRef.current === "levels"
-                    ? "[data-effort-level]"
-                    : "[data-effort-models-trigger]",
-                ) ?? popupRef.current
+                popupRef.current?.querySelector<HTMLElement>("[data-effort-level]") ??
+                popupRef.current
             : isCoarsePointer
               ? popupRef
               : searchInputRef
@@ -562,7 +557,6 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
             value={{
               modelLabel: triggerTitle,
               compact: effortCard && !showModelList,
-              openModelList: showModels,
             }}
           >
             <div className="flex max-h-(--available-height) flex-col">

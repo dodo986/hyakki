@@ -1,6 +1,6 @@
 import type { ModelSelection, ProviderInstanceId, RuntimeMode } from "@hyakki/contracts";
 import { createModelSelection } from "@hyakki/shared/model";
-import { T, useGT, useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { type ComponentProps, memo, use, useId, useRef, useState } from "react";
 
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
@@ -125,10 +125,7 @@ export function ComposerPermissionsSection(props: {
   // Mounted only while a picker is open, so this asks the server again each time one opens.
   useProviderRuntimeModeLimits(use(RuntimeModeLimitsTargetContext), "picker");
   return (
-    <div data-composer-permissions className="grid w-72 gap-1.5 px-2 py-1.5">
-      <div className="font-medium text-muted-foreground text-xs">
-        <T>Permissions</T>
-      </div>
+    <div data-composer-permissions className="grid w-56 gap-1 px-1.5 py-1.5">
       <MenuPrimitive.RadioGroup
         aria-label={gt("Permissions")}
         value={props.runtimeMode}
@@ -178,18 +175,18 @@ export function ComposerPermissionsSection(props: {
           {option.disabledReason ?? option.description}
         </span>
       ))}
-      <div className="grid gap-0.5" aria-hidden="true">
+      <div className="grid gap-0.5 px-1" aria-hidden="true">
         <span
           className={
             shownMode === props.runtimeMode
-              ? "text-foreground text-sm"
-              : "text-muted-foreground text-sm"
+              ? "text-foreground text-xs"
+              : "text-muted-foreground text-xs"
           }
         >
           {shown.label}
         </span>
         {/* Two lines reserved so the menu does not shift while you preview modes. */}
-        <span className="min-h-8 text-muted-foreground text-xs leading-4">
+        <span className="min-h-8 text-3xs text-muted-foreground leading-4">
           {shown.disabledReason ?? shown.description}
         </span>
       </div>

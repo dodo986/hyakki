@@ -12,6 +12,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
 import { ComposerEffortColumn, describeComposerEffort } from "./ComposerModelEffort";
+import { DockedPickerContext } from "./ProviderModelPicker";
 import type { TraitsSelectionInput } from "./TraitsPicker";
 
 // Shaped like Devin over ACP: its session mode comes first, and its reasoning id is its own.
@@ -209,6 +210,23 @@ it("picks a reasoning level by its first letter", async () => {
   // Wraps past the last level back to the first match.
   await userEvent.keyboard("m");
   await expect.element(level).toHaveAttribute("aria-valuetext", "Medium");
+});
+
+it("puts the level inside the compact card's bar with reset beside it", async () => {
+  await using screen = await render(
+    <DockedPickerContext value={{ modelLabel: "Fusion", compact: true }}>
+      <Column models={defaultLevelModels} />
+    </DockedPickerContext>,
+    { router: false }, // no routes involved
+  );
+  const level = screen.getByRole("slider", { name: "Thinking" });
+  await expect.element(level).toHaveAttribute("aria-valuetext", "Medium");
+  // The compact card prints the level on the track instead of a separate value row.
+  await expect.element(level).toHaveTextContent("Medium");
+  const reset = screen.getByRole("button", { name: "Reset to default" });
+  expect(reset.element().parentElement).toBe(level.element().parentElement);
+  await userEvent.click(reset);
+  await expect.element(level).toHaveAttribute("aria-valuetext", "Default");
 });
 
 it("keeps the level rows when the effort picker style is rows", async () => {

@@ -27,7 +27,7 @@ import {
   MenuRadioItemIndicator,
   MenuTrigger,
 } from "../ui/menu";
-import { EffortSlider, effortValueColor, isDefaultEffortChoice } from "./EffortSlider";
+import { EffortSlider, isDefaultEffortChoice } from "./EffortSlider";
 import { Switch } from "../ui/switch";
 import type { ComposerControlSize } from "./ComposerControl";
 import { ComposerPermissionsSection, type RuntimeModeOption } from "./ComposerFooterControls";
@@ -411,60 +411,29 @@ function EffortRows(props: {
   const value = traits.selectValue(descriptor);
   const choices = selectableProviderOptionChoices(descriptor);
   const shownIndex = resolveEffortShownIndex(descriptor, value, choices);
-  const picker = use(DockedPickerContext);
-  const compact = picker.compact === true;
-  const headerChoice = choices[shownIndex];
-  const headerLabel = headerChoice?.label ?? traits.currentLabel(descriptor) ?? descriptor.label;
-  const headerUnset = headerChoice ? isDefaultEffortChoice(headerChoice) : true;
-  const headerPct = choices.length > 1 && shownIndex >= 0 ? shownIndex / (choices.length - 1) : 0;
+  const compact = use(DockedPickerContext).compact === true;
   const resetChoice =
     choices.find((option) => option.isDefault) ??
     choices.find((option) => isDefaultEffortChoice(option));
+  const reset =
+    compact && !locked && resetChoice ? (
+      <SharedTooltipTrigger
+        render={
+          <button
+            type="button"
+            aria-label={gt("Reset to default")}
+            className="shrink-0 rounded-md p-1 text-muted-foreground outline-none hover:bg-foreground/[0.06] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+            onClick={() => traits.changeSelect(descriptor, resetChoice.id)}
+          />
+        }
+        label={gt("Reset to default")}
+      >
+        <RotateCcwIcon aria-hidden="true" className="size-3.5" />
+      </SharedTooltipTrigger>
+    ) : undefined;
   // An "Ultrathink:" prefix selects a level the column does not offer.
   return (
     <>
-      {compact ? (
-        <div className="relative flex items-center justify-center px-8 pb-1">
-          <button
-            type="button"
-            data-effort-models-trigger
-            onClick={() => picker.openModelList?.()}
-            className="group flex min-w-0 flex-col items-center gap-0.5 rounded-lg px-2 py-1 text-center outline-none hover:bg-foreground/[0.06] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-          >
-            <span
-              className={cn(
-                "max-w-full truncate text-base font-medium leading-tight",
-                headerUnset && "text-muted-foreground/80",
-              )}
-              style={headerUnset ? undefined : { color: effortValueColor(headerPct) }}
-            >
-              {headerLabel}
-            </span>
-            <span className="flex max-w-full items-center gap-0.5 text-muted-foreground text-xs leading-tight">
-              <span className="truncate">{picker.modelLabel}</span>
-              <ChevronRightIcon
-                aria-hidden="true"
-                className="size-3 shrink-0 transition-transform group-hover:translate-x-0.5"
-              />
-            </span>
-          </button>
-          {!locked && resetChoice ? (
-            <SharedTooltipTrigger
-              render={
-                <button
-                  type="button"
-                  aria-label={gt("Reset to default")}
-                  className="absolute end-0 top-0.5 rounded-md p-1 text-muted-foreground outline-none hover:bg-foreground/[0.06] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-                  onClick={() => traits.changeSelect(descriptor, resetChoice.id)}
-                />
-              }
-              label={gt("Reset to default")}
-            >
-              <RotateCcwIcon aria-hidden="true" className="size-3.5" />
-            </SharedTooltipTrigger>
-          ) : null}
-        </div>
-      ) : null}
       {locked ? (
         <div className="px-2 pb-1.5 text-muted-foreground/80 text-xs">
           {messages(ULTRATHINK_IN_BODY_NOTE)}
@@ -477,6 +446,8 @@ function EffortRows(props: {
           index={shownIndex}
           locked={locked}
           showValue={!compact}
+          levelInside={compact}
+          trailing={reset}
           onChange={(id) => traits.changeSelect(descriptor, id)}
         />
       ) : (
