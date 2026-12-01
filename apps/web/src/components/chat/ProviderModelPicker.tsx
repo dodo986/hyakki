@@ -10,6 +10,7 @@ import { T, useGT } from "gt-react";
 import {
   createContext,
   memo,
+  type AnimationEvent,
   type ReactNode,
   useContext,
   useEffect,
@@ -86,7 +87,12 @@ function lockBackgroundScroll(popup: HTMLElement | null) {
 }
 
 /** What a docked effort column needs from its picker: the model it serves. */
-export const DockedPickerContext = createContext<{ modelLabel: string }>({ modelLabel: "" });
+export const DockedPickerContext = createContext<{
+  modelLabel: string;
+  /** The compact card hides the model list behind its header. */
+  compact?: boolean;
+  openModelList?: () => void;
+}>({ modelLabel: "" });
 
 export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   environmentId: EnvironmentId | null;
@@ -127,6 +133,8 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
    * until Escape or an outside press, and picking a model moves focus to its levels.
    */
   effortColumn?: ReactNode;
+  /** The effort column becomes the popup: a card whose header opens the model list. */
+  effortCard?: boolean;
   footer?: ReactNode;
 }) {
   const composerFloatingLayerProps = useComposerMenuProps();
@@ -156,6 +164,10 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const isCoarsePointer = useMediaQuery({ pointer: "coarse" });
   const size = props.size ?? "sm";
   const docked = props.effortColumn !== undefined;
+  const effortCard = docked && props.effortCard === true && props.selectedModels === undefined;
+  const [showModelList, setShowModelList] = useState(false);
+  const [viewMotion, setViewMotion] = useState<"none" | "forward" | "back">("none");
+  const cardFocusRef = useRef<"header" | "levels" | null>(null);
 
   const activeEntry =
     props.instanceEntries.find((entry) => entry.instanceId === props.activeInstanceId) ?? null;
@@ -200,13 +212,16 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     const column = popupRef.current?.querySelector("[data-model-picker-effort]");
     const level =
       column?.querySelector<HTMLElement>(
-        '[data-effort-level][aria-checked="true"]:not(:disabled)',
-      ) ?? column?.querySelector<HTMLElement>("[data-effort-level]:not(:disabled)");
+        '[data-effort-level][aria-checked="true"]:not(:disabled):not([data-disabled])',
+      ) ??
+      column?.querySelector<HTMLElement>("[data-effort-level]:not(:disabled):not([data-disabled])");
     // No aria-checked here: an On switch is checked but is not where focus belongs.
     const row =
       level ??
       (rows === "any"
-        ? column?.querySelector<HTMLElement>("[data-effort-row]:not(:disabled)")
+        ? column?.querySelector<HTMLElement>(
+            "[data-effort-row]:not(:disabled):not([data-disabled])",
+          )
         : null);
     row?.focus({ preventScroll: true });
     row?.scrollIntoView({ block: "nearest" });
@@ -221,6 +236,47 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       ?.querySelector<HTMLButtonElement>("[data-composer-permissions-trigger]")
       ?.click();
   };
+  const showModels = () => {
+    setViewMotion("forward");
+    setShowModelList(true);
+  };
+  const hideModels = () => {
+    cardFocusRef.current = "header";
+    setViewMotion("back");
+    setShowModelList(false);
+  };
+  // Drop the slide class once it finishes; a lingering animated layer keeps the list's text rasterized blurry.
+  const endViewMotion = (event: AnimationEvent<HTMLDivElement>) => {
+    if (event.animationName.startsWith("effort-view")) setViewMotion("none");
+  };
+  // oxlint-disable-next-line hyakki/no-unreasoned-state-sync -- the card changes on open, a pick and Escape, so focus moves after it renders
+  useEffect(() => {
+    if (!effortCard || !isMenuOpen) return;
+    if (showModelList) {
+      searchInputRef.current?.focus({ preventScroll: true });
+      return;
+    }
+    const focus = cardFocusRef.current;
+    if (!focus) return;
+    let inner = 0;
+    const outer = window.requestAnimationFrame(() => {
+      // The popup moves focus to itself after a content change, so the card takes it back one frame later.
+      inner = window.requestAnimationFrame(() => {
+        cardFocusRef.current = null;
+        if (focus === "levels") {
+          void focusEffort("levels");
+          return;
+        }
+        popupRef.current
+          ?.querySelector<HTMLElement>("[data-effort-models-trigger]")
+          ?.focus({ preventScroll: true });
+      });
+    });
+    return () => {
+      window.cancelAnimationFrame(outer);
+      window.cancelAnimationFrame(inner);
+    };
+  }, [isMenuOpen, effortCard, showModelList]);
 
   const handleInstanceModelChange = (instanceId: ProviderInstanceId, model: string) => {
     if (props.disabled) return;
@@ -229,8 +285,12 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       setIsMenuOpen(false);
       return;
     }
-    // The column renders the new model's levels on commit.
-    window.requestAnimationFrame(() => focusEffort("levels"));
+    if (effortCard) {
+      hideModels();
+    } else {
+      // The column renders the new model's levels on commit.
+      window.requestAnimationFrame(() => focusEffort("levels"));
+    }
   };
 
   const shortcutLabel = props.keybindings
@@ -311,7 +371,13 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       {...(props.keybindings ? { keybindings: props.keybindings } : {})}
       modelOptionsByInstance={props.modelOptionsByInstance}
       terminalOpen={props.terminalOpen ?? false}
-      onRequestClose={() => setIsMenuOpen(false)}
+      onRequestClose={() => {
+        if (effortCard && showModelList) {
+          hideModels();
+          return;
+        }
+        setIsMenuOpen(false);
+      }}
       {...(props.onOpenProviderSetup ? { onOpenProviderSetup: props.onOpenProviderSetup } : {})}
       getModelDisabledReason={(instanceId, model) =>
         props.disabled
@@ -321,8 +387,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       onInstanceModelChange={handleInstanceModelChange}
       {...(docked
         ? {
-            docked,
-            onFocusEffort: () => void focusEffort("any"),
+            ...(effortCard ? {} : { docked, onFocusEffort: () => void focusEffort("any") }),
             // Inside the fixed height, so switching to or from a ChatGPT plan never resizes it.
             ...(props.selectedModels === undefined
               ? { listFooter: <ChatGptSharingControl provider={activeEntry?.snapshot ?? null} /> }
@@ -340,11 +405,21 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
           setIsMenuOpen(false);
           return;
         }
+        if (open && effortCard) {
+          // composer.effort opens on the levels; any other open lands on the card's header.
+          cardFocusRef.current =
+            takeOpenTarget(triggerRef.current) === "effort" ? "levels" : "header";
+        } else if (!open) {
+          cardFocusRef.current = null;
+          setViewMotion("none");
+          setShowModelList(false);
+        }
         setIsMenuOpen(open);
       }}
       onOpenChangeComplete={(open) => {
+        if (!open || effortCard) return;
         const target = takeOpenTarget(triggerRef.current);
-        if (open && docked && target) openTarget(target);
+        if (docked && target) openTarget(target);
       }}
     >
       <PopoverTrigger
@@ -460,7 +535,18 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
             unlock?.();
           };
         }}
-        initialFocus={isCoarsePointer ? popupRef : searchInputRef}
+        initialFocus={
+          effortCard
+            ? () =>
+                popupRef.current?.querySelector<HTMLElement>(
+                  cardFocusRef.current === "levels"
+                    ? "[data-effort-level]"
+                    : "[data-effort-models-trigger]",
+                ) ?? popupRef.current
+            : isCoarsePointer
+              ? popupRef
+              : searchInputRef
+        }
         align={props.popupAlign ?? "start"}
         // Docked, the popup opens above the composer and slides over it when that space is short,
         // so a short window gets its full height (Floating UI sizes to the viewport) instead of a sliver.
@@ -472,26 +558,59 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         touchBackdrop
       >
         {props.effortColumn ? (
-          <DockedPickerContext value={{ modelLabel: triggerTitle }}>
+          <DockedPickerContext
+            value={{
+              modelLabel: triggerTitle,
+              compact: effortCard && !showModelList,
+              openModelList: showModels,
+            }}
+          >
             <div className="flex max-h-(--available-height) flex-col">
-              {/* One fixed height, so a model with more options never resizes the popup. Short
-                  windows shrink it and keep the footer. */}
-              <div className="flex h-86.5 min-h-0 max-sm:h-auto max-sm:flex-col">
-                {picker}
-                <div
-                  data-model-picker-effort
-                  className="flex min-h-0 w-48 flex-col sm:shrink-0 border-l border-border/70 bg-muted/40 max-sm:h-64 max-sm:w-full max-sm:border-t max-sm:border-l-0"
-                  onKeyDown={(event) => {
-                    if (event.key !== "ArrowLeft" || event.altKey || event.ctrlKey || event.metaKey)
-                      return;
-                    event.preventDefault();
-                    event.stopPropagation();
-                    searchInputRef.current?.focus();
-                  }}
-                >
-                  {props.effortColumn}
+              {effortCard ? (
+                showModelList ? (
+                  <div
+                    className={cn("min-h-0", viewMotion === "forward" && "effort-view-forward")}
+                    onAnimationEnd={endViewMotion}
+                  >
+                    {picker}
+                  </div>
+                ) : (
+                  <div
+                    data-model-picker-effort
+                    className={cn(
+                      "flex max-h-86.5 min-h-0 w-90 max-w-[calc(100vw-2rem)] flex-col overflow-y-auto overscroll-contain px-2 py-2",
+                      viewMotion === "back" && "effort-view-back",
+                    )}
+                    onAnimationEnd={endViewMotion}
+                  >
+                    {props.effortColumn}
+                  </div>
+                )
+              ) : (
+                /* One fixed height, so a model with more options never resizes the popup. Short
+                   windows shrink it and keep the footer. */
+                <div className="flex h-86.5 min-h-0 max-sm:h-auto max-sm:flex-col">
+                  {picker}
+                  <div
+                    data-model-picker-effort
+                    className="flex min-h-0 w-48 flex-col sm:shrink-0 border-l border-border/70 bg-muted/40 max-sm:h-64 max-sm:w-full max-sm:border-t max-sm:border-l-0 sm:[&:has([data-effort-slider])]:w-64"
+                    onKeyDown={(event) => {
+                      if (
+                        event.key !== "ArrowLeft" ||
+                        event.altKey ||
+                        event.ctrlKey ||
+                        event.metaKey
+                      )
+                        return;
+                      event.preventDefault();
+                      event.stopPropagation();
+                      searchInputRef.current?.focus();
+                    }}
+                  >
+                    {props.effortColumn}
+                  </div>
                 </div>
-              </div>
+              )}
               {props.footer}
             </div>
           </DockedPickerContext>

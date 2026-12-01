@@ -408,6 +408,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("reasoning effort thinking bars graph word label level composer")],
   },
   {
+    id: "effort-picker",
+    title: msg("Effort picker"),
+    to: "/settings/appearance",
+    searchTerms: [msg("reasoning effort thinking rows slider level model picker")],
+  },
+  {
     id: "math-rendering",
     title: msg("Render math"),
     to: "/settings/appearance",

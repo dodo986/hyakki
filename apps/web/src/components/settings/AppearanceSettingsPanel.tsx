@@ -7,6 +7,7 @@ import {
   type ChatWidth,
   type HtmlPreviewWidth,
   type EffortDisplay,
+  type EffortPicker,
   type EnvironmentIdentificationMode,
   MAX_APPEARANCE_CONTRAST,
   MAX_GLASS_OPACITY,
@@ -90,6 +91,11 @@ const HTML_PREVIEW_WIDTH_LABELS: Record<HtmlPreviewWidth, string> = {
 const EFFORT_DISPLAY_LABELS: Record<EffortDisplay, string> = {
   label: msg("Word", { $context: "show effort as a word" }),
   bars: msg("Bars", { $context: "show effort as bars" }),
+};
+
+const EFFORT_PICKER_LABELS: Record<EffortPicker, string> = {
+  rows: msg("Rows", { $context: "reasoning effort picker style" }),
+  slider: msg("Slider", { $context: "reasoning effort picker style" }),
 };
 
 export function AppearanceSettingsPanel() {
@@ -378,6 +384,45 @@ export function AppearanceSettingsPanel() {
                 <SelectPopup align="end" alignItemWithTrigger={false}>
                   <SelectItem value="label">{gt("Word (default)")}</SelectItem>
                   <SelectItem value="bars">{m(EFFORT_DISPLAY_LABELS.bars)}</SelectItem>
+                </SelectPopup>
+              </Select>
+            </div>
+          }
+        />
+        <SettingsRow
+          {...searchableSetting("effort-picker")}
+          description={gt(
+            "Choose how the model picker selects reasoning effort: a draggable slider or one row per level.",
+          )}
+          resetAction={
+            settings.effortPicker !== DEFAULT_UNIFIED_SETTINGS.effortPicker ? (
+              <SettingResetButton
+                ariaLabel={gt("Reset effort picker to default")}
+                onClick={() =>
+                  updateSettings({ effortPicker: DEFAULT_UNIFIED_SETTINGS.effortPicker })
+                }
+              />
+            ) : null
+          }
+          control={
+            <div className="w-full sm:w-40">
+              <Select
+                value={settings.effortPicker}
+                onValueChange={(value) => {
+                  if (value === "rows" || value === "slider")
+                    updateSettings({ effortPicker: value });
+                }}
+              >
+                <SelectTrigger
+                  size="sm"
+                  className="w-full min-w-0"
+                  aria-label={gt("Effort picker")}
+                >
+                  <SelectValue>{m(EFFORT_PICKER_LABELS[settings.effortPicker])}</SelectValue>
+                </SelectTrigger>
+                <SelectPopup align="end" alignItemWithTrigger={false}>
+                  <SelectItem value="rows">{m(EFFORT_PICKER_LABELS.rows)}</SelectItem>
+                  <SelectItem value="slider">{gt("Slider (default)")}</SelectItem>
                 </SelectPopup>
               </Select>
             </div>

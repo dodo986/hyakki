@@ -2778,3 +2778,64 @@ code {
 .messages-timeline-scroll:focus-visible {
   outline: none;
 }
+
+@keyframes effort-star-sweep {
+  0% {
+    transform: translate3d(0, 0, 0);
+    opacity: 0;
+  }
+  6% {
+    opacity: 1;
+  }
+  94% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(-100%, 0, 0);
+    opacity: 0;
+  }
+}
+
+@keyframes effort-energy-sweep {
+  0% {
+    transform: translateX(100%);
+  }
+  100% {
+    transform: translateX(-100%);
+  }
+}
+
+/* The effort card and the model list swap inside one popup; these carry the direction. */
+@keyframes effort-view-forward {
+  from {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes effort-view-back {
+  from {
+    opacity: 0;
+    transform: translateX(-14px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@utility effort-view-forward {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: effort-view-forward 170ms ease-out;
+  }
+}
+
+@utility effort-view-back {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: effort-view-back 170ms ease-out;
+  }
+}

@@ -339,9 +339,8 @@ export function getProviderOptionCurrentLabel(
     descriptor.options.find((option) => option.id === currentValue)?.label ??
     (getReportedOptionValue(descriptor.id, selection, reportedSelection) === "default"
       ? "Default"
-      : descriptor.id === "variant"
-        ? "Unknown"
-        : undefined)
+      : (descriptor.options.find((option) => option.isDefault)?.label ??
+        (descriptor.id === "variant" ? "Unknown" : undefined)))
   );
 }
 

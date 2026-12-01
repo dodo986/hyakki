@@ -5,10 +5,16 @@ import {
   selectableProviderOptionChoices,
 } from "@hyakki/client-runtime/model-traits";
 import type { ProviderOptionDescriptor, RuntimeMode } from "@hyakki/contracts";
-import type { EffortDisplay } from "@hyakki/contracts/settings";
+import type { EffortDisplay, EffortPicker } from "@hyakki/contracts/settings";
 import { getProviderOptionCurrentLabel } from "@hyakki/shared/model";
 import { msg, T, useGT, useMessages } from "gt-react";
-import { CheckIcon, ChevronRightIcon, ChevronUpIcon, WorkflowIcon } from "lucide-react";
+import {
+  CheckIcon,
+  ChevronRightIcon,
+  ChevronUpIcon,
+  RotateCcwIcon,
+  WorkflowIcon,
+} from "lucide-react";
 import { type KeyboardEvent, type ReactNode, use, useRef, useState } from "react";
 
 import { m, type MessageResolver } from "~/i18n/messages";
@@ -21,6 +27,7 @@ import {
   MenuRadioItemIndicator,
   MenuTrigger,
 } from "../ui/menu";
+import { EffortSlider, effortValueColor, isDefaultEffortChoice } from "./EffortSlider";
 import { Switch } from "../ui/switch";
 import type { ComposerControlSize } from "./ComposerControl";
 import { ComposerPermissionsSection, type RuntimeModeOption } from "./ComposerFooterControls";
@@ -78,6 +85,39 @@ function columnControls(
   return { effort, others: controls.filter((control) => control !== effort) };
 }
 
+/** The model selection a descriptor reads its value from, or null when no model is resolved. */
+function composerModelSelection(traits: TraitsSelectionInput) {
+  return traits.instanceId && traits.model
+    ? { instanceId: traits.instanceId, model: traits.model, options: traits.modelOptions ?? [] }
+    : null;
+}
+
+/** True when the picker draws the effort slider, which moves the card above the model list. */
+export function hasEffortSlider(
+  traits: TraitsSelectionInput | null,
+  effortPicker: EffortPicker,
+  resolve: MessageResolver = m,
+): boolean {
+  if (!traits || effortPicker !== "slider") return false;
+  const visibility = getTraitsSectionVisibility({ ...traits, resolve });
+  const { effort } = columnControls(visibility.selectDescriptors, visibility.booleanDescriptors);
+  if (effort?.kind !== "select") return false;
+  const descriptor = effort.descriptor;
+  const locked =
+    descriptor.id === visibility.primarySelectDescriptor?.id &&
+    visibility.ultrathinkPromptControlled;
+  if (locked) return false;
+  const choices = selectableProviderOptionChoices(descriptor);
+  if (choices.length < 2) return false;
+  const value =
+    getDescriptorStringValue(
+      descriptor,
+      composerModelSelection(traits),
+      traits.reportedModelSelection,
+    ) ?? "";
+  return resolveEffortShownIndex(descriptor, value, choices) >= 0;
+}
+
 /**
  * What the model trigger shows after the model name: the effort word (or bars, per the
  * Appearance setting), a bolt for Fast, a workflow icon for Ultracode, and other traits such as a
@@ -92,10 +132,7 @@ export function describeComposerEffort(
   if (!traits) return { suffix: null, detail: null };
   const visibility = getTraitsSectionVisibility({ ...traits, resolve });
   if (!visibility.hasAnyControls) return { suffix: null, detail: null };
-  const modelSelection =
-    traits.instanceId && traits.model
-      ? { instanceId: traits.instanceId, model: traits.model, options: traits.modelOptions ?? [] }
-      : null;
+  const modelSelection = composerModelSelection(traits);
   const primary = visibility.primarySelectDescriptor;
   const display = buildTraitsTriggerDisplay(
     {
@@ -260,7 +297,9 @@ function moveBetweenRows(event: KeyboardEvent<HTMLElement>) {
   // An option's side menu is a React child here, but it moves through its own items.
   if (!event.currentTarget.contains(event.target as Node)) return;
   const rows = Array.from(
-    event.currentTarget.querySelectorAll<HTMLButtonElement>("[data-effort-row]:not(:disabled)"),
+    event.currentTarget.querySelectorAll<HTMLElement>(
+      "[data-effort-row]:not(:disabled):not([data-disabled])",
+    ),
   );
   const index = rows.findIndex((row) => row === document.activeElement);
   const next = arrow
@@ -269,13 +308,15 @@ function moveBetweenRows(event: KeyboardEvent<HTMLElement>) {
         row.dataset.effortLevel?.toLowerCase().startsWith(event.key.toLowerCase()),
       );
   if (!next) return;
+  // The slider's own keys adjust the level at the ends of the column.
+  if (next === document.activeElement && next.getAttribute("role") === "slider") return;
   event.preventDefault();
   event.stopPropagation();
   next.focus();
   next.scrollIntoView({ block: "nearest" });
 }
 
-function EffortLevels(props: { traits: TraitsSelectionInput }) {
+function EffortLevels(props: { traits: TraitsSelectionInput; effortPicker: EffortPicker }) {
   const traits = useTraitsSelection(props.traits);
   const { effort, others } = columnControls(traits.selectDescriptors, traits.booleanDescriptors);
   if (traits.modelIsUnavailable) {
@@ -299,7 +340,14 @@ function EffortLevels(props: { traits: TraitsSelectionInput }) {
     effort?.descriptor.id === traits.primarySelectDescriptor?.id && traits.ultrathinkInBodyText;
   return (
     <>
-      {effort ? <EffortRows control={effort} traits={traits} locked={locked} /> : null}
+      {effort ? (
+        <EffortRows
+          control={effort}
+          traits={traits}
+          locked={locked}
+          effortPicker={props.effortPicker}
+        />
+      ) : null}
       {others.length > 0 ? (
         <div
           className={cn("flex flex-col gap-0.5", effort && "mt-1 border-t border-border/70 pt-1")}
@@ -329,12 +377,17 @@ function EffortLevels(props: { traits: TraitsSelectionInput }) {
 
 type TraitsSelection = ReturnType<typeof useTraitsSelection>;
 
-function EffortRows(props: { control: ColumnControl; traits: TraitsSelection; locked: boolean }) {
+function EffortRows(props: {
+  control: ColumnControl;
+  traits: TraitsSelection;
+  locked: boolean;
+  effortPicker: EffortPicker;
+}) {
   const gt = useGT();
   const messages = useMessages();
   const { control, traits } = props;
-  const { descriptor } = control;
   if (control.kind === "boolean") {
+    const descriptor = control.descriptor;
     return (
       <div role="radiogroup" aria-label={descriptor.label} className="flex flex-col gap-0.5">
         {([true, false] as const).map((value) => (
@@ -354,31 +407,117 @@ function EffortRows(props: { control: ColumnControl; traits: TraitsSelection; lo
     );
   }
   const { locked } = props;
-  const value = traits.selectValue(control.descriptor);
-  const choices = selectableProviderOptionChoices(control.descriptor);
+  const descriptor = control.descriptor;
+  const value = traits.selectValue(descriptor);
+  const choices = selectableProviderOptionChoices(descriptor);
+  const shownIndex = resolveEffortShownIndex(descriptor, value, choices);
+  const picker = use(DockedPickerContext);
+  const compact = picker.compact === true;
+  const headerChoice = choices[shownIndex];
+  const headerLabel = headerChoice?.label ?? traits.currentLabel(descriptor) ?? descriptor.label;
+  const headerUnset = headerChoice ? isDefaultEffortChoice(headerChoice) : true;
+  const headerPct = choices.length > 1 && shownIndex >= 0 ? shownIndex / (choices.length - 1) : 0;
+  const resetChoice =
+    choices.find((option) => option.isDefault) ??
+    choices.find((option) => isDefaultEffortChoice(option));
   // An "Ultrathink:" prefix selects a level the column does not offer.
-  const shown = choices.some((option) => option.id === value);
   return (
-    <div role="radiogroup" aria-label={descriptor.label} className="flex flex-col gap-0.5">
+    <>
+      {compact ? (
+        <div className="relative flex items-center justify-center px-8 pb-1">
+          <button
+            type="button"
+            data-effort-models-trigger
+            onClick={() => picker.openModelList?.()}
+            className="group flex min-w-0 flex-col items-center gap-0.5 rounded-lg px-2 py-1 text-center outline-none hover:bg-foreground/[0.06] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          >
+            <span
+              className={cn(
+                "max-w-full truncate text-base font-medium leading-tight",
+                headerUnset && "text-muted-foreground/80",
+              )}
+              style={headerUnset ? undefined : { color: effortValueColor(headerPct) }}
+            >
+              {headerLabel}
+            </span>
+            <span className="flex max-w-full items-center gap-0.5 text-muted-foreground text-xs leading-tight">
+              <span className="truncate">{picker.modelLabel}</span>
+              <ChevronRightIcon
+                aria-hidden="true"
+                className="size-3 shrink-0 transition-transform group-hover:translate-x-0.5"
+              />
+            </span>
+          </button>
+          {!locked && resetChoice ? (
+            <SharedTooltipTrigger
+              render={
+                <button
+                  type="button"
+                  aria-label={gt("Reset to default")}
+                  className="absolute end-0 top-0.5 rounded-md p-1 text-muted-foreground outline-none hover:bg-foreground/[0.06] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                  onClick={() => traits.changeSelect(descriptor, resetChoice.id)}
+                />
+              }
+              label={gt("Reset to default")}
+            >
+              <RotateCcwIcon aria-hidden="true" className="size-3.5" />
+            </SharedTooltipTrigger>
+          ) : null}
+        </div>
+      ) : null}
       {locked ? (
         <div className="px-2 pb-1.5 text-muted-foreground/80 text-xs">
           {messages(ULTRATHINK_IN_BODY_NOTE)}
         </div>
       ) : null}
-      {choices.map((option, index) => (
-        <ColumnRow
-          key={option.id}
-          label={option.label}
-          selected={option.id === value}
-          tabStop={shown ? option.id === value : index === 0}
-          description={option.description}
-          isDefault={option.isDefault}
-          disabled={locked}
-          onPick={() => traits.changeSelect(control.descriptor, option.id)}
+      {props.effortPicker === "slider" && choices.length >= 2 && shownIndex >= 0 ? (
+        <EffortSlider
+          choices={choices}
+          label={descriptor.label}
+          index={shownIndex}
+          locked={locked}
+          showValue={!compact}
+          onChange={(id) => traits.changeSelect(descriptor, id)}
         />
-      ))}
-    </div>
+      ) : (
+        <div role="radiogroup" aria-label={descriptor.label} className="flex flex-col gap-0.5">
+          {choices.map((option, index) => (
+            <ColumnRow
+              key={option.id}
+              label={option.label}
+              selected={index === shownIndex}
+              tabStop={shownIndex >= 0 ? index === shownIndex : index === 0}
+              description={option.description}
+              isDefault={option.isDefault}
+              disabled={locked}
+              onPick={() => traits.changeSelect(descriptor, option.id)}
+            />
+          ))}
+        </div>
+      )}
+    </>
   );
+}
+
+/**
+ * The level the picker shows for a select. OpenCode leaves the variant unset until one is picked,
+ * so an empty or `default` value falls back to the provider's declared default; any other
+ * unmatched value (a prompt-controlled level) has no slider stop.
+ */
+function resolveEffortShownIndex(
+  descriptor: SelectDescriptor,
+  value: string,
+  choices: ReadonlyArray<{ id: string; isDefault?: boolean | undefined }>,
+) {
+  const matched = choices.findIndex((option) => option.id === value);
+  if (matched >= 0) return matched;
+  if (value === "" || value === "default") {
+    const declared = choices.findIndex((option) => option.id === descriptor.currentValue);
+    if (declared >= 0) return declared;
+    const flagged = choices.findIndex((option) => option.isDefault);
+    return flagged >= 0 ? flagged : 0;
+  }
+  return -1;
 }
 
 const OPTION_ROW = cn(COLUMN_ROW, "h-auto py-1");
@@ -537,7 +676,10 @@ function NoEffortRow() {
 }
 
 /** The model picker's effort column: the selected model's levels and its other options. */
-export function ComposerEffortColumn(props: { traits: TraitsSelectionInput | null }) {
+export function ComposerEffortColumn(props: {
+  traits: TraitsSelectionInput | null;
+  effortPicker: EffortPicker;
+}) {
   const gt = useGT();
   const messages = useMessages();
   const picker = use(DockedPickerContext);
@@ -551,26 +693,35 @@ export function ComposerEffortColumn(props: { traits: TraitsSelectionInput | nul
   return (
     <>
       {/* Matches the search row's box, so one rule runs across the top of the popup. */}
-      <div className="shrink-0 px-3 pt-2.5">
-        <div className="flex h-8.25 -translate-y-px items-center gap-2 border-b border-border/70 pb-1.5 text-sm">
-          <span className="text-muted-foreground">
-            {controls?.effort?.descriptor.label ??
-              (controls?.others.length
-                ? gt("Options", { $context: "heading for model options" })
-                : gt("Effort", { $context: "heading for reasoning effort levels" }))}
-          </span>
-          <span className="ms-auto min-w-0 truncate text-muted-foreground text-xs">
-            {picker.modelLabel}
-          </span>
+      {picker.compact ? null : (
+        <div className="shrink-0 px-3 pt-2.5">
+          <div className="flex h-8.25 -translate-y-px items-center gap-2 border-b border-border/70 pb-1.5 text-sm">
+            <span className="text-muted-foreground">
+              {controls?.effort?.descriptor.label ??
+                (controls?.others.length
+                  ? gt("Options", { $context: "heading for model options" })
+                  : gt("Effort", { $context: "heading for reasoning effort levels" }))}
+            </span>
+            <span className="ms-auto min-w-0 truncate text-muted-foreground text-xs">
+              {picker.modelLabel}
+            </span>
+          </div>
         </div>
-      </div>
+      )}
       {/* pt-2.5 puts the first level on the same line as the first model. */}
       <div
-        className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain px-2 pt-2.5 pb-1.5"
+        className={cn(
+          "flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain px-2 pb-1.5",
+          picker.compact ? "pt-2" : "pt-2.5",
+        )}
         // Capture, so Up and Down on an option row move rows instead of opening its menu.
         onKeyDownCapture={moveBetweenRows}
       >
-        {props.traits ? <EffortLevels traits={props.traits} /> : <NoEffortRow />}
+        {props.traits ? (
+          <EffortLevels traits={props.traits} effortPicker={props.effortPicker} />
+        ) : (
+          <NoEffortRow />
+        )}
       </div>
     </>
   );

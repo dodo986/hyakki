@@ -5,7 +5,7 @@ import {
   type ModelSelection,
 } from "@hyakki/contracts";
 import { compileResolvedKeybindingsConfig } from "@hyakki/shared/keybindings";
-import { useState } from "react";
+import { useState, use } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -14,7 +14,7 @@ import "~/index.css";
 import { render } from "../../../test/render";
 import { __setClientSettingsForTests } from "../../hooks/useSettings";
 import { deriveProviderInstanceEntries } from "../../providerInstances";
-import { ProviderModelPicker } from "./ProviderModelPicker";
+import { ProviderModelPicker, DockedPickerContext } from "./ProviderModelPicker";
 
 it("keeps each registry image when adding a model from another ACP agent", async () => {
   const icons = [
@@ -175,6 +175,89 @@ it("keeps a docked picker open after a pick and hands focus to that model's effo
   await expect.element(page.getByRole("radio", { name: "Medium" })).toHaveFocus();
   await userEvent.keyboard("{Escape}");
   await expect.element(search).not.toBeInTheDocument();
+});
+
+it("shows the effort card first and opens the model list from its header", async () => {
+  const instanceId = ProviderInstanceId.make("codex");
+  const entries = deriveProviderInstanceEntries([
+    {
+      instanceId,
+      driver: ProviderDriverKind.make("codex"),
+      enabled: true,
+      installed: true,
+      version: null,
+      status: "ready",
+      auth: { status: "authenticated" },
+      checkedAt: "2026-01-01T00:00:00.000Z",
+      models: [],
+      slashCommands: [],
+      skills: [],
+    },
+  ]);
+  const options = new Map([
+    [
+      instanceId,
+      [
+        { slug: "original", name: "Original model" },
+        { slug: "second", name: "Second model" },
+      ],
+    ],
+  ]);
+
+  function Card() {
+    const picker = use(DockedPickerContext);
+    return (
+      <>
+        <button type="button" data-effort-models-trigger onClick={() => picker.openModelList?.()}>
+          High
+        </button>
+        <span>{picker.modelLabel}</span>
+      </>
+    );
+  }
+
+  function Picker() {
+    const [model, setModel] = useState("original");
+    return (
+      <ProviderModelPicker
+        environmentId={null}
+        activeInstanceId={instanceId}
+        model={model}
+        lockedProvider={null}
+        instanceEntries={entries}
+        modelOptionsByInstance={options}
+        triggerAriaLabel="Choose model"
+        effortCard
+        onInstanceModelChange={(_, selected) => setModel(selected)}
+        effortColumn={<Card />}
+      />
+    );
+  }
+
+  await using screen = await render(<Picker />);
+  await screen.getByRole("button", { name: "Choose model" }).click();
+  const header = page.getByRole("button", { name: "High" });
+  await expect.element(header).toHaveFocus();
+  await expect.element(page.getByPlaceholder("Search models...")).not.toBeInTheDocument();
+
+  await header.click();
+  const search = page.getByPlaceholder("Search models...");
+  await expect.element(search).toHaveFocus();
+  await expect.element(header).not.toBeInTheDocument();
+  // The slide is one-shot; a lingering animated layer leaves the list text rasterized soft.
+  const listView = search
+    .element()
+    .closest<HTMLElement>("[data-model-picker-content]")?.parentElement;
+  await vi.waitFor(() => expect(listView?.classList.contains("effort-view-forward")).toBe(false));
+
+  await userEvent.keyboard("{Escape}");
+  await expect.element(page.getByRole("button", { name: "High" })).toBeInTheDocument();
+  await expect.element(page.getByPlaceholder("Search models...")).not.toBeInTheDocument();
+
+  await page.getByRole("button", { name: "High" }).click();
+  await page.getByRole("option", { name: /Second model/ }).click();
+  await expect.element(page.getByRole("button", { name: "High" })).toBeInTheDocument();
+  await expect.element(page.getByPlaceholder("Search models...")).not.toBeInTheDocument();
 });
 
 it("lists a model reported twice by one provider once, with contiguous jump shortcuts", async () => {

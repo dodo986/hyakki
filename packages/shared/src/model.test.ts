@@ -260,6 +260,20 @@ describe("provider-reported option display", () => {
     ).toBe("Thinking");
   });
 
+  it("shows the flagged default level while no variant is chosen", () => {
+    const withDefaultLevel = {
+      ...descriptor,
+      options: [
+        { id: "low", label: "Low" },
+        { id: "medium", label: "Medium", isDefault: true },
+        { id: "high", label: "High" },
+      ],
+      currentValue: "medium",
+    };
+    expect(getProviderOptionCurrentValue(withDefaultLevel, selection)).toBeUndefined();
+    expect(getProviderOptionCurrentLabel(withDefaultLevel, selection)).toBe("Medium");
+  });
+
   it.each([
     { ...selection, model: "other" },
     { ...selection, instanceId: ProviderInstanceId.make("other") },

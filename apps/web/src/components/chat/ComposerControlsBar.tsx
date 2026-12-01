@@ -19,7 +19,7 @@ import {
   type RuntimeMode,
   type ServerProvider,
 } from "@hyakki/contracts";
-import type { EffortDisplay } from "@hyakki/contracts/settings";
+import type { EffortDisplay, EffortPicker } from "@hyakki/contracts/settings";
 import { cn } from "~/lib/utils";
 import { resolveComposerTraitsInput } from "./composerProviderState";
 import { useApplyThreadModelPick } from "./useApplyThreadModelPick";
@@ -28,6 +28,7 @@ import {
   ComposerEffortColumn,
   ComposerPickerFooter,
   describeComposerEffort,
+  hasEffortSlider,
 } from "./ComposerModelEffort";
 import type { useComposerProviderModel } from "./useComposerProviderModel";
 import { resolveComposerControlsOwnership } from "./composerControlsOwnership";
@@ -55,6 +56,7 @@ export function ComposerControlsBar(props: {
   promptUltrathink: PromptUltrathink;
   onPromptEdit: (edit: (prompt: string) => string) => void;
   effortDisplay: EffortDisplay;
+  effortPicker: EffortPicker;
   /** The strip under a new thread names the permissions, so the row does not repeat them. */
   permissionsShownInStrip: boolean;
   compatibleRuntimeMode: RuntimeMode;
@@ -224,7 +226,8 @@ export function ComposerControlsBar(props: {
       triggerShortcuts={
         pickerOwnsModeShortcut ? "composer.effort composer.mode" : "composer.effort"
       }
-      effortColumn={<ComposerEffortColumn traits={traitsInput} />}
+      effortColumn={<ComposerEffortColumn traits={traitsInput} effortPicker={props.effortPicker} />}
+      effortCard={hasEffortSlider(traitsInput, props.effortPicker)}
       footer={
         <ComposerPickerFooter
           traits={traitsInput}
