@@ -18,6 +18,8 @@ on:
   pull_request:
     types: [closed]
     branches: [main]
+  push:
+    branches: [upstream-fixes]
   workflow_dispatch:
     inputs:
       max:
@@ -225,6 +227,7 @@ jobs:
        github.event_name == 'workflow_dispatch' ||
        github.event_name == 'pull_request_review' ||
        github.event_name == 'workflow_run' ||
+       github.event_name == 'push' ||
        (github.event_name == 'pull_request' &&
         github.event.pull_request.merged == true &&
         github.event.pull_request.head.ref == 'upstream-fixes' &&
@@ -246,14 +249,29 @@ jobs:
           ref: main
           fetch-depth: 0
 
-      - name: Fetch upstream
+      # An owner cannot approve a pull request they opened, so the bot opens one for their commits.
+      - name: Open a pull request for commits pushed by hand
         if: steps.batch.outputs.number == ''
+        id: hand
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin "$BRANCH" || exit 0
+          node .github/scripts/upstream-fixes.cjs --verify origin/main "origin/$BRANCH" > "$RUNNER_TEMP/branch.json"
+          if jq -e '[.reasons[] | select(test("is not an upstream pick|merge commit"))] | length == 0' "$RUNNER_TEMP/branch.json" > /dev/null; then exit 0; fi
+          gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH" \
+            --title "Work on upstream-fixes ($(date -u +%Y-%m-%d))" \
+            --body "Commits pushed to upstream-fixes by hand. They land on main once CI passes and an owner approves."
+          gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
+          echo "opened=true" >> "$GITHUB_OUTPUT"
+
+      - name: Fetch upstream
+        if: steps.batch.outputs.number == '' && steps.hand.outputs.opened != 'true'
         run: |
           git remote add upstream "$(node .github/scripts/upstream-fixes.cjs --repository)"
           git fetch --no-tags upstream main
 
       - name: Pick fixes
-        if: steps.batch.outputs.number == ''
+        if: steps.batch.outputs.number == '' && steps.hand.outputs.opened != 'true'
         id: pick
         env:
           MAX: ${{ inputs.max || '12' }}
