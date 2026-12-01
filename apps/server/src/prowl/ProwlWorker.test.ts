@@ -20,7 +20,7 @@ it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
           Effect.promise(() =>
             NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "hyakki-prowl-worker-")),
           ),
-          (dir) => Effect.promise(() => NodeFSP.rm(dir, { recursive: true, force: true })),
+          (dir) => Effect.promise(() => NodeFSP.rm(dir, { recursive: true, force: true, maxRetries: 5 })),
         );
         const workerPath = NodePath.join(dir, "worker");
         yield* Effect.promise(() =>
@@ -61,7 +61,7 @@ it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
           Effect.promise(() =>
             NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "hyakki-prowl-crash-")),
           ),
-          (dir) => Effect.promise(() => NodeFSP.rm(dir, { recursive: true, force: true })),
+          (dir) => Effect.promise(() => NodeFSP.rm(dir, { recursive: true, force: true, maxRetries: 5 })),
         );
         const workerPath = NodePath.join(dir, "worker");
         yield* Effect.promise(() =>
@@ -92,7 +92,7 @@ it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
           Effect.promise(() =>
             NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "hyakki-prowl-large-")),
           ),
-          (dir) => Effect.promise(() => NodeFSP.rm(dir, { recursive: true, force: true })),
+          (dir) => Effect.promise(() => NodeFSP.rm(dir, { recursive: true, force: true, maxRetries: 5 })),
         );
         const workerPath = NodePath.join(dir, "worker");
         yield* Effect.promise(() =>
@@ -122,14 +122,14 @@ it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
           Effect.promise(() =>
             NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "hyakki-prowl-resolve-")),
           ),
-          (path) => Effect.promise(() => NodeFSP.rm(path, { recursive: true, force: true })),
+          (path) => Effect.promise(() => NodeFSP.rm(path, { recursive: true, force: true, maxRetries: 5 })),
         );
         const path = NodePath.join(dir, "worker");
         const marker = NodePath.join(dir, "stopped");
         yield* Effect.promise(() =>
           NodeFSP.writeFile(
             path,
-            `#!${process.execPath}\nconst fs=require('node:fs');\nsetInterval(()=>{},1000);\nprocess.on('SIGTERM',()=>{fs.writeFileSync(${JSON.stringify(marker)},'stopped');process.exit(0)});\nrequire('node:readline').createInterface({input:process.stdin}).on('line',()=>process.stdout.write('{}\\n'));\n`,
+            `#!${process.execPath}\nconst fs=require('node:fs');\nsetInterval(()=>{},1000);\nprocess.on('SIGTERM',()=>{fs.writeFileSync(${JSON.stringify(marker)}+'.tmp','stopped');fs.renameSync(${JSON.stringify(marker)}+'.tmp',${JSON.stringify(marker)});process.exit(0)});\nrequire('node:readline').createInterface({input:process.stdin}).on('line',()=>process.stdout.write('{}\\n'));\n`,
             { mode: 0o700 },
           ),
         );
@@ -168,7 +168,7 @@ it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
           Effect.promise(() =>
             NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "hyakki-prowl-switch-")),
           ),
-          (path) => Effect.promise(() => NodeFSP.rm(path, { recursive: true, force: true })),
+          (path) => Effect.promise(() => NodeFSP.rm(path, { recursive: true, force: true, maxRetries: 5 })),
         );
         const first = NodePath.join(dir, "first");
         const second = NodePath.join(dir, "second");
@@ -204,7 +204,7 @@ it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
           Effect.promise(() =>
             NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "hyakki-prowl-replace-")),
           ),
-          (path) => Effect.promise(() => NodeFSP.rm(path, { recursive: true, force: true })),
+          (path) => Effect.promise(() => NodeFSP.rm(path, { recursive: true, force: true, maxRetries: 5 })),
         );
         const path = NodePath.join(dir, "worker");
         const staged = NodePath.join(dir, "new-worker");
@@ -235,7 +235,7 @@ it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
           Effect.promise(() =>
             NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "hyakki-prowl-cancel-")),
           ),
-          (path) => Effect.promise(() => NodeFSP.rm(path, { recursive: true, force: true })),
+          (path) => Effect.promise(() => NodeFSP.rm(path, { recursive: true, force: true, maxRetries: 5 })),
         );
         const workerPath = NodePath.join(dir, "worker");
         const marker = NodePath.join(dir, "started");
@@ -285,7 +285,7 @@ it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
           Effect.promise(() =>
             NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "hyakki-prowl-boundary-")),
           ),
-          (path) => Effect.promise(() => NodeFSP.rm(path, { recursive: true, force: true })),
+          (path) => Effect.promise(() => NodeFSP.rm(path, { recursive: true, force: true, maxRetries: 5 })),
         );
         const workerPath = NodePath.join(dir, "worker");
         yield* Effect.promise(() =>

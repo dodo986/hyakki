@@ -614,3 +614,18 @@ jobs:
                 .value.result == "success"
                 or (.value.result == "skipped"
                   and (($renamed[.key] // [.key]) | all(.[]; $gates[.] == "false"))))' > /dev/null
+
+  upstream_land:
+    name: Wake the upstream land job
+    if: ${{ always() && (github.ref_name == 'upstream-fixes' || github.head_ref == 'upstream-fixes') }}
+    needs: [check]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.check.result }}
+        run: gh workflow run upstream-fixes.yml --repo "$GITHUB_REPOSITORY" --ref main -f ci_run="$GITHUB_RUN_ID" -f ci_conclusion="$RESULT"

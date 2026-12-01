@@ -32,6 +32,14 @@ on:
         description: Why that sha is skipped
         required: false
         default: ""
+      ci_run:
+        description: CI run that just finished on the batch (set by CI)
+        required: false
+        default: ""
+      ci_conclusion:
+        description: That run's result (set by CI)
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -82,10 +90,18 @@ jobs:
         env:
           PR: ${{ steps.batch.outputs.number }}
           HEAD: ${{ steps.batch.outputs.head }}
+          CI_RUN: ${{ inputs.ci_run }}
+          CI_CONCLUSION: ${{ inputs.ci_conclusion }}
         run: |
           set -euo pipefail
           git fetch --no-tags origin "$BRANCH"
           test "$(git rev-parse "origin/$BRANCH")" = "$HEAD" || { echo "The branch moved; the next event will check it."; exit 0; }
+          if [ -n "$CI_RUN" ]; then
+            # CI wakes this job from its last step, while its own run still reads as in progress.
+            run=$(gh run view "$CI_RUN" --repo "$GITHUB_REPOSITORY" --json databaseId,attempt,headSha \
+              --jq '{databaseId, attempt, headSha, status: "completed", conclusion: $ENV.CI_CONCLUSION}')
+            test "$(jq -r .headSha <<< "$run")" = "$HEAD" || { echo "That CI run was for an older head."; exit 0; }
+          else
           # The newest finished CI run for this exact commit decides; runs waiting for approval do not count.
           run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$HEAD" --limit 20 \
             --json databaseId,status,conclusion,attempt \
@@ -93,6 +109,7 @@ jobs:
           if [ -z "$run" ]; then
             gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
             echo "Started CI for $HEAD."; exit 0
+          fi
           fi
           status=$(jq -r .status <<< "$run")
           if [ "$status" != completed ]; then echo "CI is still running for $HEAD."; exit 0; fi
