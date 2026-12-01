@@ -46,7 +46,7 @@ export function MarketplaceSection({
   const [all, setAll] = useState(false);
   if (rows.length === 0) return null;
   return (
-    <section className="mt-8" aria-label={title}>
+    <section className="mt-6 border-t border-border/60 pt-6" aria-label={title}>
       <div className="mb-2 flex items-center justify-between px-2">
         <h3 className="text-sm font-medium">
           {title} <span className="text-muted-foreground">{rows.length}</span>
