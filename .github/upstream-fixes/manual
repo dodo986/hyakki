@@ -1,0 +1,2 @@
+# Upstream fixes the picker passed over; port each by hand or delete its line.
+146a77d1782b # fix(server): migration 100 skips user messages whose payload is not valid JSON (#44484): adds an upstream runtime identifier; manual port needed to apps/server/src/persistence/Migrations/100_TurnStartReadIndexes.test.ts
