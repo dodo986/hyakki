@@ -621,6 +621,7 @@ jobs:
     needs: [check]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    continue-on-error: true
     permissions:
       actions: write
     steps:
