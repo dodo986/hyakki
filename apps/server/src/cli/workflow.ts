@@ -1,8 +1,16 @@
-import { WorkflowHook, WorkflowRunStatus } from "@hyakki/contracts";
+import {
+  WorkflowDefinitionChangeResult,
+  WorkflowDefinitionFiles,
+  type WorkflowDefinitionProblem,
+  WorkflowHook,
+  WorkflowRunStatus,
+} from "@hyakki/contracts";
 import * as HostProcess from "@hyakki/shared/HostProcess";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { Argument, Command, Flag } from "effect/cli";
 
@@ -501,13 +509,117 @@ const storeDeleteCommand = Command.make("delete", {
   ),
 );
 
+const problemLine = (problem: WorkflowDefinitionProblem) =>
+  `  ${[problem.file, problem.line].filter((part) => part !== undefined).join(":")}${
+    problem.file === undefined ? "" : "  "
+  }${problem.message}`;
+
+const definitionsCommand = Command.make("definitions", {
+  ...projectLocationFlags,
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription(
+    "List the files that define workflows, what each defines, and what is wrong with them. --json includes their source.",
+  ),
+  Command.withHandler((flags) =>
+    withThreadTools(
+      flags,
+      Effect.fn("cli.workflow.definitions")(function* (tools) {
+        const { definitions } = yield* tools.call(
+          "hyakki_workflow",
+          { action: "definitions" },
+          Schema.Struct({ definitions: WorkflowDefinitionFiles }),
+        );
+        if (flags.json) return yield* printJson(definitions);
+        yield* Console.log(definitions.directory);
+        for (const file of definitions.files) {
+          yield* Console.log(`${file.name}  ${file.workflows.join(", ")}`.trimEnd());
+          for (const problem of file.problems) yield* Console.log(problemLine(problem));
+        }
+        for (const problem of definitions.problems) yield* Console.log(problemLine(problem));
+      }),
+    ).pipe(reportThreadErrors),
+  ),
+);
+
+const ChangeResult = Schema.Struct({ change: WorkflowDefinitionChangeResult });
+const printChange = Effect.fn("cli.workflow.printChange")(function* (
+  change: WorkflowDefinitionChangeResult,
+  done: string,
+) {
+  yield* Console.log(change.changed ? done : "Not changed.");
+  for (const problem of change.problems) yield* Console.log(problemLine(problem));
+});
+
+const saveCommand = Command.make("save", {
+  ...projectLocationFlags,
+  path: Argument.String("path").pipe(
+    Argument.withDescription(
+      "A workflow file to check and install. Authoring guide: https://github.com/Ryoku-dev/hyakki/blob/main/skills/hyakki-workflows/SKILL.md",
+    ),
+  ),
+  name: Flag.String("name").pipe(
+    Flag.withDescription("Its name in the workflows folder. Defaults to the file's name."),
+    Flag.optional,
+  ),
+}).pipe(
+  Command.withDescription(
+    "Check a workflow file and, when nothing is wrong, install it on the server, replacing a file of the same name.",
+  ),
+  Command.withHandler((flags) =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const source = yield* fileSystem
+        .readFileString(flags.path)
+        .pipe(
+          Effect.mapError(() => new ThreadUsageError({ detail: `Could not read ${flags.path}.` })),
+        );
+      const file = Option.getOrElse(flags.name, () => path.basename(flags.path));
+      yield* withThreadTools(
+        { ...flags, json: false },
+        Effect.fn("cli.workflow.save")(function* (tools) {
+          const { change } = yield* tools.call(
+            "hyakki_workflow",
+            { action: "save_definition", file, source },
+            ChangeResult,
+          );
+          yield* printChange(change, `Saved ${file}.`);
+        }),
+      );
+    }).pipe(reportThreadErrors),
+  ),
+);
+
+const removeCommand = Command.make("remove", {
+  ...projectLocationFlags,
+  file: Argument.String("file").pipe(Argument.withDescription("Its name in the workflows folder.")),
+}).pipe(
+  Command.withDescription("Delete a workflow file, unless unfinished runs still need it."),
+  Command.withHandler((flags) =>
+    withThreadTools(
+      { ...flags, json: false },
+      Effect.fn("cli.workflow.remove")(function* (tools) {
+        const { change } = yield* tools.call(
+          "hyakki_workflow",
+          { action: "delete_definition", file: flags.file },
+          ChangeResult,
+        );
+        yield* printChange(change, `Deleted ${flags.file}.`);
+      }),
+    ).pipe(reportThreadErrors),
+  ),
+);
+
 const storeCommand = Command.make("store").pipe(
   Command.withDescription("See and change what workflows keep between runs."),
   Command.withSubcommands([storeListCommand, storeSetCommand, storeDeleteCommand]),
 );
 
 export const workflowCommand = Command.make("workflow").pipe(
-  Command.withDescription("Start, inspect and steer durable workflow runs on the running server."),
+  Command.withDescription(
+    "Start, inspect and steer durable workflow runs, and install their definitions, on the running server.",
+  ),
   Command.withSubcommands([
     startCommand,
     listCommand,
@@ -520,5 +632,8 @@ export const workflowCommand = Command.make("workflow").pipe(
     hooksCommand,
     rotateHookCommand,
     storeCommand,
+    definitionsCommand,
+    saveCommand,
+    removeCommand,
   ]),
 );

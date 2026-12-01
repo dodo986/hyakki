@@ -25,11 +25,11 @@ See [Install Hyakki](./install.md#command-line) for installation (`curl -fsSL ht
 
 ## Threads, projects, and workflows
 
-| Command           | Description                                                                                                                                                                                                       |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `hyakki thread`   | Script threads on the host (`start`, `send`, `show`, `list`; supports `--wait`, `--json`, `--worktree`, `--provider`, `--model`, `--option`). See [Host scripts](./outside-agents.md#host-scripts-hyakki-thread). |
-| `hyakki project`  | Manage projects on the host (e.g. `hyakki project add <path> --track <folder>`).                                                                                                                                  |
-| `hyakki workflow` | Start and steer durable workflows (`start`, `list`, `show`, `resume`, `cancel`, `questions`, `signal`, `withdraw`, `hooks`, `store`). See [Workflows](./workflows.md).                                            |
+| Command           | Description                                                                                                                                                                                                                      |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hyakki thread`   | Script threads on the host (`start`, `send`, `show`, `list`; supports `--wait`, `--json`, `--worktree`, `--provider`, `--model`, `--option`). See [Host scripts](./outside-agents.md#host-scripts-hyakki-thread).                |
+| `hyakki project`  | Manage projects on the host (e.g. `hyakki project add <path> --track <folder>`).                                                                                                                                                 |
+| `hyakki workflow` | Start and steer durable workflows (`start`, `list`, `show`, `resume`, `cancel`, `questions`, `signal`, `withdraw`, `hooks`, `store`) and install their files (`definitions`, `save`, `remove`). See [Workflows](./workflows.md). |
 
 ## Code intelligence
 

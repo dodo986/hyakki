@@ -2,6 +2,7 @@ import { OrchestratorMcpFailure } from "@hyakki/contracts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 
+import * as WorkflowRuntime from "../../../workflows/WorkflowRuntime.ts";
 import * as Workflows from "../../../workflows/Workflows.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -22,6 +23,9 @@ export const layer = McpToolAccess.toLayer(WorkflowToolkit, {
     (input) => isRead(input.action),
     McpToolAccess.reads((input) =>
       Effect.gen(function* () {
+        if (input.action === "definitions") {
+          return { definitions: yield* (yield* WorkflowRuntime.WorkflowDefinitions).read };
+        }
         const workflows = yield* Workflows.Workflows;
         if (input.action === "questions") {
           const questions = yield* workflows.questions.pipe(Effect.mapError(refused));
@@ -52,8 +56,22 @@ export const layer = McpToolAccess.toLayer(WorkflowToolkit, {
         return yield* workflows.get(runId).pipe(Effect.mapError(refused));
       }),
     ),
-    McpToolAccess.writesOwnerWork("start or change workflow runs, or read hook paths", (input) =>
+    McpToolAccess.writesOwnerWork("start or change workflows, or read hook paths", (input) =>
       Effect.gen(function* () {
+        if (input.action === "save_definition" || input.action === "delete_definition") {
+          const definitions = yield* WorkflowRuntime.WorkflowDefinitions;
+          const file = yield* required(input.file, "file");
+          return {
+            change:
+              input.action === "delete_definition"
+                ? yield* definitions.remove(file)
+                : yield* definitions.save(
+                    file,
+                    yield* required(input.source, "source"),
+                    input.expectedSource,
+                  ),
+          };
+        }
         const workflows = yield* Workflows.Workflows;
         // A hook's path holds its secret, and posting to it starts a run.
         if (input.action === "hooks") {

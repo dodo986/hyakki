@@ -6,6 +6,7 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import { McpSchema, McpServer } from "effect/ai";
 
+import * as WorkflowRuntime from "../../../workflows/WorkflowRuntime.ts";
 import * as Workflows from "../../../workflows/Workflows.ts";
 import * as McpHttpServer from "../../McpHttpServer.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -20,6 +21,7 @@ const supervised = { sessionId: "session-2", label: "Bot", access: "approval-req
 const handlersWith = (
   workflows: Partial<Workflows.Workflows["Service"]>,
   scope: Partial<McpInvocationContext.McpInvocationScope> = {},
+  definitions: Partial<WorkflowRuntime.WorkflowDefinitions["Service"]> = {},
 ) =>
   McpToolAccess.HandlersLayer.layer(WorkflowHandlers.layer).pipe(
     Layer.provideMerge(
@@ -36,6 +38,7 @@ const handlersWith = (
           ...scope,
         }),
         Layer.mock(Workflows.Workflows)(workflows),
+        Layer.mock(WorkflowRuntime.WorkflowDefinitions)(definitions),
       ),
     ),
   );
@@ -129,6 +132,8 @@ const changes = [
   { action: "withdraw", runId: "run-1", wait: "review" },
   { action: "store_set", key: "switch", value: true },
   { action: "store_delete", key: "switch" },
+  { action: "save_definition", file: "release.ts", source: "export default 1" },
+  { action: "delete_definition", file: "release.ts" },
 ];
 
 it.effect("a caller below the broadest mode reads runs but does not start or change them", () =>
@@ -155,6 +160,7 @@ it.effect("a caller below the broadest mode reads runs but does not start or cha
             questions: Effect.succeed([]),
           },
           { client: supervised },
+          { save: () => Effect.die("saved"), remove: () => Effect.die("removed") },
         ),
       ),
     );
@@ -406,5 +412,43 @@ it.effect("withdraw names the caller who withdrew the question and says whether 
     );
     expect(calls).toEqual([["run-1", "wanted", { by: "hyakki CLI", reason: "settled elsewhere" }]]);
     expect(result).toEqual({ withdrawal: "not_open", steps: [], references: [] });
+  }),
+);
+
+it.effect("a full-access caller saves a definition and reads the files back", () =>
+  Effect.gen(function* () {
+    const saved: Array<unknown> = [];
+    const files = {
+      directory: "/w",
+      single: false,
+      files: [],
+      problems: [],
+      revision: 1,
+      problem: null,
+    };
+    const results = yield* Effect.forEach(
+      [
+        { action: "save_definition", file: "release.ts", source: "src", expectedSource: null },
+        { action: "save_definition", file: "release.ts" },
+        { action: "definitions" },
+      ],
+      call,
+    ).pipe(
+      Effect.provide(
+        handlersWith(
+          {},
+          {},
+          {
+            save: (...args) =>
+              Effect.sync(() => (saved.push(args), { changed: true, problems: [] })),
+            read: Effect.succeed(files),
+          },
+        ),
+      ),
+    );
+    expect(saved).toEqual([["release.ts", "src", null]]);
+    expect(results[0]).toEqual({ change: { changed: true, problems: [] } });
+    expect(results[1]).toMatchObject({ code: "invalid_request" });
+    expect(results[2]).toEqual({ definitions: files });
   }),
 );

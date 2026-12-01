@@ -12,7 +12,7 @@ Workflows are enabled by default on Hyakki servers. Use **Settings → Labs → 
 
 Place `.ts` files in `~/.hyakki/workflows/` (or the path in `HYAKKI_WORKFLOWS`). The server watches the folder and hot-reloads valid edits.
 
-- **With an agent (recommended)**: Copy the [`hyakki-workflows` skill](https://github.com/Ryoku-dev/hyakki/blob/main/skills/hyakki-workflows/SKILL.md) into your agent's skills folder (e.g. `~/.claude/skills/` or `~/.agents/skills/`) and describe what you want.
+- **With an agent (recommended)**: Ask any Hyakki thread to set up a workflow; it installs the file with `hyakki workflow save`. For the best results, copy the [`hyakki-workflows` skill](https://github.com/Ryoku-dev/hyakki/blob/main/skills/hyakki-workflows/SKILL.md) into your agent's skills folder (e.g. `~/.claude/skills/` or `~/.agents/skills/`) and describe what you want.
 - **Directly**: Edit files in `~/.hyakki/workflows/` or use **Definitions** on the Workflows page (**Workflows** in the navigation rail, or **Open workflows** in the command palette; saving/deleting in the app requires terminal access).
 
 Example (`~/.hyakki/workflows/release.ts`):
@@ -55,12 +55,16 @@ hyakki workflow withdraw --run <run> --wait <name> [--reason '<why>']
 hyakki workflow hooks
 hyakki workflow store list
 hyakki workflow store set <key> '<json>'
+hyakki workflow definitions [--json]
+hyakki workflow save <file.ts> [--name <name.ts>]
+hyakki workflow remove <name.ts>
 ```
 
 - `--key` deduplicates starts across retries and version bumps.
 - `signal` answers an open question or wakes a channel wait (signals sent before a channel wait are buffered for 7 days by default).
 - `withdraw` cancels an open question so `ask` returns `None`.
 - `store` reads/writes shared state persisted between runs.
+- `save` checks a file before installing it and prints what is wrong instead; `remove` refuses while unfinished runs need the file.
 
 ## Questions, tags, and subjects
 
