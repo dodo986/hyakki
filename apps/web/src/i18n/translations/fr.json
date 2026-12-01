@@ -13200,22 +13200,24 @@
   "c512071143a5ba32": "Ce fil n’existe plus.",
   "ed169d23683fb6ac": "Chargement du fil…",
   "2c45dc578923772b": "Every {interval}",
+  "cfdb86a239c978c4": "{count, plural, one {{count} workflow} other {{count} workflows}}, {active} en cours, {waiting} vous attendent.",
   "5906702a0d002c8f": "Code workflow · {file}",
   "491b333b7da6db9b": "Run",
   "455d4dec45bd9978": "{count, plural, one {{count} run waiting on you} other {{count} runs waiting on you}}",
-  "73e3bd31e8090ec9": "Your workflows",
-  "727425b28b741842": "Edit code",
-  "5770780b2a90d5f0": "Put agents to work on a schedule",
-  "ad5c515abcb0fb67": [
-    "A workflow chains agent steps, approvals and decisions into one run that survives restarts. Start from a template, or",
+  "68c2f1a5f3169239": "Mettez les agents au travail",
+  "f83f83dc319c5b2a": [
+    "Un workflow enchaîne étapes d'agents, validations et décisions en une exécution qui survit aux redémarrages. Partez d'un modèle, décrivez-en un à Hyakki ou",
     " ",
     {
       "t": "a",
       "i": 1,
-      "c": "read the guide"
+      "c": "lisez le guide"
     },
     "."
   ],
+  "e83ab8f8d4fd6346": "Décrire un workflow",
+  "73e3bd31e8090ec9": "Your workflows",
+  "727425b28b741842": "Edit code",
   "41cc2f3966dc5a07": "Recent runs",
   "da70164c39be0212": "View all runs",
   "f5989c53ed3ea9e9": "Start from a template",

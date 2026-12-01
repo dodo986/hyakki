@@ -13208,22 +13208,24 @@
   "c512071143a5ba32": "Den här tråden finns inte längre.",
   "ed169d23683fb6ac": "Läser in tråden…",
   "2c45dc578923772b": "Every {interval}",
+  "cfdb86a239c978c4": "{count, plural, one {{count} arbetsflöde} other {{count} arbetsflöden}}, {active} körs nu, {waiting} väntar på dig.",
   "5906702a0d002c8f": "Code workflow · {file}",
   "491b333b7da6db9b": "Run",
   "455d4dec45bd9978": "{count, plural, one {{count} run waiting on you} other {{count} runs waiting on you}}",
-  "73e3bd31e8090ec9": "Your workflows",
-  "727425b28b741842": "Edit code",
-  "5770780b2a90d5f0": "Put agents to work on a schedule",
-  "ad5c515abcb0fb67": [
-    "A workflow chains agent steps, approvals and decisions into one run that survives restarts. Start from a template, or",
+  "68c2f1a5f3169239": "Sätt agenterna i arbete",
+  "f83f83dc319c5b2a": [
+    "Ett arbetsflöde kedjar agentsteg, godkännanden och beslut till en körning som klarar omstarter. Börja från en mall, beskriv ett för Hyakki eller",
     " ",
     {
       "t": "a",
       "i": 1,
-      "c": "read the guide"
+      "c": "läs guiden"
     },
     "."
   ],
+  "e83ab8f8d4fd6346": "Beskriv ett arbetsflöde",
+  "73e3bd31e8090ec9": "Your workflows",
+  "727425b28b741842": "Edit code",
   "41cc2f3966dc5a07": "Recent runs",
   "da70164c39be0212": "View all runs",
   "f5989c53ed3ea9e9": "Start from a template",

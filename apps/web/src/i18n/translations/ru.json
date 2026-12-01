@@ -13200,22 +13200,24 @@
   "c512071143a5ba32": "Этого треда больше нет.",
   "ed169d23683fb6ac": "Загрузка треда…",
   "2c45dc578923772b": "Every {interval}",
+  "cfdb86a239c978c4": "{count, plural, one {{count} workflow} few {{count} workflow} many {{count} workflow} other {{count} workflow}}, выполняется: {active}, ждут вас: {waiting}.",
   "5906702a0d002c8f": "Code workflow · {file}",
   "491b333b7da6db9b": "Run",
   "455d4dec45bd9978": "{count, plural, one {{count} run waiting on you} other {{count} runs waiting on you}}",
-  "73e3bd31e8090ec9": "Your workflows",
-  "727425b28b741842": "Edit code",
-  "5770780b2a90d5f0": "Put agents to work on a schedule",
-  "ad5c515abcb0fb67": [
-    "A workflow chains agent steps, approvals and decisions into one run that survives restarts. Start from a template, or",
+  "68c2f1a5f3169239": "Поручите работу агентам",
+  "f83f83dc319c5b2a": [
+    "Workflow объединяет шаги агентов, согласования и решения в один запуск, который переживает перезапуски. Начните с шаблона, опишите его Hyakki или",
     " ",
     {
       "t": "a",
       "i": 1,
-      "c": "read the guide"
+      "c": "прочитайте руководство"
     },
     "."
   ],
+  "e83ab8f8d4fd6346": "Описать workflow",
+  "73e3bd31e8090ec9": "Your workflows",
+  "727425b28b741842": "Edit code",
   "41cc2f3966dc5a07": "Recent runs",
   "da70164c39be0212": "View all runs",
   "f5989c53ed3ea9e9": "Start from a template",

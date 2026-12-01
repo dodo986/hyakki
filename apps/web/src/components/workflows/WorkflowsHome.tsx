@@ -11,9 +11,10 @@ import {
 } from "@hyakki/client-runtime/workflows";
 import type { EnvironmentId } from "@hyakki/contracts";
 import { T, useGT, useMessages } from "gt-react";
-import { CirclePlayIcon, FileCode2Icon, PlusIcon } from "lucide-react";
+import { CirclePlayIcon, FileCode2Icon, BotIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
 
+import { useHandleNewThread } from "../../hooks/useHandleNewThread";
 import { randomUUID } from "../../lib/utils";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
@@ -116,6 +117,7 @@ export function WorkflowsHome({
   const start = useAtomCommand(serverEnvironment.startWorkflowRun, {
     label: "workflow home start",
   });
+  const { defaultProjectRef, handleNewThread } = useHandleNewThread();
   const [starting, setStarting] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const weekdays = [gt("Sun"), gt("Mon"), gt("Tue"), gt("Wed"), gt("Thu"), gt("Fri"), gt("Sat")];
@@ -160,10 +162,49 @@ export function WorkflowsHome({
   const lists = groups ? workflowRunLists(groups) : null;
   const recent = lists?.all.slice(0, 5) ?? [];
   const needsYou = lists?.["needs-you"].length ?? 0;
+  const active = lists?.all.filter((node) => node.run.status === "running").length ?? 0;
+  const describe = () => {
+    if (defaultProjectRef === null) return;
+    void handleNewThread(defaultProjectRef, { prompt: gt("Build a workflow that ") });
+  };
+  const GRID = "grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-6";
 
   return (
     <ScrollArea className="min-h-0 flex-1">
-      <div className="mx-auto flex w-full max-w-5xl flex-col gap-10 px-4 py-8 sm:px-6">
+      <div className="mx-auto flex w-full max-w-[1680px] flex-col gap-8 px-4 py-6 sm:px-6">
+        <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div className="flex max-w-2xl flex-col gap-1">
+            <h2 className="text-2xl font-semibold tracking-tight">
+              <T>Put agents to work</T>
+            </h2>
+            <p className="text-sm text-muted-foreground">
+              {files.length > 0 ? (
+                gt(
+                  "{count, plural, one {{count} workflow} other {{count} workflows}}, {active} running now, {waiting} waiting on you.",
+                  { count: files.length, active, waiting: needsYou },
+                )
+              ) : (
+                <T>
+                  A workflow chains agent steps, approvals and decisions into one run that survives
+                  restarts. Start from a template, describe one to Hyakki, or{" "}
+                  <a
+                    href={WORKFLOWS_GUIDE_URL}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="underline underline-offset-2 hover:text-foreground"
+                  >
+                    read the guide
+                  </a>
+                  .
+                </T>
+              )}
+            </p>
+          </div>
+          <Button variant="outline" disabled={defaultProjectRef === null} onClick={describe}>
+            <BotIcon />
+            <T>Describe a workflow</T>
+          </Button>
+        </header>
         {snapshot?.definition?.problem == null ? null : (
           <div
             role="alert"
@@ -192,7 +233,7 @@ export function WorkflowsHome({
             <h2 id="workflows-yours" className="text-sm font-semibold">
               <T>Your workflows</T>
             </h2>
-            <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <ul className={GRID}>
               {files.map((file) => {
                 const graph = readCanvas(file.source);
                 return (
@@ -255,28 +296,7 @@ export function WorkflowsHome({
               })}
             </ul>
           </section>
-        ) : (
-          <header className="space-y-2">
-            <h2 className="text-xl font-semibold">
-              <T>Put agents to work on a schedule</T>
-            </h2>
-            <p className="max-w-2xl text-sm text-muted-foreground">
-              <T>
-                A workflow chains agent steps, approvals and decisions into one run that survives
-                restarts. Start from a template, or{" "}
-                <a
-                  href={WORKFLOWS_GUIDE_URL}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="underline underline-offset-2 hover:text-foreground"
-                >
-                  read the guide
-                </a>
-                .
-              </T>
-            </p>
-          </header>
-        )}
+        ) : null}
         {recent.length > 0 ? (
           <section aria-labelledby="workflows-recent" className="space-y-3">
             <div className="flex items-center gap-2">
@@ -326,7 +346,7 @@ export function WorkflowsHome({
           <h2 id="workflows-templates" className="text-sm font-semibold">
             <T>Start from a template</T>
           </h2>
-          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <ul className={GRID}>
             {WORKFLOW_TEMPLATES.map((template) => (
               <li key={template.id}>
                 <button

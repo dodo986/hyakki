@@ -13145,22 +13145,24 @@
   "c512071143a5ba32": "このスレッドはもう存在しません。",
   "ed169d23683fb6ac": "スレッドを読み込んでいます…",
   "2c45dc578923772b": "Every {interval}",
+  "cfdb86a239c978c4": "{count, plural, other {ワークフロー {count} 件}}、実行中 {active} 件、あなた待ち {waiting} 件。",
   "5906702a0d002c8f": "Code workflow · {file}",
   "491b333b7da6db9b": "Run",
   "455d4dec45bd9978": "{count, plural, one {{count} run waiting on you} other {{count} runs waiting on you}}",
-  "73e3bd31e8090ec9": "Your workflows",
-  "727425b28b741842": "Edit code",
-  "5770780b2a90d5f0": "Put agents to work on a schedule",
-  "ad5c515abcb0fb67": [
-    "A workflow chains agent steps, approvals and decisions into one run that survives restarts. Start from a template, or",
+  "68c2f1a5f3169239": "エージェントに仕事を任せる",
+  "f83f83dc319c5b2a": [
+    "ワークフローは、エージェントのステップ、承認、判断を再起動にも耐える1つの実行にまとめます。テンプレートから始めるか、Hyakki に説明するか、",
     " ",
     {
       "t": "a",
       "i": 1,
-      "c": "read the guide"
+      "c": "ガイドを読んでください"
     },
     "."
   ],
+  "e83ab8f8d4fd6346": "ワークフローを説明する",
+  "73e3bd31e8090ec9": "Your workflows",
+  "727425b28b741842": "Edit code",
   "41cc2f3966dc5a07": "Recent runs",
   "da70164c39be0212": "View all runs",
   "f5989c53ed3ea9e9": "Start from a template",

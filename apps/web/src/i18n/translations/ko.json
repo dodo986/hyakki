@@ -13142,22 +13142,24 @@
   "c512071143a5ba32": "이 스레드는 더 이상 존재하지 않습니다.",
   "ed169d23683fb6ac": "스레드를 불러오는 중…",
   "2c45dc578923772b": "Every {interval}",
+  "cfdb86a239c978c4": "{count, plural, other {워크플로 {count}개}}, 실행 중 {active}개, 응답 대기 {waiting}개.",
   "5906702a0d002c8f": "Code workflow · {file}",
   "491b333b7da6db9b": "Run",
   "455d4dec45bd9978": "{count, plural, one {{count} run waiting on you} other {{count} runs waiting on you}}",
-  "73e3bd31e8090ec9": "Your workflows",
-  "727425b28b741842": "Edit code",
-  "5770780b2a90d5f0": "Put agents to work on a schedule",
-  "ad5c515abcb0fb67": [
-    "A workflow chains agent steps, approvals and decisions into one run that survives restarts. Start from a template, or",
+  "68c2f1a5f3169239": "에이전트에게 일 맡기기",
+  "f83f83dc319c5b2a": [
+    "워크플로는 에이전트 단계, 승인, 결정을 재시작에도 이어지는 하나의 실행으로 묶습니다. 템플릿으로 시작하거나 Hyakki에게 설명하거나",
     " ",
     {
       "t": "a",
       "i": 1,
-      "c": "read the guide"
+      "c": "가이드를 읽어 보세요"
     },
     "."
   ],
+  "e83ab8f8d4fd6346": "워크플로 설명하기",
+  "73e3bd31e8090ec9": "Your workflows",
+  "727425b28b741842": "Edit code",
   "41cc2f3966dc5a07": "Recent runs",
   "da70164c39be0212": "View all runs",
   "f5989c53ed3ea9e9": "Start from a template",
