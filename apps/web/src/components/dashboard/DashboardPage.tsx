@@ -312,7 +312,7 @@ export function DashboardPage() {
   const navigate = useNavigate();
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const nowIso = useNowMinute();
-  const nowMs = Date.parse(nowIso);
+  const nowMs = Date.parse(`${nowIso}:00.000Z`);
   const shells = useQuietThreadShells();
   const projects = useProjects();
   const configs = useServerConfigs();

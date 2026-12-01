@@ -381,6 +381,7 @@ it.effect(
                   Effect.sync(() => (named.push(options.answeredBy), "delivered" as const)),
               }),
             ),
+            Layer.provide(Layer.mock(WorkflowRuntime.WorkflowDefinitions)({})),
           ),
         ),
       );

@@ -1,8 +1,7 @@
-// Cherry-picks upstream's non-breaking fix and perf commits after the cursor, ports the fork's
-// renames, takes back out any that would undo this fork, and advances the cursor. A batch is all
-// "auto" picks, which land once CI passes, or all "review" picks, which wait for an owner.
-// Usage: node .github/scripts/upstream-fixes.cjs <upstream-ref> [--max N] [--summary FILE] [--result FILE]
-//        node .github/scripts/upstream-fixes.cjs --verify <base> <head>
+// Cherry-picks upstream fix and perf commits after the cursor, ports the fork's renames, drops any
+// that would undo the fork, and keeps a batch to one kind: "auto" or "review".
+// Usage: upstream-fixes.cjs <upstream-ref> [--max N] [--summary FILE] [--result FILE]
+//        upstream-fixes.cjs --verify <base> <head>
 
 "use strict";
 
