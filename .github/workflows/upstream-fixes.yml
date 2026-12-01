@@ -282,7 +282,16 @@ jobs:
         run: |
           set -euo pipefail
           ref="refs/heads/$BRANCH"
+          if [ -n "$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --base main --state open --json number --jq '.[0].number // empty')" ]; then
+            echo "A batch was opened meanwhile; leaving the branch alone." >> "$GITHUB_STEP_SUMMARY"; exit 0
+          fi
           previous=$(git ls-remote --heads origin "$ref" | cut -f1)
+          if [ -n "$previous" ]; then
+            git fetch --no-tags origin "$previous"
+            if node .github/scripts/upstream-fixes.cjs --verify origin/main "$previous" | jq -e '[.reasons[] | select(test("is not an upstream pick|merge commit"))] | length > 0' > /dev/null; then
+              echo "The branch holds commits made by hand; leaving it alone." >> "$GITHUB_STEP_SUMMARY"; exit 0
+            fi
+          fi
           git push --force-with-lease="$ref:$previous" origin "HEAD:$ref"
           gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH" \
             --title "Upstream fixes ($(date -u +%Y-%m-%d))" --body-file "$RUNNER_TEMP/summary.md"
