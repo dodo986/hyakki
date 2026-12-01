@@ -19,7 +19,10 @@ It works with Claude Code, Codex, Cursor, OpenCode, Grok Build, Antigravity, Kir
 - **Yokai teams.** Put Yokais in a team and they share a room and a folder of documents. Give the team a goal and its members discuss a plan with each other there, not as hidden subagents.
 - **Workflows.** Chain agents, approvals, conditions, and parallel steps on a canvas, start from a template, and run them by hand, on a schedule, or from a webhook. Steps share one conversation, so later steps see earlier work. Runs survive restarts.
 - **Schedule.** See every scheduled task's and workflow's upcoming runs on a day, week, or month calendar.
-- **Dashboard.** What is running now, what needs you, what runs next, tokens used, and tokens Prowl saved.
+- **Dashboard.** Every Yokai and what it is doing, what is running and what needs you, recent threads, what runs next, and two weeks of tokens by provider with what Prowl saved. Ask Hyakki from there to set up a Yokai, a team, a workflow or a daily job.
+- **Library.** Upload docs, rules and images into a public or a private collection. Agents search them and cite the line they used; each Yokai and workflow chooses which collection it may read.
+- **Agents that build agents.** Ask any thread for a Yokai, a team, a workflow or a scheduled job and it makes one with Hyakki's own tools.
+- **Prowl.** Hyakki's built-in code index. Every agent searches code through it first, so it reads less and spends fewer tokens.
 - **Marketplace.** Connect apps your agents can read, add fully configured Yokais after reviewing their instructions and model, or share your own as templates, and browse the skills your agents already have.
 - **Open.** The source code is MIT licensed.
 
@@ -47,6 +50,7 @@ Hyakki needs one agent that is installed and signed in. For example, install [Cl
 - [Source control](./docs/user/source-control.md)
 - [Threads, Yokais, and the navigation rail](./docs/user/thread-sidebar.md)
 - [Workflows](./docs/user/workflows.md)
+- [Library](./docs/user/library.md)
 - [Connect outside agents over MCP](./docs/user/outside-agents.md)
 - [FAQ](./docs/user/faq.md)
 
