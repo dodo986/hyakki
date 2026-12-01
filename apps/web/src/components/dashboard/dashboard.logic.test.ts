@@ -17,9 +17,11 @@ import { makeThreadFixture } from "../../test-fixtures";
 import {
   activeWorkflowRows,
   dailyTokenSeries,
+  recentThreadRows,
   runningThreadRows,
   threadRowKey,
   upcomingRows,
+  yokaiRoster,
 } from "./dashboard.logic";
 
 const environmentId = EnvironmentId.make("env");
@@ -161,15 +163,112 @@ describe("dailyTokenSeries", () => {
     expect(
       dailyTokenSeries(
         ["2026-11-29", "2026-11-30"],
-        [{ day: "2026-11-30", totalTokens: 500, costUsd: 0, byProvider: new Map() }],
+        [
+          {
+            day: "2026-11-30",
+            totalTokens: 500,
+            costUsd: 0,
+            byProvider: new Map([
+              ["codex", { costUsd: 0, totalTokens: 100 }],
+              ["claude", { costUsd: 0, totalTokens: 400 }],
+            ]),
+          },
+        ],
         [
           { day: UsageDay.make("2026-11-30"), provider: "claude", estimatedTokens: 20 },
           { day: UsageDay.make("2026-11-30"), provider: "codex", estimatedTokens: 5 },
         ],
       ),
     ).toEqual([
-      { day: "2026-11-29", tokens: 0, saved: 0 },
-      { day: "2026-11-30", tokens: 500, saved: 25 },
+      { day: "2026-11-29", tokens: 0, saved: 0, byProvider: [] },
+      {
+        day: "2026-11-30",
+        tokens: 500,
+        saved: 25,
+        byProvider: [
+          { provider: "claude", tokens: 400 },
+          { provider: "codex", tokens: 100 },
+        ],
+      },
+    ]);
+  });
+});
+
+describe("yokaiRoster", () => {
+  it("shows what each Yokai is doing, waiting first, and the teams it is on", () => {
+    const yokai = (id: string, threadId: string | null) =>
+      ({ id, name: id, threadId: threadId && ThreadId.make(threadId) }) as YokaiProfile;
+    const shells = new Map(
+      [
+        makeThreadFixture({
+          environmentId,
+          id: ThreadId.make("busy"),
+          runtime: runtime("running", "2026-11-30T10:00:00.000Z"),
+        }),
+        makeThreadFixture({
+          environmentId,
+          id: ThreadId.make("asking"),
+          hasPendingUserInput: true,
+        }),
+        makeThreadFixture({ environmentId, id: ThreadId.make("quiet") }),
+      ].map((shell) => [threadRowKey(environmentId, shell.id), shell]),
+    );
+    const rows = yokaiRoster(
+      [
+        {
+          environmentId,
+          yokais: [
+            yokai("fresh", null),
+            yokai("quiet", "quiet"),
+            yokai("busy", "busy"),
+            yokai("asking", "asking"),
+          ],
+          teams: [{ id: "ops", name: "Ops", purpose: "", memberIds: ["busy", "asking"] }],
+        },
+      ],
+      shells,
+    );
+    expect(rows.map((row) => [row.profile.id, row.status, row.teams])).toEqual([
+      ["asking", "needs-you", ["Ops"]],
+      ["busy", "working", ["Ops"]],
+      ["quiet", "idle", []],
+      ["fresh", "new", []],
+    ]);
+  });
+});
+
+describe("recentThreadRows", () => {
+  it("lists recent code threads, leaving out Yokai chats and workflow steps", () => {
+    const thread = (id: string, updatedAt: string, extra: object = {}) =>
+      makeThreadFixture({
+        environmentId,
+        projectId,
+        id: ThreadId.make(id),
+        title: id,
+        updatedAt,
+        ...extra,
+      });
+    const rows = recentThreadRows(
+      [
+        thread("old", "2026-11-28T00:00:00.000Z"),
+        thread("new", "2026-11-30T00:00:00.000Z"),
+        thread("yokai", "2026-11-30T01:00:00.000Z"),
+        thread("step", "2026-11-30T02:00:00.000Z", {
+          lineage: {
+            parentThreadId: null,
+            relationshipToParent: null,
+            rootThreadId: ThreadId.make("step"),
+            workflowStep: true,
+          },
+        }),
+      ],
+      new Map([[threadRowKey(environmentId, projectId), "Hyakki"]]),
+      new Set([threadRowKey(environmentId, "yokai")]),
+      5,
+    );
+    expect(rows.map((row) => [row.title, row.projectTitle])).toEqual([
+      ["new", "Hyakki"],
+      ["old", "Hyakki"],
     ]);
   });
 });

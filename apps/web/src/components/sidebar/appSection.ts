@@ -1,10 +1,18 @@
-export type AppSection = "dashboard" | "code" | "yokais" | "workflows" | "schedule" | "marketplace";
+export type AppSection =
+  | "dashboard"
+  | "code"
+  | "yokais"
+  | "workflows"
+  | "schedule"
+  | "library"
+  | "marketplace";
 
 /** Sections that fill the window: the sidebar narrows to the rail beside them. */
 export const FULL_PAGE_SECTIONS: ReadonlySet<AppSection> = new Set([
   "dashboard",
   "workflows",
   "schedule",
+  "library",
   "marketplace",
 ]);
 
@@ -13,6 +21,7 @@ const SECTION_PATHS: ReadonlyArray<readonly [string, AppSection]> = [
   ["/yokais", "yokais"],
   ["/workflows", "workflows"],
   ["/schedule", "schedule"],
+  ["/library", "library"],
   ["/marketplace", "marketplace"],
 ];
 

@@ -3,14 +3,17 @@ import {
   threadRuntimeIsActive,
   type EnvironmentThreadShell,
 } from "@hyakki/client-runtime/state/shell";
-import type {
-  EnvironmentId,
-  ScheduledTask,
-  ThreadId,
-  UsageProwlSavingsBucket,
-  WorkflowRun,
-  WorkflowRunsSnapshot,
-  YokaiProfile,
+import {
+  isListedThreadLineage,
+  type EnvironmentId,
+  type ScheduledTask,
+  type ThreadId,
+  type UsageProviderKind,
+  type UsageProwlSavingsBucket,
+  type WorkflowRun,
+  type WorkflowRunsSnapshot,
+  type YokaiProfile,
+  type YokaiTeam,
 } from "@hyakki/contracts";
 import type { DailyTotals } from "@hyakki/shared/usageMerge";
 
@@ -152,6 +155,10 @@ export interface DayTokens {
   readonly day: string;
   readonly tokens: number;
   readonly saved: number;
+  readonly byProvider: ReadonlyArray<{
+    readonly provider: UsageProviderKind;
+    readonly tokens: number;
+  }>;
 }
 
 /** One entry per day of the window, zero where nothing was recorded. */
@@ -160,14 +167,115 @@ export function dailyTokenSeries(
   daily: ReadonlyArray<DailyTotals>,
   savings: ReadonlyArray<UsageProwlSavingsBucket>,
 ): DayTokens[] {
-  const tokens = new Map(daily.map((entry) => [entry.day, entry.totalTokens]));
+  const totals = new Map(daily.map((entry) => [entry.day, entry]));
   const saved = new Map<string, number>();
   for (const bucket of savings) {
     saved.set(bucket.day, (saved.get(bucket.day) ?? 0) + bucket.estimatedTokens);
   }
-  return days.map((day) => ({
-    day,
-    tokens: tokens.get(day) ?? 0,
-    saved: saved.get(day) ?? 0,
-  }));
+  return days.map((day) => {
+    const entry = totals.get(day);
+    return {
+      day,
+      tokens: entry?.totalTokens ?? 0,
+      saved: saved.get(day) ?? 0,
+      byProvider: [...(entry?.byProvider ?? [])]
+        .map(([provider, value]) => ({ provider, tokens: value.totalTokens }))
+        .filter((part) => part.tokens > 0)
+        .toSorted((a, b) => b.tokens - a.tokens),
+    };
+  });
+}
+
+export type YokaiStatus = "needs-you" | "working" | "idle" | "new";
+
+export interface RosterEntry {
+  readonly key: string;
+  readonly environmentId: EnvironmentId;
+  readonly profile: YokaiProfile;
+  readonly status: YokaiStatus;
+  readonly teams: ReadonlyArray<string>;
+  readonly lastActiveAt: string | null;
+  readonly lineage: EnvironmentThreadShell["lineage"] | null;
+}
+
+const STATUS_RANK: Record<YokaiStatus, number> = { "needs-you": 0, working: 1, idle: 2, new: 3 };
+
+/** Every Yokai with what it is doing now: waiting on you first, then working, then most recent. */
+export function yokaiRoster(
+  environments: ReadonlyArray<{
+    readonly environmentId: EnvironmentId;
+    readonly yokais: ReadonlyArray<YokaiProfile>;
+    readonly teams: ReadonlyArray<YokaiTeam>;
+  }>,
+  shellsByKey: ReadonlyMap<string, EnvironmentThreadShell>,
+): RosterEntry[] {
+  const rows: RosterEntry[] = [];
+  for (const { environmentId, yokais, teams } of environments) {
+    for (const profile of yokais) {
+      const shell = profile.threadId
+        ? shellsByKey.get(threadRowKey(environmentId, profile.threadId))
+        : undefined;
+      const status: YokaiStatus =
+        shell === undefined
+          ? "new"
+          : shell.hasPendingApprovals || shell.hasPendingUserInput
+            ? "needs-you"
+            : threadRuntimeIsActive(shell.runtime)
+              ? "working"
+              : "idle";
+      rows.push({
+        key: `${environmentId}:${profile.id}`,
+        environmentId,
+        profile,
+        status,
+        teams: teams.filter((team) => team.memberIds.includes(profile.id)).map((team) => team.name),
+        lastActiveAt: shell?.updatedAt ?? null,
+        lineage: shell?.lineage ?? null,
+      });
+    }
+  }
+  return rows.toSorted(
+    (a, b) =>
+      STATUS_RANK[a.status] - STATUS_RANK[b.status] ||
+      (b.lastActiveAt ?? "").localeCompare(a.lastActiveAt ?? ""),
+  );
+}
+
+export interface RecentThreadRow {
+  readonly key: string;
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly title: string;
+  readonly projectTitle: string | null;
+  readonly updatedAt: string;
+  readonly lineage: EnvironmentThreadShell["lineage"];
+}
+
+/** Code threads you touched last, leaving out Yokai chats, workflow steps and side chats. */
+export function recentThreadRows(
+  shells: ReadonlyArray<EnvironmentThreadShell>,
+  projectTitles: ReadonlyMap<string, string>,
+  yokaiThreadKeys: ReadonlySet<string>,
+  limit: number,
+): RecentThreadRow[] {
+  return shells
+    .filter(
+      (shell) =>
+        shell.archivedAt === null &&
+        shell.deletedAt === null &&
+        shell.workflowRun === null &&
+        isListedThreadLineage(shell.lineage) &&
+        !yokaiThreadKeys.has(threadRowKey(shell.environmentId, shell.id)),
+    )
+    .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    .slice(0, limit)
+    .map((shell) => ({
+      key: threadRowKey(shell.environmentId, shell.id),
+      environmentId: shell.environmentId,
+      threadId: shell.id,
+      title: shell.title,
+      projectTitle: projectTitles.get(threadRowKey(shell.environmentId, shell.projectId)) ?? null,
+      updatedAt: shell.updatedAt,
+      lineage: shell.lineage,
+    }));
 }

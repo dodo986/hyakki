@@ -155,6 +155,15 @@ import {
   AttachmentUploadSigningKeyError,
 } from "./assets.ts";
 import {
+  LibraryAddInput,
+  LibraryDeleteInput,
+  LibraryError,
+  LibraryItem,
+  LibraryListInput,
+  LibraryListResult,
+  LibraryUpdateInput,
+} from "./library.ts";
+import {
   PersistChatAttachmentsError,
   PersistChatAttachmentsInput,
   PersistChatAttachmentsResult,
@@ -712,6 +721,11 @@ export const WS_METHODS = {
   guestShareCreate: "guestShare.create",
   scheduledTasksListWebhookDeliveries: "scheduledTasks.listWebhookDeliveries",
   scheduledTasksGetWebhookDelivery: "scheduledTasks.getWebhookDelivery",
+
+  librarySubscribe: "library.subscribe",
+  libraryAdd: "library.add",
+  libraryUpdate: "library.update",
+  libraryDelete: "library.delete",
 
   cloudGetRelayClientStatus: "cloud.getRelayClientStatus",
   cloudInstallRelayClient: "cloud.installRelayClient",
@@ -2607,6 +2621,31 @@ const WsScheduledTasksRotateWebhookTokenRpc = Rpc.make(
   },
 );
 
+const WsLibrarySubscribeRpc = Rpc.make(WS_METHODS.librarySubscribe, {
+  payload: LibraryListInput,
+  success: LibraryListResult,
+  error: Schema.Union([LibraryError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsLibraryAddRpc = Rpc.make(WS_METHODS.libraryAdd, {
+  payload: LibraryAddInput,
+  success: LibraryItem,
+  error: Schema.Union([LibraryError, EnvironmentAuthorizationError]),
+});
+
+const WsLibraryUpdateRpc = Rpc.make(WS_METHODS.libraryUpdate, {
+  payload: LibraryUpdateInput,
+  success: LibraryItem,
+  error: Schema.Union([LibraryError, EnvironmentAuthorizationError]),
+});
+
+const WsLibraryDeleteRpc = Rpc.make(WS_METHODS.libraryDelete, {
+  payload: LibraryDeleteInput,
+  success: Schema.Void,
+  error: Schema.Union([LibraryError, EnvironmentAuthorizationError]),
+});
+
 const WsGuestShareCreateRpc = Rpc.make(WS_METHODS.guestShareCreate, {
   payload: GuestShareCreateInput,
   success: GuestShareCreateResult,
@@ -2783,6 +2822,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsAgentFeedbackAnswerRequestRpc,
   WsScheduledTasksListWebhookDeliveriesRpc,
   WsScheduledTasksGetWebhookDeliveryRpc,
+  WsLibrarySubscribeRpc,
+  WsLibraryAddRpc,
+  WsLibraryUpdateRpc,
+  WsLibraryDeleteRpc,
   WsServerReportClientActivityRpc,
   WsCloudGetRelayClientStatusRpc,
   WsCloudInstallRelayClientRpc,

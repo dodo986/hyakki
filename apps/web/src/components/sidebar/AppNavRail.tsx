@@ -5,6 +5,7 @@ import {
   ChartNoAxesColumnIcon,
   GhostIcon,
   LayoutDashboardIcon,
+  LibraryBigIcon,
   SettingsIcon,
   SquareTerminalIcon,
   StoreIcon,
@@ -19,9 +20,10 @@ import { readIssueListPreferences } from "../issue/issueListPreferences";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { readPullRequestListPreferences } from "../pullRequest/pullRequestListPreferences";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { useSidebar } from "../ui/sidebar";
+import { SidebarMenu, useSidebar } from "../ui/sidebar";
 import { appSectionForPath, type AppSection } from "./appSection";
 import { isAppModalPage, isSidebarUtilityPage } from "./mainAppLocation";
+import { SidebarUpdatePill } from "./SidebarUpdatePill";
 
 const SECTION_HOME: Record<AppSection, string> = {
   dashboard: "/dashboard",
@@ -29,6 +31,7 @@ const SECTION_HOME: Record<AppSection, string> = {
   yokais: "/yokais",
   workflows: "/workflows",
   schedule: "/schedule",
+  library: "/library",
   marketplace: "/marketplace",
 };
 
@@ -113,6 +116,7 @@ export function AppNavRail({ section }: { section: AppSection }) {
       label: gt("Schedule", { $context: "navigation: calendar of runs" }),
       icon: <CalendarClockIcon />,
     },
+    { id: "library", label: gt("Library"), icon: <LibraryBigIcon /> },
     { id: "marketplace", label: gt("Marketplace"), icon: <StoreIcon /> },
   ];
 
@@ -132,6 +136,9 @@ export function AppNavRail({ section }: { section: AppSection }) {
         </RailButton>
       ))}
       <div className="flex-1" />
+      <SidebarMenu className="w-auto empty:hidden">
+        <SidebarUpdatePill />
+      </SidebarMenu>
       {pullRequestsSupported ? (
         <RailButton
           label={gt("Pull requests")}

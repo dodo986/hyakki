@@ -11,6 +11,7 @@ describe("appSectionForPath", () => {
     expect(appSectionForPath("/yokais")).toBe("yokais");
     expect(appSectionForPath("/workflows")).toBe("workflows");
     expect(appSectionForPath("/schedule")).toBe("schedule");
+    expect(appSectionForPath("/library")).toBe("library");
     expect(appSectionForPath("/marketplace")).toBe("marketplace");
     expect(appSectionForPath("/workflowsx")).toBe("code");
   });
