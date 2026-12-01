@@ -12,8 +12,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version to build (for example 0.1.0); no leading v"
-        required: true
+        description: "Version to build (for example 0.1.0); no leading v. Empty on main releases main like a push."
+        required: false
+        default: ""
         type: string
       create_draft:
         description: "Create a draft release for the existing matching tag"
@@ -31,7 +32,7 @@ concurrency:
 
 jobs:
   version:
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.version == '') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -159,7 +160,7 @@ jobs:
           compression-level: 0
 
   release:
-    if: ${{ !cancelled() && needs.linux.result == 'success' && (github.event_name == 'push' || inputs.create_draft) }}
+    if: ${{ !cancelled() && needs.linux.result == 'success' && (github.event_name == 'push' || needs.version.outputs.version != '' || inputs.create_draft) }}
     needs: [version, linux]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -229,11 +230,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
+          PUSHED_VERSION: ${{ needs.version.outputs.version }}
           CHANNEL: ${{ needs.version.outputs.channel || 'stable' }}
         run: |
-          if [ "$EVENT" = push ] && [ "$CHANNEL" = nightly ]; then
+          if [ -n "$PUSHED_VERSION" ] && [ "$CHANNEL" = nightly ]; then
             gh release create "v$VERSION" release-assets/* --verify-tag --prerelease --latest=false --title "Hyakki $VERSION (nightly)" --generate-notes
-          elif [ "$EVENT" = push ]; then
+          elif [ -n "$PUSHED_VERSION" ] || [ "$EVENT" = push ]; then
             gh release create "v$VERSION" release-assets/* --verify-tag --latest --title "Hyakki $VERSION" --generate-notes
           else
             gh release create "v$VERSION" release-assets/* --draft --verify-tag --title "Hyakki $VERSION" --notes "Linux x64 preview artifacts for review."

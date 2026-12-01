@@ -9,6 +9,9 @@ const path = require("node:path");
 const {
   batchSize,
   classify,
+  port,
+  readCodeOwners,
+  reviewReason,
   readSkip,
   skipped,
   readUpstreamProvenance,
@@ -254,7 +257,8 @@ function repository(t) {
       { cwd: directory, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
     );
   const read = (file) => fs.readFileSync(path.join(directory, file), "utf8");
-  return { base, git, write, commit, run, read };
+  const exec = { cwd: directory, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] };
+  return { base, git, write, commit, run, read, exec };
 }
 
 test("refuses a dirty worktree before touching local changes or the cursor", (t) => {
@@ -342,4 +346,128 @@ test("fails on a fatal cherry-pick error without advancing the cursor", (t) => {
   assert.throws(repo.run, /Could not cherry-pick/);
   assert.equal(repo.read(".github/upstream-fixes/cursor"), `${repo.base}\n`);
   assert.equal(repo.git("rev-parse", "HEAD"), before);
+});
+
+test("ports the scenario helper upstream still calls t3", (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "hyakki-port-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const file = "scripts/scenarios/keeps-prompt.e2e.ts";
+  fs.mkdirSync(path.join(root, "scripts/scenarios"), { recursive: true });
+  fs.writeFileSync(
+    path.join(root, file),
+    'import { test } from "./t3.ts";\ntest("x", async ({ t3, app }) => {\n  await t3.project("demo");\n  open("https://t3.codes");\n});\n',
+  );
+  assert.deepEqual(port([file, "apps/web/src/a.ts"], root), [file]);
+  assert.equal(
+    fs.readFileSync(path.join(root, file), "utf8"),
+    'import { test } from "./hyakki.ts";\ntest("x", async ({ hyakki, app }) => {\n  await hyakki.project("demo");\n  open("https://t3.codes");\n});\n',
+  );
+  assert.deepEqual(port([file], root), []);
+});
+
+test("sends vault, owned paths and new or restyled UI to review, and lets logic fixes land", () => {
+  const owners = readCodeOwners(
+    "/apps/server/src/auth/ @owner\n**/*Vault* @owner\n/PRIVACY.md @owner\n",
+  );
+  const review = (files, lines = [], added = []) => reviewReason(files, lines, added, owners);
+  assert.match(review(["apps/server/src/auth/session.ts"]), /owner's review/);
+  assert.match(review(["apps/web/src/components/settings/VaultPin.tsx"]), /owner's review/);
+  assert.match(
+    review(["apps/web/src/a.ts"], [{ file: "apps/web/src/a.ts", line: "const vault = open();" }]),
+    /touches the vault/,
+  );
+  assert.match(review(["apps/web/src/index.css"]), /styles/);
+  assert.match(review(["apps/web/src/components/ui/button.tsx"]), /UI kit/);
+  assert.match(
+    review(["apps/web/src/components/NewPanel.tsx"], [], ["apps/web/src/components/NewPanel.tsx"]),
+    /adds UI/,
+  );
+  assert.match(
+    review(
+      ["apps/web/src/components/Chat.tsx"],
+      [{ file: "apps/web/src/components/Chat.tsx", line: '      <span className="truncate">' }],
+    ),
+    /layout/,
+  );
+  assert.equal(
+    review(
+      ["apps/web/src/components/Chat.tsx", "apps/web/src/lib/sort.ts"],
+      [
+        { file: "apps/web/src/components/Chat.tsx", line: "  const rows = useState<Row[]>([]);" },
+        { file: "apps/web/src/lib/sort.ts", line: "return a < b ? -1 : 1;" },
+      ],
+    ),
+    "",
+  );
+  assert.equal(
+    review(
+      ["apps/web/src/components/Chat.browser.test.tsx"],
+      [{ file: "apps/web/src/components/Chat.browser.test.tsx", line: "<div className='x' />" }],
+    ),
+    "",
+  );
+});
+
+test("keeps each batch to one kind and leaves the next kind for the following run", (t) => {
+  const repo = repository(t);
+  repo.git("switch", "upstream");
+  repo.write("apps/web/src/safe.ts", "safe fix\n");
+  const safe = repo.commit("fix(web): safe logic");
+  repo.write("apps/web/src/index.css", "body {}\n");
+  const styled = repo.commit("fix(web): restyle");
+  repo.write("apps/web/src/later.ts", "later\n");
+  const later = repo.commit("fix(web): later logic");
+  repo.git("switch", "main");
+  const first = repo.run();
+  assert.match(first, /Picked 1/);
+  assert.match(first, /lands on `main` once CI passes/);
+  assert.equal(repo.read(".github/upstream-fixes/cursor"), `${safe}\n`);
+  assert.throws(() => repo.read("apps/web/src/index.css"), { code: "ENOENT" });
+  const second = repo.run();
+  assert.match(second, /Picked 1/);
+  assert.match(second, /need an owner's review/);
+  assert.equal(repo.read(".github/upstream-fixes/cursor"), `${styled}\n`);
+  assert.match(repo.run(), /Picked 1/);
+  assert.equal(repo.read(".github/upstream-fixes/cursor"), `${later}\n`);
+  assert.equal(repo.git("status", "--porcelain"), "");
+});
+
+test("lists passed-over fixes in the manual ledger", (t) => {
+  const repo = repository(t);
+  repo.git("switch", "upstream");
+  repo.write("apps/server/src/secrets/LocalVault.ts", "upstream vault change\n");
+  repo.commit("fix(server): replace vault behavior");
+  repo.git("switch", "main");
+  repo.run();
+  assert.match(
+    repo.read(".github/upstream-fixes/manual"),
+    /^# .*\n[0-9a-f]{12} # fix\(server\): replace vault behavior: changes apps\/server\/src\/secrets\/LocalVault\.ts/,
+  );
+});
+
+test("verifies a batch from its commits, not its label", (t) => {
+  const repo = repository(t);
+  repo.git("config", "user.name", "github-actions[bot]");
+  repo.git("config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com");
+  repo.git("switch", "upstream");
+  repo.write("apps/web/src/safe.ts", "safe fix\n");
+  const fix = repo.commit("fix(web): safe logic");
+  repo.git("switch", "main");
+  const base = repo.git("rev-parse", "HEAD");
+  repo.run();
+  const verify = () =>
+    JSON.parse(
+      execFileSync(
+        process.execPath,
+        [path.join(__dirname, "upstream-fixes.cjs"), "--verify", base, "HEAD"],
+        repo.exec,
+      ),
+    );
+  assert.deepEqual(verify(), { tier: "auto", reasons: [], picks: [fix] });
+  repo.git("config", "user.email", "someone@example.test");
+  repo.write("apps/web/src/other.ts", "by hand\n");
+  repo.commit("feat(web): by hand");
+  const checked = verify();
+  assert.equal(checked.tier, "review");
+  assert.match(checked.reasons[0], /is not an upstream pick/);
 });

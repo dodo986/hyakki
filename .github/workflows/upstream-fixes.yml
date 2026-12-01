@@ -1,9 +1,20 @@
 name: Upstream Fixes
 
+# One batch at a time moves from upstream to main through the upstream-fixes branch:
+# pick proposes it, CI checks it, and land rebases it onto main and resets the branch to match. A batch of "auto" picks
+# lands on its own once CI passes; a batch that touches the vault, owned paths or the UI waits
+# for an owner's approval of its current head. A red batch is retried once, then halved, and a
+# single fix that still fails is skipped and listed for a manual port, so CI never blocks the line.
 on:
   schedule:
     - cron: "37 */6 * * *"
     - cron: "37 1,7,13,19 * * *"
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [upstream-fixes]
+  pull_request_review:
+    types: [submitted]
   pull_request:
     types: [closed]
     branches: [main]
@@ -13,46 +24,203 @@ on:
         description: Most fixes to propose (1 to 12)
         required: false
         default: "12"
+      skip:
+        description: Upstream sha to add to the skip list before picking
+        required: false
+        default: ""
+      skip_reason:
+        description: Why that sha is skipped
+        required: false
+        default: ""
 
 permissions:
   contents: write
   pull-requests: write
   actions: write
 
+concurrency:
+  group: upstream-fixes
+  cancel-in-progress: false
+
+env:
+  BRANCH: upstream-fixes
+  GH_TOKEN: ${{ github.token }}
+
 jobs:
-  pick:
-    name: Propose upstream fixes
+  land:
+    name: Land the open batch
     if: >-
-      github.event_name != 'pull_request' ||
-      (github.event.pull_request.merged == true &&
+      github.event_name == 'schedule' ||
+      github.event_name == 'workflow_run' ||
+      (github.event_name == 'workflow_dispatch' && inputs.skip == '') ||
+      (github.event_name == 'pull_request_review' &&
+       github.event.review.state == 'approved' &&
        github.event.pull_request.head.ref == 'upstream-fixes' &&
        github.event.pull_request.head.repo.full_name == github.repository)
-    concurrency:
-      group: upstream-fixes
-      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      open: ${{ steps.batch.outputs.number != '' && steps.land.outputs.landed != 'true' }}
+    steps:
+      - name: Find the open batch
+        id: batch
+        run: |
+          batch=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --base main --state open --json number,headRefOid --jq '.[0] // empty')
+          echo "number=$(jq -r '.number // empty' <<< "$batch")" >> "$GITHUB_OUTPUT"
+          echo "head=$(jq -r '.headRefOid // empty' <<< "$batch")" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout
+        if: steps.batch.outputs.number != ''
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Check the batch
+        if: steps.batch.outputs.number != ''
+        id: check
+        env:
+          PR: ${{ steps.batch.outputs.number }}
+          HEAD: ${{ steps.batch.outputs.head }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin "$BRANCH"
+          test "$(git rev-parse "origin/$BRANCH")" = "$HEAD" || { echo "The branch moved; the next event will check it."; exit 0; }
+          # The newest finished CI run for this exact commit decides; runs waiting for approval do not count.
+          run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$HEAD" --limit 20 \
+            --json databaseId,status,conclusion,attempt \
+            --jq '[.[] | select(.conclusion != "action_required" and .conclusion != "cancelled" and .conclusion != "skipped" and .conclusion != "stale")] | .[0] // empty')
+          if [ -z "$run" ]; then
+            gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
+            echo "Started CI for $HEAD."; exit 0
+          fi
+          status=$(jq -r .status <<< "$run")
+          if [ "$status" != completed ]; then echo "CI is still running for $HEAD."; exit 0; fi
+          node .github/scripts/upstream-fixes.cjs --verify origin/main "$HEAD" > "$RUNNER_TEMP/verify.json"
+          cat "$RUNNER_TEMP/verify.json"
+          {
+            echo "ci=$(jq -r .conclusion <<< "$run")"
+            echo "run=$(jq -r .databaseId <<< "$run")"
+            echo "attempt=$(jq -r .attempt <<< "$run")"
+            echo "tier=$(jq -r .tier "$RUNNER_TEMP/verify.json")"
+            echo "picks=$(jq -r '.picks | length' "$RUNNER_TEMP/verify.json")"
+            echo "first=$(jq -r '.picks[0] // empty' "$RUNNER_TEMP/verify.json")"
+            echo "foreign=$(jq -r '[.reasons[] | select(test("is not an upstream pick|merge commit|more than the picker"))] | length' "$RUNNER_TEMP/verify.json")"
+            if git merge-base --is-ancestor origin/main "$HEAD"; then echo "ff=true"; else echo "ff=false"; fi
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Retry, halve or skip a red batch
+        if: steps.check.outputs.ci == 'failure' || steps.check.outputs.ci == 'timed_out'
+        env:
+          PR: ${{ steps.batch.outputs.number }}
+          RUN: ${{ steps.check.outputs.run }}
+          ATTEMPT: ${{ steps.check.outputs.attempt }}
+          PICKS: ${{ steps.check.outputs.picks }}
+          FIRST: ${{ steps.check.outputs.first }}
+          FOREIGN: ${{ steps.check.outputs.foreign }}
+        run: |
+          set -euo pipefail
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN"
+          if [ "$FOREIGN" != 0 ]; then
+            gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "CI failed ($url). This batch carries commits that are not upstream picks, so it waits for a fix by hand."
+            exit 0
+          fi
+          if [ "$ATTEMPT" -lt 2 ]; then
+            gh run rerun "$RUN" --repo "$GITHUB_REPOSITORY" --failed
+            echo "Rerunning the failed CI jobs once in case they were flaky."; exit 0
+          fi
+          if [ "$PICKS" -gt 1 ]; then
+            half=$(( (PICKS + 1) / 2 ))
+            gh pr close "$PR" --repo "$GITHUB_REPOSITORY" --comment "CI failed twice ($url). Proposing the first $half of these $PICKS fixes instead, to find the one that breaks."
+            gh workflow run upstream-fixes.yml --repo "$GITHUB_REPOSITORY" --ref main -f max="$half"
+          else
+            gh pr close "$PR" --repo "$GITHUB_REPOSITORY" --comment "CI failed twice on this single fix ($url). It is skipped and listed for a manual port."
+            gh workflow run upstream-fixes.yml --repo "$GITHUB_REPOSITORY" --ref main -f skip="$FIRST" -f skip_reason="failed CI as a single pick in #$PR ($url); needs a manual port"
+          fi
+
+      - name: Decide
+        if: steps.check.outputs.ci == 'success'
+        id: decide
+        env:
+          PR: ${{ steps.batch.outputs.number }}
+          HEAD: ${{ steps.batch.outputs.head }}
+          TIER: ${{ steps.check.outputs.tier }}
+          FF: ${{ steps.check.outputs.ff }}
+          FOREIGN: ${{ steps.check.outputs.foreign }}
+        run: |
+          set -euo pipefail
+          if [ "$FF" != true ]; then
+            if [ "$FOREIGN" = 0 ]; then
+              gh pr close "$PR" --repo "$GITHUB_REPOSITORY" --comment "main moved past this batch. Proposing it again on top of main."
+              gh workflow run upstream-fixes.yml --repo "$GITHUB_REPOSITORY" --ref main
+            else
+              gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "main moved past this batch. Rebase upstream-fixes onto main so the batch sits on top of it."
+            fi
+            exit 0
+          fi
+          if [ "$TIER" = auto ]; then echo "go=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          # A review batch needs an owner's approval of the commit that would land.
+          approved=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews" --paginate \
+            --jq "[.[] | select(.state == \"APPROVED\" and .commit_id == \"$HEAD\" and (.author_association == \"OWNER\" or .author_association == \"MEMBER\" or .author_association == \"COLLABORATOR\"))] | length")
+          if [ "$approved" -gt 0 ]; then echo "go=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          gh pr edit "$PR" --repo "$GITHUB_REPOSITORY" --add-label "upstream: needs review" 2>/dev/null \
+            || { gh label create "upstream: needs review" --repo "$GITHUB_REPOSITORY" --color D93F0B --description "An upstream batch that waits for an owner" && gh pr edit "$PR" --repo "$GITHUB_REPOSITORY" --add-label "upstream: needs review"; }
+          marker="<!-- upstream-fixes-review:$HEAD -->"
+          if ! gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json comments --jq '.comments[].body' | grep -qF "$marker"; then
+            {
+              echo "$marker"
+              echo "CI passed. This batch waits for an owner's approval before it lands on main:"
+              echo
+              jq -r '.reasons[] | "- \(.)"' "$RUNNER_TEMP/verify.json"
+              echo
+              echo "Approve the pull request and it lands on main."
+            } > "$RUNNER_TEMP/review.md"
+            gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/review.md"
+          fi
+
+      - name: Land on main
+        if: steps.decide.outputs.go == 'true'
+        id: land
+        env:
+          PR: ${{ steps.batch.outputs.number }}
+          HEAD: ${{ steps.batch.outputs.head }}
+        run: |
+          set -euo pipefail
+          # Rebasing a batch that already sits on main keeps main linear; the head check refuses
+          # anything pushed after this batch was verified.
+          gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --rebase --match-head-commit "$HEAD"
+          echo "landed=true" >> "$GITHUB_OUTPUT"
+          git fetch --no-tags origin main
+          # The rebase gives the commits new ids, so the branch takes main's to stay identical.
+          git push --force-with-lease="refs/heads/$BRANCH:$HEAD" origin "origin/main:refs/heads/$BRANCH"
+          # Merges made with the workflow token start no workflows, so start the nightly here.
+          gh workflow run linux-release.yml --repo "$GITHUB_REPOSITORY" --ref main
+          echo "### Landed [#$PR]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/pull/$PR) as \`$(git rev-parse --short=12 origin/main)\`" >> "$GITHUB_STEP_SUMMARY"
+
+  pick:
+    name: Propose upstream fixes
+    needs: land
+    if: >-
+      !cancelled() &&
+      (needs.land.result == 'success' || needs.land.result == 'skipped') &&
+      needs.land.outputs.open != 'true' &&
+      (github.event_name == 'schedule' ||
+       github.event_name == 'workflow_dispatch' ||
+       github.event_name == 'pull_request_review' ||
+       github.event_name == 'workflow_run' ||
+       (github.event_name == 'pull_request' &&
+        github.event.pull_request.merged == true &&
+        github.event.pull_request.head.ref == 'upstream-fixes' &&
+        github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    env:
-      BRANCH: upstream-fixes
-      GH_TOKEN: ${{ secrets.UPSTREAM_FIXES_TOKEN || github.token }}
     steps:
       - name: Check for an open batch
         id: batch
         run: |
-          batch=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --base main --state open --json number,url --jq '.[0] // empty')
-          pr=$(jq -r '.number // empty' <<< "$batch")
+          pr=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --base main --state open --json number --jq '.[0].number // empty')
           echo "number=$pr" >> "$GITHUB_OUTPUT"
-          if [ -n "$pr" ]; then
-            url=$(jq -r '.url' <<< "$batch")
-            {
-              printf '### Waiting for [upstream batch #%s](%s)\n\n' "$pr" "$url"
-              printf 'No new fixes will be proposed until this batch is reviewed and merged or closed. Its branch and history have been left untouched.\n\n'
-              printf 'Current checks:\n\n'
-              gh pr view "$pr" --repo "$GITHUB_REPOSITORY" --json statusCheckRollup \
-                --jq '.statusCheckRollup[]? | "- \(.name // .context): \((.conclusion // .state // .status) | if . == "" then "pending" else . end)"' \
-                || printf 'Check status is unavailable; see the linked pull request.\n'
-            } >> "$GITHUB_STEP_SUMMARY"
-          fi
+          if [ -n "$pr" ]; then echo "Batch #$pr is still open." >> "$GITHUB_STEP_SUMMARY"; fi
 
       - name: Checkout
         if: steps.batch.outputs.number == ''
@@ -60,7 +228,6 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
-          token: ${{ secrets.UPSTREAM_FIXES_TOKEN || github.token }}
 
       - name: Fetch upstream
         if: steps.batch.outputs.number == ''
@@ -73,31 +240,35 @@ jobs:
         id: pick
         env:
           MAX: ${{ inputs.max || '12' }}
+          SKIP: ${{ inputs.skip }}
+          SKIP_REASON: ${{ inputs.skip_reason }}
         run: |
+          set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -C "$BRANCH"
-          node .github/scripts/upstream-fixes.cjs upstream/main --max "$MAX" --summary "$RUNNER_TEMP/summary.md"
+          if [ -n "$SKIP" ]; then
+            [[ "$SKIP" =~ ^[0-9a-f]{7,40}$ ]] || { echo "skip must be a commit sha" >&2; exit 1; }
+            printf '%s # %s\n' "${SKIP:0:12}" "${SKIP_REASON//$'\n'/ }" >> .github/upstream-fixes/skip
+            printf '%s # %s\n' "${SKIP:0:12}" "${SKIP_REASON//$'\n'/ }" >> .github/upstream-fixes/manual
+            git add .github/upstream-fixes
+            git commit -m "chore(upstream): skip ${SKIP:0:12}"
+          fi
+          node .github/scripts/upstream-fixes.cjs upstream/main --max "$MAX" --summary "$RUNNER_TEMP/summary.md" --result "$RUNNER_TEMP/result.json"
           cat "$RUNNER_TEMP/summary.md" >> "$GITHUB_STEP_SUMMARY"
           if [ "$(git rev-list --count origin/main..HEAD)" -gt 0 ]; then
             echo 'changed=true' >> "$GITHUB_OUTPUT"
           fi
 
       - name: Open pull request
-        id: publish
         if: steps.pick.outputs.changed == 'true'
         run: |
-          pr=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --base main --state open --json number --jq '.[0].number // empty')
-          if [ -n "$pr" ]; then exit 0; fi
+          set -euo pipefail
           ref="refs/heads/$BRANCH"
           previous=$(git ls-remote --heads origin "$ref" | cut -f1)
           git push --force-with-lease="$ref:$previous" origin "HEAD:$ref"
           gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH" \
             --title "Upstream fixes ($(date -u +%Y-%m-%d))" --body-file "$RUNNER_TEMP/summary.md"
-          echo 'created=true' >> "$GITHUB_OUTPUT"
-
-      - name: Run CI on the proposed batch
-        if: steps.publish.outputs.created == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
+          # A pull request opened with the workflow token starts no workflows, so start CI here;
+          # its completion wakes the land job.
+          gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
