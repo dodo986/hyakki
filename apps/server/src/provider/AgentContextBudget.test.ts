@@ -2,6 +2,7 @@ import * as YokaiMemoryService from "../yokai/YokaiMemoryService.ts";
 import * as YokaiTablesService from "../yokai/YokaiTablesService.ts";
 import * as YokaiTeamRoom from "../yokai/YokaiTeamRoom.ts";
 import * as YokaiComputerService from "../yokai/YokaiComputerService.ts";
+import * as LibraryService from "../library/LibraryService.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
@@ -140,6 +141,7 @@ const codexAdditionalContext = () =>
 
 const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
   Layer.provide(Layer.mock(YokaiComputerService.YokaiComputerService)({})),
+  Layer.provide(Layer.mock(LibraryService.LibraryService)({})),
   Layer.provide(Layer.mock(YokaiMemoryService.YokaiMemoryService)({})),
   Layer.provide(Layer.mock(YokaiTablesService.YokaiTablesService)({})),
   Layer.provide(Layer.mock(YokaiTeamRoom.YokaiTeamRoom)({})),

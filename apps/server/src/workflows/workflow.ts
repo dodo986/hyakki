@@ -14,6 +14,7 @@ import * as SchemaAST from "effect/SchemaAST";
 import * as SqlClient from "effect/sql/SqlClient";
 import { Activity, DurableClock, DurableDeferred, Workflow, WorkflowEngine } from "effect/workflow";
 
+import { LibraryAccess } from "@hyakki/contracts";
 import { checkOptions, durationOf } from "./options.ts";
 import {
   EngineLink,
@@ -885,6 +886,7 @@ export interface WorkflowDefinition<P = never, A = unknown> {
   readonly asks: AskKinds;
   /** How many of its runs may go on at once; undefined for no limit. */
   readonly concurrency: number | undefined;
+  readonly libraryAccess?: LibraryAccess | undefined;
   /** Fails with the reason as text: by here nothing reads the error but a person. */
   readonly onEnd:
     | ((payload: never, end: RunEnd) => Effect.Effect<void, string, InStep>)
@@ -989,6 +991,8 @@ const DEFAULT_RESUME_AFTER: ReadonlyArray<Duration.Input> = [
  * result, register the new body under a higher version and keep the old one registered until its
  * runs have ended.
  */
+const isLibraryAccess = Schema.is(LibraryAccess);
+
 export const workflow = <P, PI, A = void, AI = void, EndError = never>(
   name: string,
   options: {
@@ -1006,6 +1010,7 @@ export const workflow = <P, PI, A = void, AI = void, EndError = never>(
     readonly asks?: AskKinds;
     /** How many runs of this workflow go on at once, across its versions. Later ones queue. */
     readonly concurrency?: number;
+    readonly libraryAccess?: LibraryAccess;
     /**
      * Runs once when the run ends, however it ends, to give back what the run took: a machine, a
      * lock. It gets the payload and the run's id, not the body's values, so name what the run
@@ -1026,8 +1031,12 @@ export const workflow = <P, PI, A = void, AI = void, EndError = never>(
     "triggers",
     "asks",
     "concurrency",
+    "libraryAccess",
     "onEnd",
   ]);
+  if (options.libraryAccess !== undefined && !isLibraryAccess(options.libraryAccess)) {
+    throw new Error(`workflow("${name}")'s libraryAccess is "none", "public", "private" or "all".`);
+  }
   if (options.concurrency !== undefined) {
     checkLimit(`workflow("${name}")'s concurrency`, options.concurrency);
   }
@@ -1055,6 +1064,7 @@ const definitionOf = <P, PI, A, AI, EndError>(
   triggers: options.triggers ?? [],
   asks: checkAskKinds(name, options.asks),
   concurrency: options.concurrency,
+  libraryAccess: options.libraryAccess,
   onEnd:
     options.onEnd === undefined
       ? undefined

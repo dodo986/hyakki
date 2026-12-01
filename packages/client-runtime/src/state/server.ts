@@ -1723,6 +1723,10 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:scheduled-tasks:live",
       tag: WS_METHODS.scheduledTasksSubscribe,
     }),
+    libraryLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:server:library:live",
+      tag: WS_METHODS.librarySubscribe,
+    }),
     // A cold transcript scan is measured in seconds, so keep the result around
     // long enough that switching windows or re-rendering does not rescan. With
     // nothing to show yet, the server's last scan answers first, then a plain
@@ -2057,6 +2061,18 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.scheduledTasksSetEnabled,
       scheduler: configScheduler,
       concurrency: configConcurrency,
+    }),
+    addLibraryItem: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:library:add",
+      tag: WS_METHODS.libraryAdd,
+    }),
+    updateLibraryItem: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:library:update",
+      tag: WS_METHODS.libraryUpdate,
+    }),
+    deleteLibraryItem: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:library:delete",
+      tag: WS_METHODS.libraryDelete,
     }),
     deleteScheduledTask: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:scheduled-task:delete",

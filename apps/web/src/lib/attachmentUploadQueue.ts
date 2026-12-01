@@ -177,6 +177,48 @@ function uploadBytes(input: {
 const canOperate = (environmentId: EnvironmentId) =>
   readEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
 
+/**
+ * Uploads `file` as a pending file attachment outside any composer draft, such as for the
+ * Library, and resolves with its attachment id. Rejects when the upload fails.
+ */
+export function uploadFileAttachment(input: {
+  readonly environmentId: EnvironmentId;
+  readonly file: File;
+  readonly signal?: AbortSignal;
+  readonly onProgress?: (progress: number) => void;
+}): Promise<string> {
+  const mimeType = input.file.type || "application/octet-stream";
+  return Effect.runPromise(
+    runAttachmentUploadCycle({
+      registry: appAtomRegistry,
+      createUploadUrl: attachmentEnvironment.createUploadUrl,
+      remove: attachmentEnvironment.remove,
+      environmentId: input.environmentId,
+      upload: { type: "file", name: input.file.name, mimeType, sizeBytes: input.file.size },
+      resolveUploadUrl: (relativeUrl) => {
+        const connection = readPreparedConnection(input.environmentId);
+        return connection ? resolveAssetUrl(connection.httpBaseUrl, relativeUrl) : null;
+      },
+      transport: (url) =>
+        Effect.tryPromise({
+          try: (signal) =>
+            uploadBytes({
+              url,
+              file: input.file,
+              mimeType,
+              signal: input.signal ? AbortSignal.any([signal, input.signal]) : signal,
+              onProgress: input.onProgress ?? (() => {}),
+            }),
+          catch: attachmentUploadError,
+        }),
+    }),
+  ).then((result) => {
+    if (result.status === "uploaded") return result.attachmentId;
+    if (result.attachmentId) deletePendingUpload(input.environmentId, result.attachmentId);
+    throw result.error instanceof Error ? result.error : new Error(m(msg("Upload failed")));
+  });
+}
+
 const uploadFailureReason = (reasonMessage: string) => ({
   reason: m(reasonMessage),
   reasonMessage,

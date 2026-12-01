@@ -26,6 +26,7 @@ import { Route as ChatScheduleRouteImport } from './routes/_chat.schedule'
 import { Route as ChatPullRequestsRouteImport } from './routes/_chat.pull-requests'
 import { Route as ChatNewRouteImport } from './routes/_chat.new'
 import { Route as ChatMarketplaceRouteImport } from './routes/_chat.marketplace'
+import { Route as ChatLibraryRouteImport } from './routes/_chat.library'
 import { Route as ChatIssuesRouteImport } from './routes/_chat.issues'
 import { Route as ChatDashboardRouteImport } from './routes/_chat.dashboard'
 import { Route as ThreadsEnvironmentIdThreadIdRouteImport } from './routes/threads.$environmentId.$threadId'
@@ -143,6 +144,11 @@ const ChatNewRoute = ChatNewRouteImport.update({
 const ChatMarketplaceRoute = ChatMarketplaceRouteImport.update({
   id: '/marketplace',
   path: '/marketplace',
+  getParentRoute: () => ChatRoute,
+} as any)
+const ChatLibraryRoute = ChatLibraryRouteImport.update({
+  id: '/library',
+  path: '/library',
   getParentRoute: () => ChatRoute,
 } as any)
 const ChatIssuesRoute = ChatIssuesRouteImport.update({
@@ -335,6 +341,7 @@ export interface FileRoutesByFullPath {
   '/welcome': typeof WelcomeRoute
   '/dashboard': typeof ChatDashboardRoute
   '/issues': typeof ChatIssuesRoute
+  '/library': typeof ChatLibraryRoute
   '/marketplace': typeof ChatMarketplaceRoute
   '/new': typeof ChatNewRoute
   '/pull-requests': typeof ChatPullRequestsRoute
@@ -386,6 +393,7 @@ export interface FileRoutesByTo {
   '/welcome': typeof WelcomeRoute
   '/dashboard': typeof ChatDashboardRoute
   '/issues': typeof ChatIssuesRoute
+  '/library': typeof ChatLibraryRoute
   '/marketplace': typeof ChatMarketplaceRoute
   '/new': typeof ChatNewRoute
   '/pull-requests': typeof ChatPullRequestsRoute
@@ -440,6 +448,7 @@ export interface FileRoutesById {
   '/welcome': typeof WelcomeRoute
   '/_chat/dashboard': typeof ChatDashboardRoute
   '/_chat/issues': typeof ChatIssuesRoute
+  '/_chat/library': typeof ChatLibraryRoute
   '/_chat/marketplace': typeof ChatMarketplaceRoute
   '/_chat/new': typeof ChatNewRoute
   '/_chat/pull-requests': typeof ChatPullRequestsRoute
@@ -495,6 +504,7 @@ export interface FileRouteTypes {
     | '/welcome'
     | '/dashboard'
     | '/issues'
+    | '/library'
     | '/marketplace'
     | '/new'
     | '/pull-requests'
@@ -546,6 +556,7 @@ export interface FileRouteTypes {
     | '/welcome'
     | '/dashboard'
     | '/issues'
+    | '/library'
     | '/marketplace'
     | '/new'
     | '/pull-requests'
@@ -599,6 +610,7 @@ export interface FileRouteTypes {
     | '/welcome'
     | '/_chat/dashboard'
     | '/_chat/issues'
+    | '/_chat/library'
     | '/_chat/marketplace'
     | '/_chat/new'
     | '/_chat/pull-requests'
@@ -774,6 +786,13 @@ declare module '@tanstack/react-router' {
       path: '/marketplace'
       fullPath: '/marketplace'
       preLoaderRoute: typeof ChatMarketplaceRouteImport
+      parentRoute: typeof ChatRoute
+    }
+    '/_chat/library': {
+      id: '/_chat/library'
+      path: '/library'
+      fullPath: '/library'
+      preLoaderRoute: typeof ChatLibraryRouteImport
       parentRoute: typeof ChatRoute
     }
     '/_chat/issues': {
@@ -1084,6 +1103,7 @@ const ChatSettingsRouteWithChildren = ChatSettingsRoute._addFileChildren(
 interface ChatRouteChildren {
   ChatDashboardRoute: typeof ChatDashboardRoute
   ChatIssuesRoute: typeof ChatIssuesRoute
+  ChatLibraryRoute: typeof ChatLibraryRoute
   ChatMarketplaceRoute: typeof ChatMarketplaceRoute
   ChatNewRoute: typeof ChatNewRoute
   ChatPullRequestsRoute: typeof ChatPullRequestsRoute
@@ -1102,6 +1122,7 @@ interface ChatRouteChildren {
 const ChatRouteChildren: ChatRouteChildren = {
   ChatDashboardRoute: ChatDashboardRoute,
   ChatIssuesRoute: ChatIssuesRoute,
+  ChatLibraryRoute: ChatLibraryRoute,
   ChatMarketplaceRoute: ChatMarketplaceRoute,
   ChatNewRoute: ChatNewRoute,
   ChatPullRequestsRoute: ChatPullRequestsRoute,

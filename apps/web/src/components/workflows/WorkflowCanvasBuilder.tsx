@@ -3,7 +3,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@hyakki/client-runtime/state/runtime";
-import type { EnvironmentId } from "@hyakki/contracts";
+import { DEFAULT_LIBRARY_ACCESS, type EnvironmentId } from "@hyakki/contracts";
 import { useBlocker, useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import {
@@ -50,6 +50,7 @@ import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { LibraryAccessSelect } from "../library/LibraryAccessSelect";
 import { Kbd } from "../ui/kbd";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Textarea } from "../ui/textarea";
@@ -1781,6 +1782,21 @@ export default function WorkflowCanvasBuilder({
             ) : null}
             {current?.kind === "start" ? (
               <div className="space-y-4">
+                <div className="space-y-1 text-sm">
+                  <div className="flex items-center justify-between gap-3">
+                    <label htmlFor="workflow-library-access">
+                      <T>Library access</T>
+                    </label>
+                    <LibraryAccessSelect
+                      id="workflow-library-access"
+                      value={graph.libraryAccess ?? DEFAULT_LIBRARY_ACCESS}
+                      onValueChange={(libraryAccess) => update({ ...graph, libraryAccess })}
+                    />
+                  </div>
+                  <span className="block text-xs text-muted-foreground">
+                    <T>Which library files and rules this workflow's agents can read and cite.</T>
+                  </span>
+                </div>
                 <label className="flex items-start gap-2 text-sm">
                   <input
                     type="checkbox"

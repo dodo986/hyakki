@@ -473,6 +473,7 @@ const HYAKKI_MCP_TOOLS: Readonly<Record<string, HyakkiMcpToolDefinition>> = {
   ),
   hyakki_yokai: tool(["Manage", "Managing", "Managed", "Yokais"], "environment-update"),
   hyakki_theme_read: tool(["Read", "Reading", "Read", "themes"], "theme-read"),
+  hyakki_library: tool(["Read", "Reading", "Read", "the library"], "project-read"),
   hyakki_theme_set: tool(["Set", "Setting", "Set", "the theme"], "theme-set"),
   hyakki_thread_launch: tool(
     ["Launch", "Launching", "Launched", "a project thread"],

@@ -88,6 +88,10 @@ import {
   YokaiComputerToolkit,
 } from "./toolkits/computer/tools.ts";
 import * as YokaiComputerHandlers from "./toolkits/computer/handlers.ts";
+import { LibraryTool, LibraryToolkit } from "./toolkits/library/tools.ts";
+import * as LibraryHandlers from "./toolkits/library/handlers.ts";
+import * as LibraryService from "../library/LibraryService.ts";
+import * as WorkflowRuntime from "../workflows/WorkflowRuntime.ts";
 import * as YokaiComputerService from "../yokai/YokaiComputerService.ts";
 import * as ThreadHandlers from "./toolkits/thread/handlers.ts";
 import * as ThreadMetadataMcpService from "./ThreadMetadataMcpService.ts";
@@ -869,8 +873,9 @@ const registerPreviewSnapshot = Effect.fn("McpHttpServer.registerPreviewSnapshot
 });
 
 interface ImageToolResult {
-  readonly screenshot: {
-    readonly mimeType: "image/png";
+  /** Absent when this call answered without an image. */
+  readonly screenshot?: {
+    readonly mimeType: string;
     readonly data: string;
     readonly width: number;
     readonly height: number;
@@ -974,6 +979,15 @@ const registerImageTool = Effect.fn("McpHttpServer.registerImageTool")(function*
             onFailure: imageToolFailure(tool.name, operation, failureText),
             onSuccess: ({ encodedResult }) => {
               const { screenshot, ...rest } = encodedResult as ImageToolResult;
+              if (screenshot === undefined) {
+                return Effect.succeed(
+                  new McpSchema.CallToolResult({
+                    isError: false,
+                    structuredContent: rest,
+                    content: [{ type: "text", text: JSON.stringify(rest) }],
+                  }),
+                );
+              }
               const metadata = {
                 ...rest,
                 screenshot: {
@@ -1056,6 +1070,33 @@ const registerYokaiComputerScreenshot = Effect.fn("McpHttpServer.registerYokaiCo
     );
   },
 );
+
+const registerLibrary = Effect.fn("McpHttpServer.registerLibrary")(function* () {
+  const library = yield* LibraryService.LibraryService;
+  const threads = yield* ThreadManagementService.ThreadManagementService;
+  const settings = yield* ServerSettings.ServerSettingsService;
+  const definitions = yield* WorkflowRuntime.WorkflowDefinitions;
+  const built = yield* decodeAsAdvertised(LibraryToolkit);
+  yield* registerImageTool(
+    LibraryTool,
+    (payload) =>
+      built
+        .handle("hyakki_library", payload)
+        .pipe(Stream.unwrap, Stream.run(Sink.last()), Effect.flatMap(Effect.fromOption)),
+    (effect) =>
+      effect.pipe(
+        Effect.provideService(LibraryService.LibraryService, library),
+        Effect.provideService(ThreadManagementService.ThreadManagementService, threads),
+        Effect.provideService(ServerSettings.ServerSettingsService, settings),
+        Effect.provideService(WorkflowRuntime.WorkflowDefinitions, definitions),
+      ),
+    "library",
+    (error) =>
+      isOrchestratorMcpFailure(error)
+        ? error.message
+        : (parameterValidationMessage(error) ?? "The library could not be read."),
+  );
+});
 
 const isOrchestratorMcpFailure = Schema.is(OrchestratorMcpFailure);
 const isDeviceToolError = Schema.is(DeviceToolError);
@@ -1523,6 +1564,7 @@ export const layerYokaiComputerScreenshot = imageToolRegistration(
 );
 
 export const layerMessageToolkit = toolkitRegistration(MessageToolkit, MessageHandlers.layer);
+const layerLibraryTool = imageToolRegistration(registerLibrary(), LibraryHandlers.layer);
 
 const layerWorktreeToolkitRegistration = toolkitRegistration(
   WorktreeToolkit,
@@ -1637,6 +1679,7 @@ export const layerTools = Layer.mergeAll(
   layerDeviceToolkit,
   layerHtmlToolkit,
   layerMessageToolkit,
+  layerLibraryTool,
 );
 
 const layerToolExposure = Layer.effect(

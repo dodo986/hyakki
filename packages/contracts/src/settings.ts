@@ -1,5 +1,6 @@
 import { EasDeviceHostConfigs, SimlockDeviceHostConfigs, SshDeviceHostConfigs } from "./device.ts";
 import { VaultCredentialService } from "./localVault.ts";
+import { LibraryAccess } from "./library.ts";
 import {
   AuthOrchestrationOperateScope,
   AuthAccessWriteScope,
@@ -1433,6 +1434,8 @@ export const YokaiProfile = Schema.Struct({
   browserAccess: Schema.optionalKey(Schema.Boolean),
   deviceAccess: Schema.optionalKey(Schema.Boolean),
   computerAccess: Schema.optionalKey(Schema.Boolean),
+  /** Absent means "public". */
+  libraryAccess: Schema.optionalKey(LibraryAccess),
   disabledPrivateReadServices: Schema.optionalKey(
     Schema.Array(VaultCredentialService).check(Schema.isMaxLength(12)),
   ),
@@ -1470,6 +1473,7 @@ const YokaiProfileEdit = Schema.Struct({
   browserAccess: YokaiProfile.fields.browserAccess,
   deviceAccess: YokaiProfile.fields.deviceAccess,
   computerAccess: YokaiProfile.fields.computerAccess,
+  libraryAccess: YokaiProfile.fields.libraryAccess,
   disabledPrivateReadServices: YokaiProfile.fields.disabledPrivateReadServices,
   chatColor: YokaiProfile.fields.chatColor,
   runtimeMode: YokaiProfile.fields.runtimeMode,

@@ -1094,3 +1094,13 @@ describe("visual workflow definitions", () => {
     });
   });
 });
+
+describe("canvas library access", () => {
+  it("writes the option only when set and reads it back", () => {
+    expect(compileCanvas(graph)).not.toContain("libraryAccess");
+    const scoped: CanvasWorkflow = { ...graph, libraryAccess: "private" };
+    const source = compileCanvas(scoped);
+    expect(source).toContain('libraryAccess: "private"');
+    expect(readCanvas(source)).toEqual(scoped);
+  });
+});

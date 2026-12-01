@@ -2870,6 +2870,7 @@ export const CLAUDE_READ_ONLY_HYAKKI_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = 
   "mcp__hyakki__hyakki_environment_read",
   "mcp__hyakki__hyakki_environment_links",
   "mcp__hyakki__hyakki_theme_read",
+  "mcp__hyakki__hyakki_library",
   "mcp__hyakki__html_preview",
   "mcp__hyakki__html_render",
   "mcp__hyakki__send_to_user",

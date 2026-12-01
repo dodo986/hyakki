@@ -780,6 +780,13 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
                     name,
                     source,
                     workflows: (good.get(name) ?? []).map(engineTag),
+                    libraryAccess: Object.fromEntries(
+                      (good.get(name) ?? []).flatMap((definition) =>
+                        definition.libraryAccess === undefined
+                          ? []
+                          : [[definition.name, definition.libraryAccess]],
+                      ),
+                    ),
                     problems: [
                       ...(problem === undefined ? [] : [problem]),
                       ...(held.get(name) ?? []),

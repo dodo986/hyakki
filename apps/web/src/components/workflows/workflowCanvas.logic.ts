@@ -1,3 +1,4 @@
+import type { LibraryAccess } from "@hyakki/contracts";
 import { analyzeWorkflowGraph, type WorkflowGraphEdge } from "./workflowGraph";
 import {
   canvasTargetCode,
@@ -78,6 +79,8 @@ export type CanvasWorkflow = {
   readonly passResults?: boolean;
   /** Later agent steps continue the first new project thread, so they see the earlier work. */
   readonly oneThread?: boolean;
+  /** Absent means the server default, "public". */
+  readonly libraryAccess?: LibraryAccess;
   readonly loopLimit?: number;
   readonly nodes: ReadonlyArray<CanvasNode>;
   readonly edges: ReadonlyArray<WorkflowGraphEdge>;
@@ -872,9 +875,11 @@ export function compileCanvas(graph: CanvasWorkflow): string {
   } else if (mode === "interval") {
     throw new Error("Enter an interval for the schedule.");
   }
-  const options = trigger
-    ? `payload: Hyakki.${mode === "webhook" ? "WebhookRequest" : "Tick"}, triggers: [${trigger}]`
-    : "payload: Schema.Struct({})";
+  const options = `${
+    trigger
+      ? `payload: Hyakki.${mode === "webhook" ? "WebhookRequest" : "Tick"}, triggers: [${trigger}]`
+      : "payload: Schema.Struct({})"
+  }${graph.libraryAccess === undefined ? "" : `, libraryAccess: ${literal(graph.libraryAccess)}`}`;
   const previousOutput = (index: number) => {
     let previous = index - 1;
     while (ordered[previous]?.kind === "approval") previous--;

@@ -143,6 +143,7 @@ import * as ThreadLaunchService from "./orchestration-v2/ThreadLaunchService.ts"
 import * as ThreadMessageIntake from "./orchestration-v2/ThreadMessageIntake.ts";
 import * as DocumentText from "./provider/DocumentText.ts";
 import * as ScheduledTasks from "./scheduledTasks/ScheduledTaskService.ts";
+import * as Library from "./library/LibraryService.ts";
 import * as OniMessages from "./yokai/OniMessages.ts";
 import * as Workflows from "./workflows/Workflows.ts";
 import * as WorkflowRuntime from "./workflows/WorkflowRuntime.ts";
@@ -1526,6 +1527,7 @@ export const layerWsRpc = (
       const threadViewers = yield* ThreadViewers.ThreadViewers;
       const providerSessionManager = yield* ProviderSessionManager.ProviderSessionManagerV2;
       const scheduledTasks = yield* ScheduledTasks.ScheduledTaskService;
+      const library = yield* Library.LibraryService;
       const oniMessages = yield* OniMessages.make();
       const workflows = yield* Workflows.Workflows;
       const workflowDefinitions = yield* WorkflowRuntime.WorkflowDefinitions;
@@ -2517,6 +2519,11 @@ export const layerWsRpc = (
         [WS_METHODS.scheduledTasksSubscribe]: (_input) =>
           scheduledTasks.subscribeList().pipe(Stream.map(withVisibleWebhookUrls)),
         [WS_METHODS.scheduledTasksUpsert]: (input) => scheduledTasks.upsert(input),
+        [WS_METHODS.librarySubscribe]: (_input) =>
+          library.changes.pipe(Stream.map((items) => ({ items }))),
+        [WS_METHODS.libraryAdd]: (input) => library.add(input),
+        [WS_METHODS.libraryUpdate]: (input) => library.update(input),
+        [WS_METHODS.libraryDelete]: (input) => library.remove(input.id),
         [WS_METHODS.scheduledTasksSetEnabled]: (input) =>
           Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
             Effect.andThen(scheduledTasks.setEnabled(input)),
@@ -3978,6 +3985,7 @@ export const layer = Layer.unwrap(
     const yokaiUsage = yield* YokaiUsageService.YokaiUsageService;
     const yokaiTables = yield* YokaiTablesService.YokaiTablesService;
     const yokaiTeamRoom = yield* YokaiTeamRoom.YokaiTeamRoom;
+    const libraryService = yield* Library.LibraryService;
     const sql = yield* SqlClient.SqlClient;
     return HttpRouter.add(
       "GET",
@@ -4075,6 +4083,7 @@ export const layer = Layer.unwrap(
                   Layer.succeed(YokaiUsageService.YokaiUsageService, yokaiUsage),
                   Layer.succeed(YokaiTablesService.YokaiTablesService, yokaiTables),
                   Layer.succeed(YokaiTeamRoom.YokaiTeamRoom, yokaiTeamRoom),
+                  Layer.succeed(Library.LibraryService, libraryService),
                 ),
               ),
               Layer.provide(Layer.succeed(ServerSelfUpdate.ServerSelfUpdate, serverSelfUpdate)),

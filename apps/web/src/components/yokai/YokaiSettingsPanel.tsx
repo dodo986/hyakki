@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
+  DEFAULT_LIBRARY_ACCESS,
   DEFAULT_RUNTIME_MODE,
   VAULT_SERVICE_LABELS,
   type VaultCredentialService,
@@ -78,6 +79,7 @@ import { Textarea } from "../ui/textarea";
 import { Switch } from "../ui/switch";
 import { routinesForYokai } from "./yokaiRoutines";
 import { YokaiFiles } from "./YokaiFiles";
+import { LibraryAccessSelect } from "../library/LibraryAccessSelect";
 import { YokaiComputer } from "./YokaiComputer";
 import { YokaiTables } from "./YokaiTables";
 import { WorkflowStateWord } from "../workflows/WorkflowRunFeed";
@@ -264,6 +266,9 @@ function YokaiSettingsForm({
   const [browserAccess, setBrowserAccess] = useState(profile.browserAccess !== false);
   const [deviceAccess, setDeviceAccess] = useState(profile.deviceAccess !== false);
   const [computerAccess, setComputerAccess] = useState(profile.computerAccess === true);
+  const [libraryAccess, setLibraryAccess] = useState(
+    profile.libraryAccess ?? DEFAULT_LIBRARY_ACCESS,
+  );
   const [disabledPrivateReadServices, setDisabledPrivateReadServices] = useState(
     profile.disabledPrivateReadServices ?? [],
   );
@@ -361,6 +366,7 @@ function YokaiSettingsForm({
     browserAccess !== (initialProfile.browserAccess !== false) ||
     deviceAccess !== (initialProfile.deviceAccess !== false) ||
     computerAccess !== (initialProfile.computerAccess === true) ||
+    libraryAccess !== (initialProfile.libraryAccess ?? DEFAULT_LIBRARY_ACCESS) ||
     JSON.stringify(disabledPrivateReadServices) !==
       JSON.stringify(initialProfile.disabledPrivateReadServices ?? []) ||
     JSON.stringify(skills) !== JSON.stringify(initialProfile.skills ?? []) ||
@@ -417,6 +423,9 @@ function YokaiSettingsForm({
       ...(browserAccess === (initialProfile.browserAccess !== false) ? {} : { browserAccess }),
       ...(deviceAccess === (initialProfile.deviceAccess !== false) ? {} : { deviceAccess }),
       ...(computerAccess === (initialProfile.computerAccess === true) ? {} : { computerAccess }),
+      ...(libraryAccess === (initialProfile.libraryAccess ?? DEFAULT_LIBRARY_ACCESS)
+        ? {}
+        : { libraryAccess }),
       ...(JSON.stringify(disabledPrivateReadServices) ===
       JSON.stringify(initialProfile.disabledPrivateReadServices ?? [])
         ? {}
@@ -1230,6 +1239,22 @@ function YokaiSettingsForm({
               ) : null}
             </div>
           ) : null}
+          <div className="space-y-1 rounded-md border border-border p-3">
+            <div className="flex items-center justify-between gap-3">
+              <Label htmlFor="yokai-library-access">
+                <T>Library access</T>
+              </Label>
+              <LibraryAccessSelect
+                id="yokai-library-access"
+                value={libraryAccess}
+                disabled={!canEdit || busy}
+                onValueChange={setLibraryAccess}
+              />
+            </div>
+            <p className="text-xs text-muted-foreground">
+              <T>Which library files and rules this Yokai can read and cite.</T>
+            </p>
+          </div>
           {capabilities?.yokaiToolAccess ? (
             <div className="space-y-3 rounded-md border border-border p-3">
               <div className="flex items-center justify-between gap-3">

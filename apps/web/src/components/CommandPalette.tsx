@@ -69,6 +69,7 @@ import {
   GhostIcon,
   LayoutDashboardIcon,
   StoreIcon,
+  LibraryBigIcon,
   CheckIcon,
   ChevronRightIcon,
   CornerLeftUpIcon,
@@ -1834,6 +1835,25 @@ function OpenCommandPaletteDialog(props: {
       icon: <CalendarClockIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         await navigate({ to: "/schedule" });
+      },
+    },
+    {
+      kind: "action",
+      value: "action:library",
+      searchTerms: [
+        "library",
+        "docs",
+        "documents",
+        "rules",
+        "files",
+        "images",
+        "knowledge",
+        "upload",
+      ],
+      title: gt("Open library"),
+      icon: <LibraryBigIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await navigate({ to: "/library" });
       },
     },
     {
