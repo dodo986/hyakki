@@ -1,2 +1,6 @@
 # Upstream fixes the picker passed over; port each by hand or delete its line.
 146a77d1782b # fix(server): migration 100 skips user messages whose payload is not valid JSON (#44484): adds an upstream runtime identifier; manual port needed to apps/server/src/persistence/Migrations/100_TurnStartReadIndexes.test.ts
+ce56dfe956d1 # fix(notebook): keep the final frame across saved stream records (#44486): did not apply
+73949c0bf8b4 # fix(client-runtime): enforce the ZIP XML size limit case-insensitively (#44492): did not apply
+85f40bb6496d # fix(client-runtime): long mobile PR searches no longer send half an emoji (#44485): did not apply
+2e2af395f626 # fix(web): EPUB previews keep SVG lighting filters (#44498): did not apply
