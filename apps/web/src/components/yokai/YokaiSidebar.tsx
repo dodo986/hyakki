@@ -2,7 +2,7 @@ import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useState, type ReactNode } from "react";
 import * as DateTime from "effect/DateTime";
 import { T, useGT } from "gt-react";
-import { MessagesSquareIcon, PlusIcon, SettingsIcon, UsersIcon } from "lucide-react";
+import { GhostIcon, MessagesSquareIcon, PlusIcon, SettingsIcon, UsersIcon } from "lucide-react";
 import type { EnvironmentId, YokaiProfile } from "@hyakki/contracts";
 import { scopeThreadRef, scopedThreadKey } from "@hyakki/client-runtime/environment";
 import { threadSearchMatchKey } from "@hyakki/client-runtime/state/thread-search";
@@ -202,7 +202,7 @@ function YokaiWorkspaceSidebar({
     });
   return (
     <>
-      <SidebarChromeHeader isElectron={isElectron} />
+      <SidebarChromeHeader isElectron={isElectron} section={gt("Yokais")} />
       <SidebarContent>
         <div className="flex flex-col gap-2 px-2 pt-1">
           <div className="flex items-center gap-1.5">
@@ -388,9 +388,18 @@ function YokaiWorkspaceSidebar({
                     }
                     className={`flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left text-sm ${selected ? "bg-sidebar-row-selected shadow-xs" : "hover:bg-sidebar-row-hover"}`}
                   >
-                    <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-sidebar-row-selected">
-                      <MessagesSquareIcon className="size-4" />
-                    </span>
+                    <TeamAvatars
+                      members={profiles
+                        .filter(
+                          (item) =>
+                            item.environmentId === environmentId &&
+                            team.memberIds.includes(item.profile.id),
+                        )
+                        .map((item) => ({
+                          id: item.profile.id,
+                          color: item.profile.chatColor ?? null,
+                        }))}
+                    />
                     <span className="min-w-0">
                       <span className="block truncate font-medium">{team.name}</span>
                       <span className="block truncate text-xs text-sidebar-muted-foreground">
@@ -426,6 +435,41 @@ function YokaiWorkspaceSidebar({
       </SidebarContent>
       <SidebarChromeFooter />
     </>
+  );
+}
+
+/** A team's first members, overlapping, so a room reads as the Yokais in it. */
+function TeamAvatars({
+  members,
+}: {
+  members: ReadonlyArray<{ id: string; color: string | null }>;
+}) {
+  if (members.length === 0) {
+    return (
+      <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-sidebar-row-selected">
+        <MessagesSquareIcon className="size-4" />
+      </span>
+    );
+  }
+  const shown = members.slice(0, 3);
+  return (
+    <span aria-hidden="true" className="relative size-10 shrink-0">
+      {shown.map(({ id, color }, index) => (
+        <span
+          key={id}
+          className="absolute flex size-6 items-center justify-center rounded-full border-2 border-sidebar bg-muted"
+          style={{
+            left: shown.length === 1 ? 8 : index === 2 ? 8 : index * 14,
+            top: shown.length === 1 ? 8 : index === 2 ? 15 : 2,
+            ...(color
+              ? { color, backgroundColor: `color-mix(in srgb, ${color} 28%, var(--sidebar))` }
+              : {}),
+          }}
+        >
+          <GhostIcon className="size-3" />
+        </span>
+      ))}
+    </span>
   );
 }
 
